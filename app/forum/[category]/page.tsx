@@ -64,7 +64,7 @@ export default async function ForumCategoryPage({ params }: ForumCategoryPagePro
         {/* Phones: the description and count drop under the image and button, so they get the full width */}
         <div className="grid grid-cols-[auto_1fr_auto] items-start">
           {category.image_url && (
-            <ForumCategoryImage url={category.image_url} className="mt-1 mr-3 size-10 shrink-0 object-contain sm:row-span-3" />
+            <ForumCategoryImage url={category.image_url} className="mt-1 mr-3 size-10 object-contain sm:row-span-3" />
           )}
           <h1 className="col-start-2 min-w-0 text-2xl font-bold">{category.name}</h1>
           <div className="col-start-3 row-start-1 ml-2 sm:row-span-3">
@@ -147,7 +147,7 @@ export default async function ForumCategoryPage({ params }: ForumCategoryPagePro
                       <span className="transition-colors group-hover/activity:text-red-800 sm:block">
                         <ForumRelativeTime date={thread.last_post_at}>{formatForumDate(thread.last_post_at, true)}</ForumRelativeTime>
                       </span>{' '}
-                      <span className="sm:block sm:truncate">by {thread.last_post_author ?? 'Unknown User'}</span>
+                      <span className="wrap-break-word sm:block sm:truncate">by {thread.last_post_author ?? 'Unknown User'}</span>
                     </Link>
                   </li>
                 );
