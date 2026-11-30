@@ -29,13 +29,13 @@ import {
   TRAIN_XP,
   assignmentCreditsDelta,
   criticalInjuriesOf,
+  effectNames,
   fitBionicsCost,
   lastingDamagesOf,
   medicalEscortCost,
   patientOf,
   postCycleAvailability,
   reputationIncome,
-  rigGlitchNames,
   rigGlitchesOf,
   spyrerItems,
   territoryIncome,
@@ -407,7 +407,7 @@ async function handleSuitMaintenance(ctx: HandlerContext): Promise<HandlerOutcom
   }
 
   return {
-    outcome: `Cleared ${rigGlitchNames(glitches)}. Cost ${SUIT_MAINTENANCE_COST} credits.`,
+    outcome: `Cleared ${effectNames(glitches)}. Cost ${SUIT_MAINTENANCE_COST} credits.`,
     creditsDelta: 0,
     changes: [{ fighterId: spyrer.id, removedEffectIds: glitchIds }],
   };
@@ -494,7 +494,7 @@ async function handleSuitEvolution(ctx: HandlerContext, picks: SuitEvolutionPick
         clearedIds.push(glitch.id);
       }
       if (failure) break;
-      done.push(`Cleared ${rigGlitchNames(glitches)}.`);
+      done.push(`Cleared ${effectNames(glitches)}.`);
       continue;
     }
 

@@ -27,6 +27,7 @@ import {
   assignmentCreditsDelta,
   canMakeConnectedVisit,
   canPerformPostCycleAction,
+  effectNames,
   eligiblePostCycleActions,
   hasCriticalInjury,
   lastingDamagesOf,
@@ -35,7 +36,6 @@ import {
   postCycleDiscount,
   removableLastingInjuriesOf,
   reputationIncome,
-  rigGlitchNames,
   rigGlitchesOf,
   spyrerItems,
   territoryIncome,
@@ -498,7 +498,8 @@ export default function PostCycleActions({
   };
   const damagePickerVehicle = damagePickerFor ? fighterById.get(damagePickerFor) : undefined;
 
-  const patientOptions = (performerId: string, candidates: FighterProps[]) =>
+  // withInjuries (Fit Bionics) marks fighters in Recovery and lists their removable Lasting Injuries under the name.
+  const patientOptions = (performerId: string, candidates: FighterProps[], withInjuries = false) =>
     candidates
       .filter((f) => f.id !== performerId)
       .map((f) => {
@@ -508,6 +509,16 @@ export default function PostCycleActions({
           label: reason ? (
             <span className="text-muted-foreground">
               {f.fighter_name} - {reason}
+            </span>
+          ) : withInjuries ? (
+            <span className="flex flex-col">
+              <span>
+                {f.fighter_name}
+                {f.recovery ? ' (Recovery)' : ''}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {effectNames(removableLastingInjuriesOf(f))}
+              </span>
             </span>
           ) : (
             f.fighter_name
@@ -549,7 +560,7 @@ export default function PostCycleActions({
       const spyrer = fighterById.get(assignment.fighterId);
       return (
         <>
-          <span className="block">{spyrer && rigGlitchNames(rigGlitchesOf(spyrer))}</span>
+          <span className="block">{spyrer && effectNames(rigGlitchesOf(spyrer))}</span>
           <span className="block">{credits}</span>
         </>
       );
@@ -788,7 +799,7 @@ export default function PostCycleActions({
                       {row?.action === 'fit_bionics' && (
                         <>
                           <Combobox
-                            options={patientOptions(fighter.id, injuredFighters)}
+                            options={patientOptions(fighter.id, injuredFighters, true)}
                             value={row.targetFighterId ?? ''}
                             // Switching patient drops the injuries picked for the last one.
                             onValueChange={(id) =>
