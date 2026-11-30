@@ -35,7 +35,7 @@ import {
   postCycleDiscount,
   removableLastingInjuriesOf,
   reputationIncome,
-  rigGlitchNames,
+  effectNames,
   rigGlitchesOf,
   spyrerItems,
   territoryIncome,
@@ -498,7 +498,7 @@ export default function PostCycleActions({
   };
   const damagePickerVehicle = damagePickerFor ? fighterById.get(damagePickerFor) : undefined;
 
-  // withInjuries lists each Fit Bionics candidate's removable Lasting Injuries under the name.
+  // withInjuries (Fit Bionics) marks fighters in Recovery and lists their removable Lasting Injuries under the name.
   const patientOptions = (performerId: string, candidates: FighterProps[], withInjuries = false) =>
     candidates
       .filter((f) => f.id !== performerId)
@@ -517,7 +517,7 @@ export default function PostCycleActions({
                 {f.recovery ? ' (Recovery)' : ''}
               </span>
               <span className="text-xs text-muted-foreground">
-                {removableLastingInjuriesOf(f).map((e) => e.effect_name).join(', ')}
+                {effectNames(removableLastingInjuriesOf(f))}
               </span>
             </span>
           ) : (
@@ -560,7 +560,7 @@ export default function PostCycleActions({
       const spyrer = fighterById.get(assignment.fighterId);
       return (
         <>
-          <span className="block">{spyrer && rigGlitchNames(rigGlitchesOf(spyrer))}</span>
+          <span className="block">{spyrer && effectNames(rigGlitchesOf(spyrer))}</span>
           <span className="block">{credits}</span>
         </>
       );

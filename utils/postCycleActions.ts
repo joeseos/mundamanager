@@ -462,10 +462,10 @@ export const rigGlitchesOf = (fighter: PostCycleFighter): FighterEffect[] =>
  * The names as the fighter card lists them, a repeated one counted:
  * "Superficial Damage (x2), Vox Ghosts".
  */
-export function rigGlitchNames(glitches: FighterEffect[]): string {
+export function effectNames(effects: FighterEffect[]): string {
   const counts = new Map<string, number>();
-  for (const glitch of glitches) {
-    counts.set(glitch.effect_name, (counts.get(glitch.effect_name) ?? 0) + 1);
+  for (const effect of effects) {
+    counts.set(effect.effect_name, (counts.get(effect.effect_name) ?? 0) + 1);
   }
   return [...counts]
     .map(([name, count]) => (count > 1 ? `${name} (x${count})` : name))
