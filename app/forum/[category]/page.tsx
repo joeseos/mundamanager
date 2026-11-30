@@ -6,6 +6,7 @@ import {
   FORUM_POSTS_PER_PAGE,
   FORUM_THREADS_PER_PAGE,
   formatForumDate,
+  formatForumReplies,
   forumCategoryPath,
   forumPageCount,
   forumPostHref,
@@ -60,7 +61,7 @@ export default async function ForumCategoryPage({ params }: ForumCategoryPagePro
   return (
     <main className="flex min-h-screen flex-col items-center">
       <div className="w-full bg-card shadow-md rounded-lg p-4">
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-col items-start gap-3 sm:flex-row sm:justify-between sm:gap-2">
           <div className="flex min-w-0 items-start gap-3">
             {category.image_url && (
               <ForumCategoryImage url={category.image_url} className="mt-1 size-10 shrink-0 object-contain" />
@@ -92,59 +93,71 @@ export default async function ForumCategoryPage({ params }: ForumCategoryPagePro
               <div className="w-48 min-w-0 shrink-0">Last Activity</div>
             </div>
             <ul className="divide-y mt-4 sm:mt-0">
-              {threads.map((thread) => (
-                <li
-                  key={thread.number}
-                  className="py-1.5 first:pt-0 sm:first:pt-1.5 last:pb-0 flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-4"
-                >
-                  <div className="group relative flex flex-1 min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">
-                    <div className="flex flex-1 min-w-0 items-center gap-3">
-                      <CogwheelPortrait name={thread.author} src={thread.author_avatar_url} className="size-14 text-base" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          {thread.is_pinned && <LuPin className="h-4 w-4 shrink-0 text-red-800" aria-label="Pinned" />}
-                          {thread.is_locked && <LuLock className="h-4 w-4 shrink-0 text-muted-foreground" aria-label="Locked" />}
-                          <ForumThreadTitleLink
-                            number={thread.number}
-                            href={forumThreadPath(category.slug, thread.number, thread.title)}
-                            title={thread.title}
-                          />
-                          <ForumThreadPageLinks
-                            path={forumThreadPath(category.slug, thread.number, thread.title)}
-                            pageCount={forumPageCount(thread.post_count, FORUM_POSTS_PER_PAGE)}
-                          />
-                        </div>
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-                          <span>
-                            {thread.author ?? 'Unknown User'}
-                            {thread.author_imported && <YakTribeBadge className="ml-1.5" />}
-                            {' '}· {formatForumDate(thread.created_at, true)}
-                            {thread.like_count > 0 && (
-                              <>
-                                {' '}· <LuHeart className="inline h-3.5 w-3.5 align-[-2px]" aria-label="Likes" /> {thread.like_count}
-                              </>
-                            )}
-                          </span>
-                          <ForumTagChips tags={thread.tags} className="contents" />
+              {threads.map((thread) => {
+                const path = forumThreadPath(category.slug, thread.number, thread.title);
+                const lastPostHref = forumPostHref(path, thread.post_count);
+                const lastPostAt = (
+                  <ForumRelativeTime date={thread.last_post_at}>{formatForumDate(thread.last_post_at, true)}</ForumRelativeTime>
+                );
+                return (
+                  <li
+                    key={thread.number}
+                    className="py-1.5 first:pt-0 sm:first:pt-1.5 last:pb-0 flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-4"
+                  >
+                    <div className="group relative flex flex-1 min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">
+                      <div className="flex flex-1 min-w-0 items-center gap-3">
+                        <CogwheelPortrait name={thread.author} src={thread.author_avatar_url} className="size-14 text-base" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            {thread.is_pinned && <LuPin className="h-4 w-4 shrink-0 text-red-800" aria-label="Pinned" />}
+                            {thread.is_locked && <LuLock className="h-4 w-4 shrink-0 text-muted-foreground" aria-label="Locked" />}
+                            <ForumThreadTitleLink
+                              number={thread.number}
+                              href={path}
+                              title={thread.title}
+                            />
+                            <ForumThreadPageLinks
+                              path={path}
+                              pageCount={forumPageCount(thread.post_count, FORUM_POSTS_PER_PAGE)}
+                            />
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                            <span>
+                              {thread.author ?? 'Unknown User'}
+                              {thread.author_imported && <YakTribeBadge className="ml-1.5" />}
+                              {' '}· <span className="whitespace-nowrap">{formatForumDate(thread.created_at, true)}</span>
+                              {thread.like_count > 0 && (
+                                <>
+                                  {' '}· <span className="whitespace-nowrap"><LuHeart className="inline h-3.5 w-3.5 align-[-2px]" aria-label="Likes" /> {thread.like_count}</span>
+                                </>
+                              )}
+                            </span>
+                            <ForumTagChips tags={thread.tags} className="contents" />
+                          </div>
+                          {/* Phones: replies and last post here, as their columns are hidden */}
+                          <p className="sm:hidden text-sm text-muted-foreground">
+                            {formatForumReplies(thread.post_count)} ·{' '}
+                            <Link href={lastPostHref} prefetch={false} className="relative z-10 hover:text-red-800 transition-colors">
+                              last by {thread.last_post_author ?? 'Unknown User'}, <span className="whitespace-nowrap">{lastPostAt}</span>
+                            </Link>
+                          </p>
                         </div>
                       </div>
+                      <div className="hidden sm:block text-sm text-muted-foreground w-24 text-center shrink-0">
+                        {forumReplyCount(thread.post_count)}
+                      </div>
                     </div>
-                    <div className="text-sm text-muted-foreground sm:w-24 sm:text-center shrink-0">
-                      {forumReplyCount(thread.post_count)}
-                    </div>
-                  </div>
-                  <Link
-                    href={forumPostHref(forumThreadPath(category.slug, thread.number, thread.title), thread.post_count)}
-                    prefetch={false}
-                    className="group/activity block text-sm text-muted-foreground sm:w-48 min-w-0 shrink-0"
-                  >
-                    <span className="block transition-colors group-hover/activity:text-red-800">
-                      <ForumRelativeTime date={thread.last_post_at}>{formatForumDate(thread.last_post_at, true)}</ForumRelativeTime>
-                    </span>
-                    <p className="truncate">by {thread.last_post_author ?? 'Unknown User'}</p>
-                  </Link>
-                </li>
-              ))}
+                    <Link
+                      href={lastPostHref}
+                      prefetch={false}
+                      className="group/activity hidden sm:block text-sm text-muted-foreground w-48 min-w-0 shrink-0"
+                    >
+                      <span className="block transition-colors group-hover/activity:text-red-800">{lastPostAt}</span>
+                      <p className="truncate">by {thread.last_post_author ?? 'Unknown User'}</p>
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
           </ForumUnreadThreadsProvider>
         )}
