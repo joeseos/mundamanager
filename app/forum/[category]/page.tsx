@@ -95,10 +95,6 @@ export default async function ForumCategoryPage({ params }: ForumCategoryPagePro
             <ul className="divide-y mt-4 sm:mt-0">
               {threads.map((thread) => {
                 const path = forumThreadPath(category.slug, thread.number, thread.title);
-                const lastPostHref = forumPostHref(path, thread.post_count);
-                const lastPostAt = (
-                  <ForumRelativeTime date={thread.last_post_at}>{formatForumDate(thread.last_post_at, true)}</ForumRelativeTime>
-                );
                 return (
                   <li
                     key={thread.number}
@@ -134,26 +130,23 @@ export default async function ForumCategoryPage({ params }: ForumCategoryPagePro
                             </span>
                             <ForumTagChips tags={thread.tags} className="contents" />
                           </div>
-                          {/* Phones: replies and last post here, as their columns are hidden */}
-                          <p className="sm:hidden text-sm text-muted-foreground">
-                            {formatForumReplies(thread.post_count)} ·{' '}
-                            <Link href={lastPostHref} prefetch={false} className="relative z-10 hover:text-red-800 transition-colors">
-                              last by {thread.last_post_author ?? 'Unknown User'}, <span className="whitespace-nowrap">{lastPostAt}</span>
-                            </Link>
-                          </p>
                         </div>
                       </div>
-                      <div className="hidden sm:block text-sm text-muted-foreground w-24 text-center shrink-0">
-                        {forumReplyCount(thread.post_count)}
+                      {/* Phones: under the text column, as the column headers are hidden */}
+                      <div className="pl-17 sm:pl-0 text-sm text-muted-foreground sm:w-24 sm:text-center shrink-0">
+                        <span className="sm:hidden">{formatForumReplies(thread.post_count)}</span>
+                        <span className="hidden sm:inline">{forumReplyCount(thread.post_count)}</span>
                       </div>
                     </div>
                     <Link
-                      href={lastPostHref}
+                      href={forumPostHref(path, thread.post_count)}
                       prefetch={false}
-                      className="group/activity hidden sm:block text-sm text-muted-foreground w-48 min-w-0 shrink-0"
+                      className="group/activity block pl-17 sm:pl-0 text-sm text-muted-foreground sm:w-48 min-w-0 shrink-0"
                     >
-                      <span className="block transition-colors group-hover/activity:text-red-800">{lastPostAt}</span>
-                      <p className="truncate">by {thread.last_post_author ?? 'Unknown User'}</p>
+                      <span className="transition-colors group-hover/activity:text-red-800 sm:block">
+                        <ForumRelativeTime date={thread.last_post_at}>{formatForumDate(thread.last_post_at, true)}</ForumRelativeTime>
+                      </span>{' '}
+                      <span className="sm:block sm:truncate">by {thread.last_post_author ?? 'Unknown User'}</span>
                     </Link>
                   </li>
                 );
