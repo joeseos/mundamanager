@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useClaims } from '@/hooks/use-claims';
 import { PERSISTED_QUERY_MAX_AGE, PERSISTED_QUERY_STORAGE_KEY } from '@/app/providers/query-client-provider';
 import { isForumModeratorRole } from '@/utils/auth';
+import { clientScriptProps } from '@/components/client-theme-provider';
 import {
   type ForumThreadViewerData,
   getForumThreadViewer,
@@ -99,10 +100,6 @@ export const useForumThreadViewer = () => useContext(ForumThreadViewerContext);
 const ForumUnreadThreadsContext = createContext<number[]>([]);
 
 const UNREAD_BOOT_STYLE_ID = 'forum-unread-boot';
-
-// As in client-theme-provider: React 19 won't run a component's <script> on the
-// client and warns when it creates one, so the client renders it as data
-const clientScriptProps = typeof window === 'undefined' ? {} : { type: 'application/json' as const };
 
 /**
  * Runs from the static HTML before first paint: bolds the titles this browser last
