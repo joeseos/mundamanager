@@ -22,7 +22,7 @@ const themeConfig = {
 // whenever it has to create the tag (client navigations, refresh). A
 // non-JavaScript type makes React treat the tag as data, so the warning
 // goes away and the script is not run a second time.
-const clientScriptProps =
+export const clientScriptProps =
   typeof window === 'undefined' ? {} : { type: 'application/json' as const };
 
 const THEME_BOOT_SCRIPT = `(function(){try{var theme=localStorage.getItem(${JSON.stringify(themeConfig.storageKey)})||${JSON.stringify(themeConfig.defaultTheme)};var isDark=theme==="dark"||(${themeConfig.enableSystem}&&theme==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);var currentClass=document.documentElement.className;document.documentElement.className=currentClass+(isDark?" dark":"");}catch(_){}})();`;
