@@ -9,7 +9,7 @@ interface ForumCategoryImageProps {
  * Category image as HTML so a failed load can hide itself with
  * onerror="this.style.display='none'". These pages are server components,
  * and a React onError handler cannot be passed from one.
- * display:contents keeps the img as the flex item.
+ * display:contents keeps the img as the flex or grid item.
  * dark:invert flips the SVG colours while the page is in the dark theme.
  */
 export function ForumCategoryImage({ url, className }: ForumCategoryImageProps) {
