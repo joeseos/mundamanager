@@ -4,11 +4,13 @@ import { and, eq, sql } from 'drizzle-orm';
 import { invalidateFighter } from '@/utils/cache-tags';
 import { createClient } from "@/utils/supabase/server";
 import { getAuthenticatedUser } from "@/utils/auth";
-import { clientErrorMessage, getAppDb, withUserWrite } from '@/utils/db/client';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
+import { clientErrorMessage, getAppDb, withUserWrite, type AppDb } from '@/utils/db/client';
 import {
   campaignMembers,
   customShared,
   fighterEffectModifiers,
+  fighterDefaults,
   fighterEffects,
   fighterEquipment,
   fighters,
@@ -137,6 +139,19 @@ function fixedGrantIds(grants: unknown): string[] {
 
 const isCustomId = (equipmentId: string) => equipmentId.startsWith('custom_');
 
+/** A fighter type's default skills and equipment, by fighter_type_id or custom_fighter_type_id. */
+function fighterDefaultsFor(db: AppDb, typeColumn: AnyPgColumn, typeId: string) {
+  return db.query.fighterDefaults.findMany({
+    columns: { equipment_id: true, custom_equipment_id: true },
+    where: eq(typeColumn, typeId),
+    with: {
+      skill: { columns: { id: true, name: true, grants_equipment: true } },
+      equipment: { columns: { cost: true, is_editable: true } },
+      custom_equipment: { columns: { cost: true, is_editable: true } },
+    },
+  });
+}
+
 export async function addFighterToGang(params: AddFighterParams): Promise<AddFighterResult> {
   try {
     const supabase = await createClient();
@@ -148,7 +163,7 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
     // policies on fighters and the rows it owns decide who may add to the gang.
     const db = getAppDb();
     const withEdition = { editions: { columns: { slug: true } } } as const;
-    const [customFighterType, fighterType, [gangCost], gang, defaults] = await Promise.all([
+    const [customFighterType, fighterType, [gangCost], gang, typeDefaults] = await Promise.all([
       // A custom type the user owns, or one shared to a campaign they are in
       db.query.customFighterTypes.findFirst({
         where: (row, { and, eq, exists, or }) => and(
@@ -182,16 +197,8 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
           custom_gang_type: { columns: {}, with: withEdition },
         },
       }),
-      // Ids are unique across both type tables, so one query serves a regular or custom type
-      db.query.fighterDefaults.findMany({
-        columns: { equipment_id: true, custom_equipment_id: true },
-        where: (row, { eq, or }) => or(eq(row.fighter_type_id, fighterTypeId), eq(row.custom_fighter_type_id, fighterTypeId)),
-        with: {
-          skill: { columns: { id: true, name: true, grants_equipment: true } },
-          equipment: { columns: { cost: true, is_editable: true } },
-          custom_equipment: { columns: { cost: true, is_editable: true } },
-        },
-      }),
+      // Regular types are the common case; a custom type's defaults are read below
+      fighterDefaultsFor(db, fighterDefaults.fighter_type_id, fighterTypeId),
     ]);
 
     const typeRow = customFighterType ?? fighterType;
@@ -204,6 +211,9 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
     }
     const gangOwnerId = gang.user_id;
     const isCustomFighter = Boolean(customFighterType);
+    const defaults = isCustomFighter
+      ? await fighterDefaultsFor(db, fighterDefaults.custom_fighter_type_id, fighterTypeId)
+      : typeDefaults;
     const editionSlug = typeRow.editions?.slug ?? gangEditionSlug(gang);
 
     const defaultSkills = defaults.flatMap(row => row.skill ? [row.skill] : []);
