@@ -1,5 +1,8 @@
 import { BreadcrumbBar } from "@/components/breadcrumb-bar";
 import { createClient } from "@/utils/supabase/server";
+import { getUserIdFromClaims } from "@/utils/auth";
+import { getGangCore } from "@/app/lib/shared/gang-data";
+import { getLiveBattleCached } from "@/app/lib/live-battles/get-live-battle-data";
 
 export default async function LiveBattleBreadcrumb({
   params,
@@ -7,16 +10,13 @@ export default async function LiveBattleBreadcrumb({
   params: Promise<{ id: string; liveBattleId: string }>;
 }) {
   const { id, liveBattleId } = await params;
-  const supabase = await createClient();
 
-  const [{ data: gangData }, { data: liveBattle }] = await Promise.all([
-    supabase.from("gangs").select("name").eq("id", id).maybeSingle(),
-    supabase
-      .from("live_battles")
-      .select("created_at")
-      .eq("id", liveBattleId)
-      .maybeSingle(),
-  ]);
+  // Read over the direct connection, which doesn't check who is asking, so
+  // confirm the user first. Reads the pages' cached entries instead of new queries.
+  const userId = await getUserIdFromClaims(await createClient());
+  const [gangData, liveBattle] = userId
+    ? await Promise.all([getGangCore(id).catch(() => null), getLiveBattleCached(liveBattleId).catch(() => null)])
+    : [null, null];
 
   return (
     <BreadcrumbBar

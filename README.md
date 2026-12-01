@@ -546,7 +546,9 @@ gateway log entries, which Supabase bills as Logs Ingest. These are read this wa
 - the live battle page and its live refetches (`fetchLiveBattleDirect` and
   `getLiveBattleCached`), and the gang's and campaign's live battles lists
   (`getGangLiveBattlesCached` and `getCampaignLiveBattles`), all in
-  `app/lib/live-battles/get-live-battle-data.ts`
+  `app/lib/live-battles/get-live-battle-data.ts`; the live battle actions'
+  permission checks and fighter record saves (`withLiveBattleRecord`) in
+  `app/actions/live-battles.ts`, and the live battle breadcrumbs
 - the campaign page's data in `app/lib/campaigns/[id]/get-campaign-data.ts`: the
   campaign row, members, territories, battles, allegiances, resources, captives,
   OOA counts, map and shared trading posts
@@ -591,7 +593,8 @@ user may read; policies that check `auth.uid()` return no rows. The exception is
 `auth.uid()` set to the given user, so those policies apply as over the Data API
 (the friends read and the equipment modal's list use it). `withUserWrite` does
 the same for writes, opening that one transaction as read-write (gang credits and
-rating, gang logs, fighter positions and bought equipment use it). Pass only the
+rating, gang logs, fighter positions, bought equipment and live battle fighter
+records use it). Pass only the
 authenticated caller's own id. The
 connection never checks who is asking, so authenticate the request before reading (the gang
 pages call `getAuthenticatedUser` first). Its password is set in the SQL editor,

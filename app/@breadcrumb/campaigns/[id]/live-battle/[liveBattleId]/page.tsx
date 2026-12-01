@@ -1,5 +1,7 @@
-import { createClient } from "@/utils/supabase/server";
 import { BreadcrumbBar } from "@/components/breadcrumb-bar";
+import { createClient } from "@/utils/supabase/server";
+import { getUserIdFromClaims } from "@/utils/auth";
+import { getLiveBattleCached } from "@/app/lib/live-battles/get-live-battle-data";
 
 export default async function CampaignLiveBattleBreadcrumb({
   params,
@@ -7,22 +9,17 @@ export default async function CampaignLiveBattleBreadcrumb({
   params: Promise<{ id: string; liveBattleId: string }>;
 }) {
   const { id, liveBattleId } = await params;
-  const supabase = await createClient();
 
-  const [{ data: campaignData }, { data: liveBattle }] = await Promise.all([
-    supabase.from("campaigns").select("campaign_name").eq("id", id).maybeSingle(),
-    supabase
-      .from("live_battles")
-      .select("created_at")
-      .eq("id", liveBattleId)
-      .maybeSingle(),
-  ]);
+  // Read over the direct connection, which doesn't check who is asking, so
+  // confirm the user first. Reads the page's cached entry, which also has the campaign name.
+  const userId = await getUserIdFromClaims(await createClient());
+  const liveBattle = userId ? await getLiveBattleCached(liveBattleId).catch(() => null) : null;
 
   return (
     <BreadcrumbBar
       items={[
         { label: 'Campaigns', href: '/?tab=campaigns' },
-        { label: campaignData?.campaign_name || 'Campaign', href: `/campaigns/${id}` },
+        { label: liveBattle?.campaign_name || 'Campaign', href: `/campaigns/${id}` },
         { label: `Live Battles - ${liveBattle?.created_at ? new Date(liveBattle.created_at).toISOString().slice(0, 10) : 'Live Battle'}` },
       ]}
     />

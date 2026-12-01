@@ -7,6 +7,9 @@ import { createClient, createServiceRoleClient } from '@/utils/supabase/server';
 import { getAuthenticatedUser, getUserIdFromClaims } from '@/utils/auth';
 
 import { after } from 'next/server';
+import { and, eq } from 'drizzle-orm';
+import { getAppDb, withUserWrite } from '@/utils/db/client';
+import { editions, liveBattleFighters, liveBattleParticipants, liveBattles } from '@/utils/db/schema';
 import { updateGang } from '@/app/actions/update-gang';
 import {
   applyConditionsUpdate,
@@ -22,7 +25,7 @@ import {
 import { fetchLiveBattleDirect, LIVE_BATTLE_SCENARIO_PARTS_SELECT } from '@/app/lib/live-battles/get-live-battle-data';
 import { checkCampaignArbitrator } from '@/utils/user-permissions';
 import { deleteFighterInjury } from '@/app/actions/fighter-injury';
-import { canLeaveBattlefield, editionsConflict, editionSlugFromJoin, gangEditionJoin, gangEditionSlug } from '@/types/edition';
+import { canLeaveBattlefield, editionsConflict, gangEditionJoin, gangEditionSlug } from '@/types/edition';
 import {
   customPartNames,
   participantSideJob,
@@ -58,35 +61,26 @@ export async function fetchLiveBattle(liveBattleId: string): Promise<LiveBattleF
 // Authorization Helpers
 // =============================================================================
 
-// Site admins and campaign OWNERs/ARBITRATORs can act on any live battle in their
-// campaign. Mirrors the RLS policies on the live battle tables
-// (private.is_admin() OR private.is_arb(campaign_id)) and the gang page
-// permission model.
-async function isLiveBattleArbitrator(
-  userId: string,
-  campaignId: string | null
-): Promise<boolean> {
-  return checkCampaignArbitrator(userId, campaignId);
-}
-
+// Site admins and campaign OWNERs/ARBITRATORs (checkCampaignArbitrator) can act
+// on any live battle in their campaign. Mirrors the RLS policies on the live
+// battle tables (private.is_admin() OR private.is_arb(campaign_id)) and the gang
+// page permission model.
 async function canManageLiveBattle(
   userId: string,
   liveBattle: { created_by: string | null; campaign_id: string | null }
 ): Promise<boolean> {
   if (liveBattle.created_by === userId) return true;
-  return isLiveBattleArbitrator(userId, liveBattle.campaign_id);
+  return checkCampaignArbitrator(userId, liveBattle.campaign_id);
 }
 
 async function verifyLiveBattleManager(
-  supabase: Awaited<ReturnType<typeof createClient>>,
   liveBattleId: string,
   userId: string
 ): Promise<{ authorized: boolean; error?: string }> {
-  const { data: liveBattle } = await supabase
-    .from('live_battles')
-    .select('created_by, campaign_id')
-    .eq('id', liveBattleId)
-    .single();
+  const liveBattle = await getAppDb().query.liveBattles.findFirst({
+    columns: { created_by: true, campaign_id: true },
+    where: eq(liveBattles.id, liveBattleId),
+  });
 
   if (!liveBattle) return { authorized: false, error: 'Live battle not found' };
   if (!(await canManageLiveBattle(userId, liveBattle)))
@@ -94,63 +88,40 @@ async function verifyLiveBattleManager(
   return { authorized: true };
 }
 
-// Arbitrators (not the live battle creator) may act on another player's
-// participant slot — same rights they have over that player's gang page.
-async function isArbitratorForLiveBattle(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  liveBattleId: string,
-  userId: string
-): Promise<boolean> {
-  const { data: liveBattle } = await supabase
-    .from('live_battles')
-    .select('campaign_id')
-    .eq('id', liveBattleId)
-    .single();
-  if (!liveBattle) return false;
-  return isLiveBattleArbitrator(userId, liveBattle.campaign_id);
-}
-
 // Authorizes the user's own participant slot, or any slot for arbitrators.
 // NOTE: callers that need a participant row MUST pass `participantId` — the
 // no-participantId form authorizes whole-live-battle actions and returns no
 // participantId when the caller is an arbitrator without a gang in the live battle.
 async function verifyLiveBattleParticipant(
-  supabase: Awaited<ReturnType<typeof createClient>>,
   liveBattleId: string,
   userId: string,
   participantId?: string
 ): Promise<{ authorized: boolean; participantId?: string; error?: string }> {
+  const db = getAppDb();
   if (participantId) {
-    const { data: participant } = await supabase
-      .from('live_battle_participants')
-      .select('id, user_id, live_battles(campaign_id)')
-      .eq('id', participantId)
-      .eq('live_battle_id', liveBattleId)
-      .maybeSingle();
+    const participant = await db.query.liveBattleParticipants.findFirst({
+      columns: { id: true, user_id: true },
+      where: and(eq(liveBattleParticipants.id, participantId), eq(liveBattleParticipants.live_battle_id, liveBattleId)),
+      with: { live_battle: { columns: { campaign_id: true } } },
+    });
 
     if (!participant)
       return { authorized: false, error: 'You are not a participant in this live battle' };
-    if (participant.user_id !== userId) {
-      const liveBattle = Array.isArray(participant.live_battles)
-        ? participant.live_battles[0]
-        : participant.live_battles;
-      if (!(await isLiveBattleArbitrator(userId, liveBattle?.campaign_id ?? null)))
-        return { authorized: false, error: 'You are not a participant in this live battle' };
-    }
+    if (participant.user_id !== userId && !(await checkCampaignArbitrator(userId, participant.live_battle?.campaign_id ?? null)))
+      return { authorized: false, error: 'You are not a participant in this live battle' };
     return { authorized: true, participantId: participant.id };
   }
 
-  const { data: participants } = await supabase
-    .from('live_battle_participants')
-    .select('id')
-    .eq('live_battle_id', liveBattleId)
-    .eq('user_id', userId)
-    .limit(1);
-
-  const participant = participants?.[0];
+  // Arbitrators (not the live battle creator) may act without a gang in it —
+  // same rights they have over the players' gang pages.
+  const liveBattle = await db.query.liveBattles.findFirst({
+    columns: { campaign_id: true },
+    where: eq(liveBattles.id, liveBattleId),
+    with: { participants: { columns: { id: true }, where: eq(liveBattleParticipants.user_id, userId), limit: 1 } },
+  });
+  const [participant] = liveBattle?.participants ?? [];
   if (participant) return { authorized: true, participantId: participant.id };
-
-  if (await isArbitratorForLiveBattle(supabase, liveBattleId, userId))
+  if (liveBattle && (await checkCampaignArbitrator(userId, liveBattle.campaign_id)))
     return { authorized: true };
   return { authorized: false, error: 'You are not a participant in this live battle' };
 }
@@ -234,7 +205,7 @@ export async function createLiveBattle(params: {
     if (
       params.campaign_battle_id &&
       !gangs?.some((g) => g.user_id === user.id) &&
-      !(await isLiveBattleArbitrator(user.id, params.campaign_id ?? null))
+      !(await checkCampaignArbitrator(user.id, params.campaign_id ?? null))
     ) {
       return { success: false, error: 'Only a gang in this challenge or an arbitrator can play it' };
     }
@@ -371,7 +342,7 @@ export async function cancelLiveBattle(
     if (!liveBattle) return { success: false, error: 'Live battle not found' };
     if (
       !(await canManageLiveBattle(user.id, liveBattle)) &&
-      !(await verifyLiveBattleParticipant(supabase, liveBattleId, user.id)).authorized
+      !(await verifyLiveBattleParticipant(liveBattleId, user.id)).authorized
     )
       return { success: false, error: 'Only a player, the live battle creator or an arbitrator can cancel' };
     if (liveBattle.status === 'completed')
@@ -506,7 +477,7 @@ export async function setLiveBattleWinners(
     const supabase = await createClient();
     const user = await getAuthenticatedUser(supabase);
 
-    const auth = await verifyLiveBattleManager(supabase, liveBattleId, user.id);
+    const auth = await verifyLiveBattleManager(liveBattleId, user.id);
     if (!auth.authorized) return { success: false, error: auth.error };
 
     const claimers = winners.filter((w) => w.claimed_territory === true);
@@ -600,7 +571,7 @@ export async function advanceRound(
     const supabase = await createClient();
     const user = await getAuthenticatedUser(supabase);
 
-    const auth = await verifyLiveBattleParticipant(supabase, liveBattleId, user.id);
+    const auth = await verifyLiveBattleParticipant(liveBattleId, user.id);
     if (!auth.authorized) return { success: false, error: auth.error };
 
     const serviceSupabase = createServiceRoleClient();
@@ -707,7 +678,7 @@ export async function toggleParticipantReady(
     const supabase = await createClient();
     const user = await getAuthenticatedUser(supabase);
 
-    const auth = await verifyLiveBattleParticipant(supabase, liveBattleId, user.id, participantId);
+    const auth = await verifyLiveBattleParticipant(liveBattleId, user.id, participantId);
     if (!auth.authorized) return { success: false, error: auth.error };
 
     const { data: liveBattle } = await supabase
@@ -771,7 +742,7 @@ export async function changeLiveBattlePhase(
     const supabase = await createClient();
     const user = await getAuthenticatedUser(supabase);
 
-    const auth = await verifyLiveBattleManager(supabase, liveBattleId, user.id);
+    const auth = await verifyLiveBattleManager(liveBattleId, user.id);
     if (!auth.authorized) return { success: false, error: auth.error };
 
     const { data: liveBattle } = await supabase
@@ -946,7 +917,7 @@ export async function removeParticipant(
 
     const isSelfRemoval = participant.user_id === user.id;
     if (!isSelfRemoval) {
-      const auth = await verifyLiveBattleManager(supabase, liveBattleId, user.id);
+      const auth = await verifyLiveBattleManager(liveBattleId, user.id);
       if (!auth.authorized) return { success: false, error: 'Only the live battle creator or an arbitrator can remove other participants' };
     }
 
@@ -1089,7 +1060,7 @@ export async function setSideJobCompleted(
     const supabase = await createClient();
     const user = await getAuthenticatedUser(supabase);
 
-    const auth = await verifyLiveBattleParticipant(supabase, liveBattleId, user.id, participantId);
+    const auth = await verifyLiveBattleParticipant(liveBattleId, user.id, participantId);
     if (!auth.authorized) return { success: false, error: auth.error };
 
     const [{ data: liveBattle }, { data: participant }] = await Promise.all([
@@ -1141,7 +1112,7 @@ export async function removeFighterFromLiveBattle(
     const supabase = await createClient();
     const user = await getAuthenticatedUser(supabase);
 
-    const auth = await verifyLiveBattleParticipant(supabase, liveBattleId, user.id, participantId);
+    const auth = await verifyLiveBattleParticipant(liveBattleId, user.id, participantId);
     if (!auth.authorized) return { success: false, error: auth.error };
 
     const { data: liveBattle } = await supabase
@@ -1182,7 +1153,7 @@ export async function updateFighterLoadout(
     const supabase = await createClient();
     const user = await getAuthenticatedUser(supabase);
 
-    const auth = await verifyLiveBattleParticipant(supabase, liveBattleId, user.id, participantId);
+    const auth = await verifyLiveBattleParticipant(liveBattleId, user.id, participantId);
     if (!auth.authorized) return { success: false, error: auth.error };
 
     const { data: liveBattle } = await supabase
@@ -1253,7 +1224,7 @@ export async function bulkAddFightersToLiveBattle(params: {
     const supabase = await createClient();
     const user = await getAuthenticatedUser(supabase);
 
-    const auth = await verifyLiveBattleParticipant(supabase, params.live_battle_id, user.id, params.participant_id);
+    const auth = await verifyLiveBattleParticipant(params.live_battle_id, user.id, params.participant_id);
     if (!auth.authorized) return { success: false, error: auth.error };
 
     const { data: liveBattle } = await supabase
@@ -1314,7 +1285,7 @@ export async function addParticipationXpFighters(params: {
     const supabase = await createClient();
     const user = await getAuthenticatedUser(supabase);
 
-    const auth = await verifyLiveBattleParticipant(supabase, params.live_battle_id, user.id, params.participant_id);
+    const auth = await verifyLiveBattleParticipant(params.live_battle_id, user.id, params.participant_id);
     if (!auth.authorized) return { success: false, error: auth.error };
 
     const { data: liveBattle } = await supabase
@@ -1360,47 +1331,47 @@ export async function addParticipationXpFighters(params: {
 // Live Battle Record — XP & Injury Tracking
 // =============================================================================
 
-/** editionSlug is only looked up when `needsEditionSlug` is set, and is null otherwise. */
+/**
+ * One read-modify-write of a fighter's live battle record, in one transaction
+ * as the user. The row is locked while it is changed, so two quick edits made
+ * through here can't overwrite each other (advanceRound and completeLiveBattle
+ * still write the record without the lock). The UPDATE policy (admin, the
+ * campaign's arbitrators or the fighter's own player) also applies to the
+ * locking read, so a fighter the user may not change reads as not found.
+ */
 async function withLiveBattleRecord(
   liveBattleFighterId: string,
-  updateFn: (record: LiveBattleRecord, editionSlug: string | null) => LiveBattleRecord | { error: string },
-  { needsEditionSlug = false }: { needsEditionSlug?: boolean } = {}
+  updateFn: (record: LiveBattleRecord, editionSlug: string | null) => LiveBattleRecord | { error: string }
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const supabase = await createClient();
-    const user = await getAuthenticatedUser(supabase);
+    const user = await getAuthenticatedUser(await createClient());
 
-    const { data: fighter, error: fetchError } = await supabase
-      .from('live_battle_fighters')
-      .select('live_battle_record, live_battle_id, participant_id')
-      .eq('id', liveBattleFighterId)
-      .single();
+    const outcome = await withUserWrite(user.id, async (tx) => {
+      const [fighter] = await tx
+        .select({
+          record: liveBattleFighters.live_battle_record,
+          liveBattleId: liveBattleFighters.live_battle_id,
+          editionSlug: editions.slug,
+        })
+        .from(liveBattleFighters)
+        .innerJoin(liveBattles, eq(liveBattles.id, liveBattleFighters.live_battle_id))
+        .leftJoin(editions, eq(editions.id, liveBattles.edition_id))
+        .where(eq(liveBattleFighters.id, liveBattleFighterId))
+        .for('update', { of: liveBattleFighters });
+      if (!fighter) return { error: 'Fighter not found' };
 
-    if (fetchError || !fighter) return { success: false, error: 'Fighter not found' };
+      const result = updateFn(normalizeLiveBattleRecord(fighter.record), fighter.editionSlug);
+      if ('error' in result) return result;
 
-    const auth = await verifyLiveBattleParticipant(supabase, fighter.live_battle_id, user.id, fighter.participant_id);
-    if (!auth.authorized) return { success: false, error: auth.error };
+      await tx
+        .update(liveBattleFighters)
+        .set({ live_battle_record: result })
+        .where(eq(liveBattleFighters.id, liveBattleFighterId));
+      return { liveBattleId: fighter.liveBattleId };
+    });
+    if ('error' in outcome) return { success: false, error: outcome.error };
 
-    let editionSlug: string | null = null;
-    if (needsEditionSlug) {
-      const { data: liveBattle } = await supabase
-        .from('live_battles')
-        .select('editions:edition_id ( slug )')
-        .eq('id', fighter.live_battle_id)
-        .single();
-      editionSlug = editionSlugFromJoin(liveBattle?.editions);
-    }
-    const result = updateFn(normalizeLiveBattleRecord(fighter.live_battle_record), editionSlug);
-    if ('error' in result) return { success: false, error: result.error };
-
-    const { error } = await supabase
-      .from('live_battle_fighters')
-      .update({ live_battle_record: result })
-      .eq('id', liveBattleFighterId);
-
-    if (error) return { success: false, error: error.message };
-
-    invalidateLiveBattle(fighter.live_battle_id);
+    invalidateLiveBattle(outcome.liveBattleId);
     return { success: true };
   } catch (err) {
     console.error('Error updating live battle record:', err);
@@ -1449,8 +1420,7 @@ export async function updateLiveBattleConditions(params: {
       if (leftBattlefield !== undefined && !canLeaveBattlefield(editionSlug))
         return { error: 'Leaving the battlefield is not available in this edition' };
       return applyConditionsUpdate(record, params.conditions, leftBattlefield);
-    },
-    { needsEditionSlug: leftBattlefield !== undefined }
+    }
   );
 }
 
@@ -1546,7 +1516,7 @@ export async function updateGangOutcome(params: {
     if (fetchError || !participant)
       return { success: false, error: 'Participant not found' };
 
-    const auth = await verifyLiveBattleParticipant(supabase, participant.live_battle_id, user.id, params.participant_id);
+    const auth = await verifyLiveBattleParticipant(participant.live_battle_id, user.id, params.participant_id);
     if (!auth.authorized) return { success: false, error: auth.error };
 
     const gangUpdateParams: {
@@ -1623,7 +1593,7 @@ export async function updateParticipantResources(params: {
     if (fetchError || !participant)
       return { success: false, error: 'Participant not found' };
 
-    const auth = await verifyLiveBattleParticipant(supabase, participant.live_battle_id, user.id, params.participant_id);
+    const auth = await verifyLiveBattleParticipant(participant.live_battle_id, user.id, params.participant_id);
     if (!auth.authorized) return { success: false, error: auth.error };
 
     const gangResult = await updateGang({
@@ -1691,7 +1661,7 @@ export async function completeLiveBattle(
     const supabase = await createClient();
     const user = await getAuthenticatedUser(supabase);
 
-    const auth = await verifyLiveBattleManager(supabase, liveBattleId, user.id);
+    const auth = await verifyLiveBattleManager(liveBattleId, user.id);
     if (!auth.authorized) return { success: false, error: auth.error };
 
     // Parallel fetch: live battle, participants, profile, and territory name (if applicable)
