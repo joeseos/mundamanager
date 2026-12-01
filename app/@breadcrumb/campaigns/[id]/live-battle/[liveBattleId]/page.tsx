@@ -14,15 +14,17 @@ export default async function CampaignLiveBattleBreadcrumb({
 }) {
   const { id, liveBattleId } = await params;
 
-  // The live battle is read over the direct connection, which doesn't check who
-  // is asking, so confirm the user first. Every server action on the page renders this again.
+  // Read over the direct connection, which doesn't check who is asking, so
+  // confirm the user first. Every server action on the page renders this again.
   const userId = await getUserIdFromClaims(await createClient());
-  const [campaignData, liveBattle] = await Promise.all([
-    getCampaignBasic(id).catch(() => null),
-    userId && isUuid(liveBattleId)
-      ? getAppDb().query.liveBattles.findFirst({ columns: { created_at: true }, where: eq(liveBattles.id, liveBattleId) }).catch(() => undefined)
-      : undefined,
-  ]);
+  const [campaignData, liveBattle] = userId
+    ? await Promise.all([
+        getCampaignBasic(id).catch(() => null),
+        isUuid(liveBattleId)
+          ? getAppDb().query.liveBattles.findFirst({ columns: { created_at: true }, where: eq(liveBattles.id, liveBattleId) }).catch(() => undefined)
+          : undefined,
+      ])
+    : [null, undefined];
 
   return (
     <BreadcrumbBar
