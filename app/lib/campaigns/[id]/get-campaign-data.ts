@@ -1,5 +1,6 @@
 import { TAGS } from '@/utils/cache-tags';
 import { unstable_cache } from 'next/cache';
+import { cache } from 'react';
 import { and, count, eq, isNotNull } from 'drizzle-orm';
 
 import { getAppDb } from '@/utils/db/client';
@@ -413,7 +414,7 @@ const getCampaignGangIds = async (campaignId: string) => {
  * Cache key: campaign-basic-{campaignId}
  * Invalidation: Server actions only via revalidateTag()
  */
-export const getCampaignBasic = async (campaignId: string) => {
+export const getCampaignBasic = cache(async (campaignId: string) => {
   // The id comes from the URL; Postgres would reject a malformed one
   if (!isUuid(campaignId)) return null;
 
@@ -427,7 +428,7 @@ export const getCampaignBasic = async (campaignId: string) => {
       revalidate: false
     }
   )();
-};
+});
 
 /**
  * Get campaign members with gang-aware caching

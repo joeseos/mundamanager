@@ -1,5 +1,6 @@
 import { TAGS } from '@/utils/cache-tags';
 import { unstable_cache } from 'next/cache';
+import { cache } from 'react';
 
 import { getAppDb, type AppDb } from '@/utils/db/client';
 import {
@@ -85,7 +86,7 @@ function fighterBasicQuery(db: AppDb, fighterId: string) {
  * Get fighter basic information (stats, name, type, etc.)
  * Cache: BASE_FIGHTER_BASIC
  */
-export const getFighterBasic = async (fighterId: string) => {
+export const getFighterBasic = cache(async (fighterId: string) => {
   // The id comes from the URL; Postgres would reject a malformed one
   if (!isUuid(fighterId)) return null;
 
@@ -97,7 +98,7 @@ export const getFighterBasic = async (fighterId: string) => {
       revalidate: false
     }
   )();
-};
+});
 
 /** A vehicle's own cost columns and the equipment and effects it carries. */
 const vehicleCostColumns = {
