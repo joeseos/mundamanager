@@ -24,7 +24,7 @@ import { PatreonSupporterIcon } from "@/components/ui/patreon-supporter-icon";
 import { decodeHtmlEntities, isHtmlEffectivelyEmpty } from "@/utils/htmlCleanUp";
 import { resolveGangImageUrl, UNKNOWN_GANG_IMAGE_URL } from "@/types/gang";
 import { detailGangTypeLabel } from "@/utils/gang-type-label";
-import { isPrintInactive } from "@/utils/fighter-status";
+import { formatOwnerDisplay, isPrintInactive } from "@/utils/fighter-status";
 
 const ROSTER_FIGHTER_NOTE_MAX_CHARS = 110;
 
@@ -671,6 +671,7 @@ export default function PrintGang({ gang }: PrintGangProps) {
                     : "";
 
                 const fighterNotePreview = getRosterFighterNotePreview(fighter.note);
+                const ownerDisplay = formatOwnerDisplay(fighter.owner_name, fighter.owner_status);
 
                 // Create stats object for StatsTable component (same format as fighter-card.tsx, but without XP)
                 const stats = (isCrew
@@ -732,6 +733,9 @@ export default function PrintGang({ gang }: PrintGangProps) {
                              fighter.fighter_variant,
                              fighter.fighter_specialisation?.fighter_specialisation,
                            ].filter(Boolean).join(' • ')}
+                           {ownerDisplay && (
+                             <> • Owner: <span className="font-semibold">{ownerDisplay}</span></>
+                           )}
                          </div>
                          {/* W/FW boxes */}
                          {showWFWBoxes && (
