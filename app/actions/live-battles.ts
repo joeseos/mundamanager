@@ -1723,7 +1723,7 @@ export async function completeLiveBattle(
       options?.campaign_territory_id
         ? supabase
             .from('campaign_territories')
-            .select('territory_name, territory_id')
+            .select('territory_name, territory_id, gang_id')
             .eq('id', options.campaign_territory_id)
             .single()
         : Promise.resolve({ data: null }),
@@ -1838,14 +1838,10 @@ export async function completeLiveBattle(
       const claimTerritoryId = claimerGangId ? options?.campaign_territory_id : undefined;
       claimedTerritory = !!claimTerritoryId;
       if (claimTerritoryId) {
-        // Remember who held it so the dispossessed gang's campaign tab refreshes
-        const { data: previousHolder } = await supabase
-          .from('campaign_territories')
-          .select('gang_id')
-          .eq('id', claimTerritoryId)
-          .single();
-        if (previousHolder?.gang_id && previousHolder.gang_id !== claimerGangId) {
-          dispossessedGangId = previousHolder.gang_id;
+        // Who held it, read with the territory above: their log and campaign tab need it
+        const previousHolderId = territoryResult?.data?.gang_id;
+        if (previousHolderId && previousHolderId !== claimerGangId) {
+          dispossessedGangId = previousHolderId;
         }
 
         const { error: claimError } = await supabase
@@ -1965,7 +1961,8 @@ export async function completeLiveBattle(
     after(async () => {
       try {
         // Fetch gang names + owner IDs for logging (one query)
-        const gangIds = allParticipants.map((p) => p.gang_id);
+        // The dispossessed gang may not have fought in the battle.
+        const gangIds = [...allParticipants.map((p) => p.gang_id), ...(dispossessedGangId ? [dispossessedGangId] : [])];
         const { data: gangs } = await supabase
           .from('gangs')
           .select('id, name, user_id')
@@ -2029,15 +2026,25 @@ export async function completeLiveBattle(
         // Territory claim log — added to same batch, only when the claim was made
         if (claimedTerritory && claimerGangId && claimed_territory) {
           const claimer = gangMap.get(claimerGangId);
+          const dispossessed = dispossessedGangId ? gangMap.get(dispossessedGangId) : undefined;
           if (claimer) {
             const territoryType = territoryIsCustom ? 'custom territory' : 'territory';
             logs.push({
               gang_id: claimerGangId,
               user_id: claimer.user_id,
               action_type: 'territory_claimed',
-              description: `Gang "${claimer.name}" claimed ${territoryType} "${claimed_territory}" in campaign "${resolvedCampaignName}"`,
+              description: `Gang "${claimer.name}" claimed ${territoryType} "${claimed_territory}"${dispossessed ? ` from gang "${dispossessed.name}"` : ''} in campaign "${resolvedCampaignName}"`,
               created_at: new Date().toISOString(),
             });
+            if (dispossessed) {
+              logs.push({
+                gang_id: dispossessed.id,
+                user_id: dispossessed.user_id,
+                action_type: 'territory_lost',
+                description: `Gang "${dispossessed.name}" lost ${territoryType} "${claimed_territory}" to gang "${claimer.name}" in campaign "${resolvedCampaignName}"`,
+                created_at: new Date().toISOString(),
+              });
+            }
           }
         }
 

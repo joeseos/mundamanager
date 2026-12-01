@@ -27,6 +27,8 @@ interface TerritoryClaimedLogParams {
   territory_name: string;
   campaign_name: string;
   is_custom?: boolean;
+  /** The gang that held the territory before this claim. */
+  from_gang_name?: string | null;
 }
 
 interface TerritoryLostLogParams {
@@ -35,6 +37,8 @@ interface TerritoryLostLogParams {
   territory_name: string;
   campaign_name: string;
   is_custom?: boolean;
+  /** The gang that claimed the territory from this one. */
+  to_gang_name?: string | null;
 }
 
 async function logCampaignMembership(
@@ -168,7 +172,7 @@ export async function logTerritoryClaimed(params: TerritoryClaimedLogParams): Pr
     }
     
     const territoryType = params.is_custom ? 'custom territory' : 'territory';
-    const description = `Gang "${params.gang_name}" claimed ${territoryType} "${params.territory_name}" in campaign "${params.campaign_name}"`;
+    const description = `Gang "${params.gang_name}" claimed ${territoryType} "${params.territory_name}"${params.from_gang_name ? ` from gang "${params.from_gang_name}"` : ''} in campaign "${params.campaign_name}"`;
 
     return await createGangLog({
       gang_id: params.gang_id,
@@ -204,7 +208,7 @@ export async function logTerritoryLost(params: TerritoryLostLogParams): Promise<
     }
     
     const territoryType = params.is_custom ? 'custom territory' : 'territory';
-    const description = `Gang "${params.gang_name}" lost ${territoryType} "${params.territory_name}" in campaign "${params.campaign_name}"`;
+    const description = `Gang "${params.gang_name}" lost ${territoryType} "${params.territory_name}"${params.to_gang_name ? ` to gang "${params.to_gang_name}"` : ''} in campaign "${params.campaign_name}"`;
 
     return await createGangLog({
       gang_id: params.gang_id,
