@@ -48,7 +48,7 @@ const json = customType<{ data: Json }>({
 // Written as one JSON array that Postgres unpacks into jsonb[], as the Data API does.
 const jsonArray = customType<{ data: Json[] }>({
   dataType: () => 'jsonb[]',
-  toDriver: (value) => sql`array(select jsonb_array_elements(${JSON.stringify(value)}::jsonb))`,
+  toDriver: (value) => sql`array(select e from jsonb_array_elements(${JSON.stringify(value)}::jsonb) with ordinality as t(e, i) order by i)`,
 });
 
 export const alignment = pgEnum('alignment', ['Outlaw', 'Law Abiding', 'Unaligned']);

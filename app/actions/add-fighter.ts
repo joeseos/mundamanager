@@ -384,7 +384,7 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
     };
 
     // The fighter, its default skills, equipment and the equipment's fixed effects are
-    // written together, so a failure leaves no half-built fighter behind
+    // written together, so the fighter is never saved without them
     let created;
     try {
       created = await withUserWrite(user.id, async (tx) => {
@@ -459,7 +459,15 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
             operation: modifier.operation || 'add',
           })),
         }));
-        const modifierRows = appliedEffects.flatMap(effect => effect.fighter_effect_modifiers);
+        // The template's own values; the defaults above are for the response only
+        const modifierRows = effectRows.flatMap(({ effectType }, index) =>
+          effectType.fighter_effect_type_modifiers.map(modifier => ({
+            fighter_effect_id: insertedEffects[index].id,
+            stat_name: modifier.stat_name,
+            numeric_value: modifier.default_numeric_value,
+            operation: modifier.operation || 'add',
+          }))
+        );
         if (modifierRows.length > 0) {
           await tx.insert(fighterEffectModifiers).values(modifierRows);
         }
