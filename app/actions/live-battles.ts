@@ -9,7 +9,7 @@ import { getAuthenticatedUser, getUserIdFromClaims } from '@/utils/auth';
 import { after } from 'next/server';
 import { and, eq } from 'drizzle-orm';
 import { getAppDb, withUserWrite } from '@/utils/db/client';
-import { liveBattleFighters, liveBattleParticipants, liveBattles } from '@/utils/db/schema';
+import { editions, liveBattleFighters, liveBattleParticipants, liveBattles } from '@/utils/db/schema';
 import { updateGang } from '@/app/actions/update-gang';
 import {
   applyConditionsUpdate,
@@ -95,17 +95,6 @@ async function verifyLiveBattleManager(
   return { authorized: true };
 }
 
-// Arbitrators (not the live battle creator) may act on another player's
-// participant slot — same rights they have over that player's gang page.
-async function isArbitratorForLiveBattle(liveBattleId: string, userId: string): Promise<boolean> {
-  const liveBattle = await getAppDb().query.liveBattles.findFirst({
-    columns: { campaign_id: true },
-    where: eq(liveBattles.id, liveBattleId),
-  });
-  if (!liveBattle) return false;
-  return isLiveBattleArbitrator(userId, liveBattle.campaign_id);
-}
-
 // Authorizes the user's own participant slot, or any slot for arbitrators.
 // NOTE: callers that need a participant row MUST pass `participantId` — the
 // no-participantId form authorizes whole-live-battle actions and returns no
@@ -130,13 +119,16 @@ async function verifyLiveBattleParticipant(
     return { authorized: true, participantId: participant.id };
   }
 
-  const participant = await db.query.liveBattleParticipants.findFirst({
-    columns: { id: true },
-    where: and(eq(liveBattleParticipants.live_battle_id, liveBattleId), eq(liveBattleParticipants.user_id, userId)),
+  // Arbitrators (not the live battle creator) may act without a gang in it —
+  // same rights they have over the players' gang pages.
+  const liveBattle = await db.query.liveBattles.findFirst({
+    columns: { campaign_id: true },
+    where: eq(liveBattles.id, liveBattleId),
+    with: { participants: { columns: { id: true }, where: eq(liveBattleParticipants.user_id, userId), limit: 1 } },
   });
+  const [participant] = liveBattle?.participants ?? [];
   if (participant) return { authorized: true, participantId: participant.id };
-
-  if (await isArbitratorForLiveBattle(liveBattleId, userId))
+  if (liveBattle && (await isLiveBattleArbitrator(userId, liveBattle.campaign_id)))
     return { authorized: true };
   return { authorized: false, error: 'You are not a participant in this live battle' };
 }
@@ -1346,42 +1338,46 @@ export async function addParticipationXpFighters(params: {
 // Live Battle Record — XP & Injury Tracking
 // =============================================================================
 
-/** editionSlug is only looked up when `needsEditionSlug` is set, and is null otherwise. */
+/**
+ * One read-modify-write of a fighter's live battle record, in one transaction
+ * as the user. The row is locked while it is changed, so two quick edits to the
+ * same fighter can't overwrite each other. The UPDATE policy (admin, the
+ * campaign's arbitrators or the fighter's own player) also applies to the
+ * locking read, so a fighter the user may not change reads as not found.
+ */
 async function withLiveBattleRecord(
   liveBattleFighterId: string,
-  updateFn: (record: LiveBattleRecord, editionSlug: string | null) => LiveBattleRecord | { error: string },
-  { needsEditionSlug = false }: { needsEditionSlug?: boolean } = {}
+  updateFn: (record: LiveBattleRecord, editionSlug: string | null) => LiveBattleRecord | { error: string }
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const user = await getAuthenticatedUser(await createClient());
-    const db = getAppDb();
 
-    const fighter = await db.query.liveBattleFighters.findFirst({
-      columns: { live_battle_record: true, live_battle_id: true, participant_id: true },
-      where: eq(liveBattleFighters.id, liveBattleFighterId),
+    const outcome = await withUserWrite(user.id, async (tx) => {
+      const [fighter] = await tx
+        .select({
+          record: liveBattleFighters.live_battle_record,
+          liveBattleId: liveBattleFighters.live_battle_id,
+          editionSlug: editions.slug,
+        })
+        .from(liveBattleFighters)
+        .innerJoin(liveBattles, eq(liveBattles.id, liveBattleFighters.live_battle_id))
+        .leftJoin(editions, eq(editions.id, liveBattles.edition_id))
+        .where(eq(liveBattleFighters.id, liveBattleFighterId))
+        .for('update', { of: liveBattleFighters });
+      if (!fighter) return { error: 'Fighter not found' };
+
+      const result = updateFn(normalizeLiveBattleRecord(fighter.record), fighter.editionSlug);
+      if ('error' in result) return result;
+
+      await tx
+        .update(liveBattleFighters)
+        .set({ live_battle_record: result })
+        .where(eq(liveBattleFighters.id, liveBattleFighterId));
+      return { liveBattleId: fighter.liveBattleId };
     });
-    if (!fighter) return { success: false, error: 'Fighter not found' };
+    if ('error' in outcome) return { success: false, error: outcome.error };
 
-    const auth = await verifyLiveBattleParticipant(fighter.live_battle_id, user.id, fighter.participant_id);
-    if (!auth.authorized) return { success: false, error: auth.error };
-
-    let editionSlug: string | null = null;
-    if (needsEditionSlug) {
-      const liveBattle = await db.query.liveBattles.findFirst({
-        columns: {},
-        where: eq(liveBattles.id, fighter.live_battle_id),
-        with: { editions: { columns: { slug: true } } },
-      });
-      editionSlug = liveBattle?.editions?.slug ?? null;
-    }
-    const result = updateFn(normalizeLiveBattleRecord(fighter.live_battle_record), editionSlug);
-    if ('error' in result) return { success: false, error: result.error };
-
-    await withUserWrite(user.id, (tx) =>
-      tx.update(liveBattleFighters).set({ live_battle_record: result }).where(eq(liveBattleFighters.id, liveBattleFighterId))
-    );
-
-    invalidateLiveBattle(fighter.live_battle_id);
+    invalidateLiveBattle(outcome.liveBattleId);
     return { success: true };
   } catch (err) {
     console.error('Error updating live battle record:', err);
@@ -1430,8 +1426,7 @@ export async function updateLiveBattleConditions(params: {
       if (leftBattlefield !== undefined && !canLeaveBattlefield(editionSlug))
         return { error: 'Leaving the battlefield is not available in this edition' };
       return applyConditionsUpdate(record, params.conditions, leftBattlefield);
-    },
-    { needsEditionSlug: leftBattlefield !== undefined }
+    }
   );
 }
 
