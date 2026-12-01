@@ -21,10 +21,10 @@ export default async function CampaignLiveBattleBreadcrumb({
     ? await Promise.all([
         getCampaignBasic(id).catch(() => null),
         isUuid(liveBattleId)
-          ? getAppDb().query.liveBattles.findFirst({ columns: { created_at: true }, where: eq(liveBattles.id, liveBattleId) }).catch(() => undefined)
-          : undefined,
+          ? getAppDb().query.liveBattles.findFirst({ columns: { created_at: true }, where: eq(liveBattles.id, liveBattleId) }).catch(() => null)
+          : null,
       ])
-    : [null, undefined];
+    : [null, null];
 
   return (
     <BreadcrumbBar

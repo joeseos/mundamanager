@@ -61,23 +61,16 @@ export async function fetchLiveBattle(liveBattleId: string): Promise<LiveBattleF
 // Authorization Helpers
 // =============================================================================
 
-// Site admins and campaign OWNERs/ARBITRATORs can act on any live battle in their
-// campaign. Mirrors the RLS policies on the live battle tables
-// (private.is_admin() OR private.is_arb(campaign_id)) and the gang page
-// permission model.
-async function isLiveBattleArbitrator(
-  userId: string,
-  campaignId: string | null
-): Promise<boolean> {
-  return checkCampaignArbitrator(userId, campaignId);
-}
-
+// Site admins and campaign OWNERs/ARBITRATORs (checkCampaignArbitrator) can act
+// on any live battle in their campaign. Mirrors the RLS policies on the live
+// battle tables (private.is_admin() OR private.is_arb(campaign_id)) and the gang
+// page permission model.
 async function canManageLiveBattle(
   userId: string,
   liveBattle: { created_by: string | null; campaign_id: string | null }
 ): Promise<boolean> {
   if (liveBattle.created_by === userId) return true;
-  return isLiveBattleArbitrator(userId, liveBattle.campaign_id);
+  return checkCampaignArbitrator(userId, liveBattle.campaign_id);
 }
 
 async function verifyLiveBattleManager(
@@ -114,7 +107,7 @@ async function verifyLiveBattleParticipant(
 
     if (!participant)
       return { authorized: false, error: 'You are not a participant in this live battle' };
-    if (participant.user_id !== userId && !(await isLiveBattleArbitrator(userId, participant.live_battle?.campaign_id ?? null)))
+    if (participant.user_id !== userId && !(await checkCampaignArbitrator(userId, participant.live_battle?.campaign_id ?? null)))
       return { authorized: false, error: 'You are not a participant in this live battle' };
     return { authorized: true, participantId: participant.id };
   }
@@ -128,7 +121,7 @@ async function verifyLiveBattleParticipant(
   });
   const [participant] = liveBattle?.participants ?? [];
   if (participant) return { authorized: true, participantId: participant.id };
-  if (liveBattle && (await isLiveBattleArbitrator(userId, liveBattle.campaign_id)))
+  if (liveBattle && (await checkCampaignArbitrator(userId, liveBattle.campaign_id)))
     return { authorized: true };
   return { authorized: false, error: 'You are not a participant in this live battle' };
 }
@@ -212,7 +205,7 @@ export async function createLiveBattle(params: {
     if (
       params.campaign_battle_id &&
       !gangs?.some((g) => g.user_id === user.id) &&
-      !(await isLiveBattleArbitrator(user.id, params.campaign_id ?? null))
+      !(await checkCampaignArbitrator(user.id, params.campaign_id ?? null))
     ) {
       return { success: false, error: 'Only a gang in this challenge or an arbitrator can play it' };
     }
@@ -1340,8 +1333,9 @@ export async function addParticipationXpFighters(params: {
 
 /**
  * One read-modify-write of a fighter's live battle record, in one transaction
- * as the user. The row is locked while it is changed, so two quick edits to the
- * same fighter can't overwrite each other. The UPDATE policy (admin, the
+ * as the user. The row is locked while it is changed, so two quick edits made
+ * through here can't overwrite each other (advanceRound and completeLiveBattle
+ * still write the record without the lock). The UPDATE policy (admin, the
  * campaign's arbitrators or the fighter's own player) also applies to the
  * locking read, so a fighter the user may not change reads as not found.
  */
