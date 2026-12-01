@@ -413,6 +413,7 @@ const getCampaignGangIds = async (campaignId: string) => {
  * Get campaign basic information with persistent caching
  * Cache key: campaign-basic-{campaignId}
  * Invalidation: Server actions only via revalidateTag()
+ * cache(): the page and its breadcrumb share one read per request (no effect in actions or routes)
  */
 export const getCampaignBasic = cache(async (campaignId: string) => {
   // The id comes from the URL; Postgres would reject a malformed one

@@ -85,6 +85,7 @@ function fighterBasicQuery(db: AppDb, fighterId: string) {
 /**
  * Get fighter basic information (stats, name, type, etc.)
  * Cache: BASE_FIGHTER_BASIC
+ * cache(): the page and its breadcrumb share one read per request (no effect in actions or routes)
  */
 export const getFighterBasic = cache(async (fighterId: string) => {
   // The id comes from the URL; Postgres would reject a malformed one

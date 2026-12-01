@@ -211,6 +211,7 @@ function gangCoreQuery(db: AppDb, gangId: string) {
  * reads (basic/credits/rating-wealth) plus the alliance lookup. Positioning
  * is deliberately excluded — it changes on every drag and has its own entry.
  * Cache: gang-{id}
+ * cache(): the page and its breadcrumb share one read per request (no effect in actions or routes)
  */
 export const getGangCore = cache(async (gangId: string): Promise<GangCore | null> => {
   // The id comes from the URL; Postgres would reject a malformed one
@@ -932,6 +933,7 @@ export const getGangFightersList = async (
 /**
  * Get username, role and patreon tier from user_id
  * Cache: BASE_USER_PROFILE
+ * cache(): the page and its breadcrumb share one read per request (no effect in actions or routes)
  */
 export const getUserProfile = cache(async (userId: string): Promise<{
   username: string;
