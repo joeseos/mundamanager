@@ -4,7 +4,7 @@
 import { invalidateGangCampaignMembership, invalidateCampaignBattles, invalidateCampaignTerritories, invalidateLiveBattle } from '@/utils/cache-tags';
 import { createClient } from "@/utils/supabase/server";
 import { cache } from 'react';
-import { logBattleResult, logTerritoryClaimed } from "../../logs/gang-campaign-logs";
+import { logBattleResult, logTerritoryClaimed, logTerritoryLost } from "../../logs/gang-campaign-logs";
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getWinnerIds, getClaimerGangId, enrichWinners } from '@/utils/battle-winners';
@@ -85,7 +85,8 @@ async function logBattleParticipantResults(
   campaign: { campaign_name: string },
   claimed_territories: TerritoryClaimRequest[],
   claimerGangId: string | null,
-  claimerGangName: string | null
+  claimerGangName: string | null,
+  previousHolderId: string | null
 ) {
   try {
     if (!Array.isArray(participants) || participants.length === 0) {
@@ -93,7 +94,8 @@ async function logBattleParticipantResults(
     }
 
     // Batch fetch all gang names upfront to avoid N+1 queries
-    const allGangIds = participants.map((p) => p.gang_id).filter(Boolean);
+    // The previous holder may not have fought in the battle.
+    const allGangIds = [...participants.map((p) => p.gang_id), previousHolderId].filter(Boolean);
     const { data: allGangs } = await supabase
       .from('gangs')
       .select('id, name')
@@ -154,13 +156,25 @@ async function logBattleParticipantResults(
         const isCustom = !territoryData?.territory_id;
 
         if (territoryName) {
+          const previousHolderName = previousHolderId ? gangNameMap.get(previousHolderId) : null;
           await logTerritoryClaimed({
             gang_id: claimerGangId,
             gang_name: claimerGangName,
             territory_name: territoryName,
             campaign_name: campaign.campaign_name,
             is_custom: isCustom,
+            from_gang_name: previousHolderName,
           });
+          if (previousHolderId && previousHolderName) {
+            await logTerritoryLost({
+              gang_id: previousHolderId,
+              gang_name: previousHolderName,
+              territory_name: territoryName,
+              campaign_name: campaign.campaign_name,
+              is_custom: isCustom,
+              to_gang_name: claimerGangName,
+            });
+          }
         }
       }
     }
@@ -168,6 +182,17 @@ async function logBattleParticipantResults(
     console.error('Error logging battle results:', logError);
     // Don't fail the main operation if logging fails
   }
+}
+
+/** The gang holding a territory before it is claimed, unless that is the claimer. */
+async function previousTerritoryHolder(
+  supabase: SupabaseClient,
+  territoryId: string | null,
+  claimerGangId: string | null
+): Promise<string | null> {
+  if (!territoryId || !claimerGangId) return null;
+  const { data } = await supabase.from('campaign_territories').select('gang_id').eq('id', territoryId).maybeSingle();
+  return data?.gang_id && data.gang_id !== claimerGangId ? data.gang_id : null;
 }
 
 /** The campaign's edition, which a battle's scenario parts must come from. */
@@ -274,6 +299,9 @@ export async function createBattleLog(campaignId: string, params: BattleLogParam
 
     // Process territory claim for the chosen claimer (if any).
     const claimedTerritory = claimed_territories.length > 0 && !!claimerGangId;
+    const previousHolderId = claimedTerritory
+      ? await previousTerritoryHolder(supabase, newTerritoryId, claimerGangId)
+      : null;
     if (claimedTerritory) {
       for (const territory of claimed_territories) {
         const { error } = await supabase
@@ -324,7 +352,8 @@ export async function createBattleLog(campaignId: string, params: BattleLogParam
         campaign,
         claimed_territories,
         claimerGangId,
-        claimerEnriched?.name ?? null
+        claimerEnriched?.name ?? null,
+        previousHolderId
       );
     }
 
@@ -342,6 +371,9 @@ export async function createBattleLog(campaignId: string, params: BattleLogParam
     invalidateCampaignBattles(campaignId);
     if (claimedTerritory) {
       invalidateCampaignTerritories(campaignId);
+    }
+    if (previousHolderId) {
+      invalidateGangCampaignMembership(previousHolderId);
     }
     // Invalidate every winner's campaign cache so their stats refresh.
     for (const winnerId of effectiveWinnerIds) {
@@ -500,6 +532,9 @@ export async function updateBattleLog(campaignId: string, battleId: string, para
 
     // Claim new territory for the chosen claimer (if any)
     const claimedTerritory = claimed_territories.length > 0 && !!claimerGangId;
+    const previousHolderId = claimedTerritory
+      ? await previousTerritoryHolder(supabase, newTerritoryId, claimerGangId)
+      : null;
     if (claimedTerritory) {
       for (const territory of claimed_territories) {
         const { error: claimError } = await supabase
@@ -598,7 +633,8 @@ export async function updateBattleLog(campaignId: string, battleId: string, para
         campaign,
         claimed_territories,
         claimerGangId,
-        claimerEnriched?.name ?? null
+        claimerEnriched?.name ?? null,
+        previousHolderId
       );
     }
 
@@ -671,6 +707,9 @@ export async function updateBattleLog(campaignId: string, battleId: string, para
     }
     if (oldTerritoryGangId) {
       invalidateGangCampaignMembership(oldTerritoryGangId);
+    }
+    if (previousHolderId) {
+      invalidateGangCampaignMembership(previousHolderId);
     }
     // Invalidate old winners so a removed gang's stats don't serve stale data.
     for (const oldId of oldWinnerIds) {

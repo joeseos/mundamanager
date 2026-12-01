@@ -1965,7 +1965,8 @@ export async function completeLiveBattle(
     after(async () => {
       try {
         // Fetch gang names + owner IDs for logging (one query)
-        const gangIds = allParticipants.map((p) => p.gang_id);
+        // The dispossessed gang may not have fought in the battle.
+        const gangIds = [...allParticipants.map((p) => p.gang_id), ...(dispossessedGangId ? [dispossessedGangId] : [])];
         const { data: gangs } = await supabase
           .from('gangs')
           .select('id, name, user_id')
@@ -2029,15 +2030,25 @@ export async function completeLiveBattle(
         // Territory claim log — added to same batch, only when the claim was made
         if (claimedTerritory && claimerGangId && claimed_territory) {
           const claimer = gangMap.get(claimerGangId);
+          const dispossessed = dispossessedGangId ? gangMap.get(dispossessedGangId) : undefined;
           if (claimer) {
             const territoryType = territoryIsCustom ? 'custom territory' : 'territory';
             logs.push({
               gang_id: claimerGangId,
               user_id: claimer.user_id,
               action_type: 'territory_claimed',
-              description: `Gang "${claimer.name}" claimed ${territoryType} "${claimed_territory}" in campaign "${resolvedCampaignName}"`,
+              description: `Gang "${claimer.name}" claimed ${territoryType} "${claimed_territory}"${dispossessed ? ` from gang "${dispossessed.name}"` : ''} in campaign "${resolvedCampaignName}"`,
               created_at: new Date().toISOString(),
             });
+            if (dispossessed) {
+              logs.push({
+                gang_id: dispossessed.id,
+                user_id: dispossessed.user_id,
+                action_type: 'territory_lost',
+                description: `Gang "${dispossessed.name}" lost ${territoryType} "${claimed_territory}" to gang "${claimer.name}" in campaign "${resolvedCampaignName}"`,
+                created_at: new Date().toISOString(),
+              });
+            }
           }
         }
 

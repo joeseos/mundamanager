@@ -122,7 +122,8 @@ export async function assignGangToTerritory(params: AssignGangToTerritoryParams)
             gang_name: oldGangName,
             territory_name: currentTerritoryData.territory_name,
             campaign_name: campaignName,
-            is_custom: !currentTerritoryData.territory_id
+            is_custom: !currentTerritoryData.territory_id,
+            to_gang_name: newGangName
           });
         }
         
@@ -133,7 +134,8 @@ export async function assignGangToTerritory(params: AssignGangToTerritoryParams)
             gang_name: newGangName,
             territory_name: currentTerritoryData.territory_name,
             campaign_name: campaignName,
-            is_custom: !currentTerritoryData.territory_id
+            is_custom: !currentTerritoryData.territory_id,
+            from_gang_name: currentTerritoryData.gang_id !== gangId ? oldGangName : null
           });
         }
       } catch (logError) {
