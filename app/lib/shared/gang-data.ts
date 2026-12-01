@@ -1,5 +1,6 @@
 import { TAGS } from '@/utils/cache-tags';
 import { unstable_cache } from 'next/cache';
+import { cache } from 'react';
 
 import { assembleGangFighters } from '@/utils/gang-assembly';
 import { getAppDb, type AppDb } from '@/utils/db/client';
@@ -210,8 +211,9 @@ function gangCoreQuery(db: AppDb, gangId: string) {
  * reads (basic/credits/rating-wealth) plus the alliance lookup. Positioning
  * is deliberately excluded — it changes on every drag and has its own entry.
  * Cache: gang-{id}
+ * cache(): the page and its breadcrumb share one read per request (no effect in actions or routes)
  */
-export const getGangCore = async (gangId: string): Promise<GangCore | null> => {
+export const getGangCore = cache(async (gangId: string): Promise<GangCore | null> => {
   // The id comes from the URL; Postgres would reject a malformed one
   if (!isUuid(gangId)) return null;
 
@@ -242,7 +244,7 @@ export const getGangCore = async (gangId: string): Promise<GangCore | null> => {
       revalidate: false
     }
   )();
-};
+});
 
 /**
  * Get the Gang Tactics cards a gang holds, flattened with their catalogue name
@@ -931,8 +933,9 @@ export const getGangFightersList = async (
 /**
  * Get username, role and patreon tier from user_id
  * Cache: BASE_USER_PROFILE
+ * cache(): the page and its breadcrumb share one read per request (no effect in actions or routes)
  */
-export const getUserProfile = async (userId: string): Promise<{
+export const getUserProfile = cache(async (userId: string): Promise<{
   username: string;
   avatar_url: string | null;
   patreon_tier_id: string | null;
@@ -960,7 +963,7 @@ export const getUserProfile = async (userId: string): Promise<{
       revalidate: false
     }
   )();
-};
+});
 
 export interface OoaBreakdownItem {
   fighter_name: string;

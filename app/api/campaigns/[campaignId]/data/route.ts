@@ -228,7 +228,7 @@ async function transformCaptivesForData(
   const captives = holdingGangs.flatMap(holder => holder.captives.map(captive => ({ holder, captive })));
   const originalGangIds = [...new Set(captives.flatMap(({ captive }) => captive.originalGangId ?? []))];
   const hiddenGangIds = new Set(
-    (await Promise.all(originalGangIds.map(getGangCore)))
+    (await Promise.all(originalGangIds.map((id) => getGangCore(id))))
       .flatMap(gang => (gang?.hidden ? [gang.id] : []))
   );
 
