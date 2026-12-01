@@ -1723,7 +1723,7 @@ export async function completeLiveBattle(
       options?.campaign_territory_id
         ? supabase
             .from('campaign_territories')
-            .select('territory_name, territory_id')
+            .select('territory_name, territory_id, gang_id')
             .eq('id', options.campaign_territory_id)
             .single()
         : Promise.resolve({ data: null }),
@@ -1838,14 +1838,10 @@ export async function completeLiveBattle(
       const claimTerritoryId = claimerGangId ? options?.campaign_territory_id : undefined;
       claimedTerritory = !!claimTerritoryId;
       if (claimTerritoryId) {
-        // Remember who held it so the dispossessed gang's campaign tab refreshes
-        const { data: previousHolder } = await supabase
-          .from('campaign_territories')
-          .select('gang_id')
-          .eq('id', claimTerritoryId)
-          .single();
-        if (previousHolder?.gang_id && previousHolder.gang_id !== claimerGangId) {
-          dispossessedGangId = previousHolder.gang_id;
+        // Who held it, read with the territory above: their log and campaign tab need it
+        const previousHolderId = territoryResult?.data?.gang_id;
+        if (previousHolderId && previousHolderId !== claimerGangId) {
+          dispossessedGangId = previousHolderId;
         }
 
         const { error: claimError } = await supabase
