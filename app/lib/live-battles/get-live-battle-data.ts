@@ -1,5 +1,6 @@
 import { TAGS } from '@/utils/cache-tags';
 import { unstable_cache } from 'next/cache';
+import { cache } from 'react';
 
 import { desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { getAppDb } from '@/utils/db/client';
@@ -104,7 +105,9 @@ export async function fetchLiveBattleDirect(liveBattleId: string): Promise<LiveB
   };
 }
 
-export const getLiveBattleCached = async (liveBattleId: string): Promise<LiveBattleFull | null> => {
+// React's cache makes the page and its breadcrumb share one read per request,
+// even right after an action has cleared the cached entry.
+export const getLiveBattleCached = cache(async (liveBattleId: string): Promise<LiveBattleFull | null> => {
   return unstable_cache(
     () => fetchLiveBattleDirect(liveBattleId),
     [`live-battle-${liveBattleId}`],
@@ -113,7 +116,7 @@ export const getLiveBattleCached = async (liveBattleId: string): Promise<LiveBat
       revalidate: false,
     }
   )();
-};
+});
 
 async function listLiveBattles(where: SQL): Promise<LiveBattle[]> {
   const rows = await getAppDb().query.liveBattles.findMany({
