@@ -1,11 +1,8 @@
-import { eq } from "drizzle-orm";
 import { BreadcrumbBar } from "@/components/breadcrumb-bar";
 import { createClient } from "@/utils/supabase/server";
 import { getUserIdFromClaims } from "@/utils/auth";
-import { getAppDb } from "@/utils/db/client";
-import { liveBattles } from "@/utils/db/schema";
 import { getGangCore } from "@/app/lib/shared/gang-data";
-import { isUuid } from "@/utils/uuid";
+import { getLiveBattleCached } from "@/app/lib/live-battles/get-live-battle-data";
 
 export default async function LiveBattleBreadcrumb({
   params,
@@ -15,15 +12,10 @@ export default async function LiveBattleBreadcrumb({
   const { id, liveBattleId } = await params;
 
   // Read over the direct connection, which doesn't check who is asking, so
-  // confirm the user first. Every server action on the page renders this again.
+  // confirm the user first. Reads the pages' cached entries instead of new queries.
   const userId = await getUserIdFromClaims(await createClient());
   const [gangData, liveBattle] = userId
-    ? await Promise.all([
-        getGangCore(id).catch(() => null),
-        isUuid(liveBattleId)
-          ? getAppDb().query.liveBattles.findFirst({ columns: { created_at: true }, where: eq(liveBattles.id, liveBattleId) }).catch(() => null)
-          : null,
-      ])
+    ? await Promise.all([getGangCore(id).catch(() => null), getLiveBattleCached(liveBattleId).catch(() => null)])
     : [null, null];
 
   return (
