@@ -6,6 +6,8 @@ export interface ForumPollDefinition {
   options: string[];
   /** Voters can pick several answers. */
   multiple: boolean;
+  /** The last day votes are taken (YYYY-MM-DD, UTC like the other forum dates); none keeps the poll open. */
+  closes_on?: string;
 }
 
 export const FORUM_POLL_QUESTION_MAX_LENGTH = 200;
@@ -28,7 +30,13 @@ export function normaliseForumPoll(value: unknown): ForumPollDefinition | string
   if (options.some((option) => option.length > FORUM_POLL_OPTION_MAX_LENGTH)) {
     return `Poll answers can be at most ${FORUM_POLL_OPTION_MAX_LENGTH} characters`;
   }
-  return { question, options, multiple: poll.multiple === true };
+  const closesOn = typeof poll.closes_on === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(poll.closes_on) ? poll.closes_on : undefined;
+  return { question, options, multiple: poll.multiple === true, ...(closesOn && { closes_on: closesOn }) };
+}
+
+/** Whether the poll's last day has passed. */
+export function isForumPollClosed(poll: Pick<ForumPollDefinition, 'closes_on'>, now = new Date()): boolean {
+  return !!poll.closes_on && now.toISOString().slice(0, 10) > poll.closes_on;
 }
 
 /**

@@ -12,7 +12,7 @@ import { useForumQuote } from '@/components/forum/forum-reply-box';
 import { ForumReportDialog } from '@/components/forum/forum-reports';
 import { deleteForumPost, editForumPost, setForumPollVote, setForumPostLike } from '@/app/actions/forum';
 import type { ForumPoll as ForumPollData } from '@/app/lib/forum';
-import { FORUM_POLL_BLOCK } from '@/utils/forum-poll';
+import { FORUM_POLL_BLOCK, isForumPollClosed } from '@/utils/forum-poll';
 
 interface ForumPostContentProps {
   post: {
@@ -111,11 +111,16 @@ function ForumLikeButton({ post }: Pick<ForumPostContentProps, 'post'>) {
   );
 }
 
+/** "5 Dec 2026", in UTC like the other forum dates. */
+const formatPollDay = (day: string) =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
 /**
  * An opening post's poll: the votes for each option, which signed-in users pick to
  * vote and pick again to take back. The page's counts show until the viewer's load.
  */
-function ForumPoll({ postId, poll, closed }: { postId: string; poll: ForumPollData; closed: boolean }) {
+function ForumPoll({ postId, poll, threadLocked }: { postId: string; poll: ForumPollData; threadLocked: boolean }) {
+  const closed = threadLocked || isForumPollClosed(poll);
   const { userId, loading } = useForumViewer();
   const { data: viewer, setPoll } = useForumThreadViewer();
   const [saving, setSaving] = useState(false);
@@ -140,7 +145,7 @@ function ForumPoll({ postId, poll, closed }: { postId: string; poll: ForumPollDa
         <p className="font-semibold">{poll.question}</p>
         <span className="shrink-0 text-sm text-muted-foreground">
           {voters} {voters === 1 ? 'voter' : 'voters'}
-          {closed && ' · Closed'}
+          {closed ? ' · Closed' : poll.closes_on && ` · Closes ${formatPollDay(poll.closes_on)}`}
         </span>
       </div>
       <ul className="space-y-1">
@@ -213,7 +218,7 @@ export function ForumPostBody({
     <div className={`${POST_CLASS} ${className}`}>
       {/* As .prose trims the post's own first and last margins */}
       <div className="[&>:first-child]:mt-0" dangerouslySetInnerHTML={{ __html: post.content.slice(0, pollBlock.index) }} />
-      <ForumPoll postId={post.id} poll={post.poll} closed={threadLocked} />
+      <ForumPoll postId={post.id} poll={post.poll} threadLocked={threadLocked} />
       <div
         className="[&>:last-child]:mb-0"
         dangerouslySetInnerHTML={{ __html: post.content.slice(pollBlock.index + pollBlock[0].length) }}
