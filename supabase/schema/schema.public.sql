@@ -1505,10 +1505,10 @@ COMMENT ON COLUMN public.forum_threads.article_published_at IS 'When a moderator
 
 
 --
--- Name: create_forum_thread(uuid, text, text, uuid[]); Type: FUNCTION; Schema: public; Owner: -
+-- Name: create_forum_thread(uuid, text, text, uuid[], jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.create_forum_thread(p_category_id uuid, p_title text, p_content text, p_tag_ids uuid[] DEFAULT '{}'::uuid[]) RETURNS public.forum_threads
+CREATE FUNCTION public.create_forum_thread(p_category_id uuid, p_title text, p_content text, p_tag_ids uuid[] DEFAULT '{}'::uuid[], p_poll jsonb DEFAULT NULL::jsonb) RETURNS public.forum_threads
     LANGUAGE plpgsql
     SET search_path TO 'public'
     AS $$
@@ -1519,8 +1519,8 @@ BEGIN
   VALUES (p_category_id, p_title, auth.uid())
   RETURNING * INTO thread;
 
-  INSERT INTO forum_posts (thread_id, author_id, content)
-  VALUES (thread.id, auth.uid(), p_content);
+  INSERT INTO forum_posts (thread_id, author_id, content, poll)
+  VALUES (thread.id, auth.uid(), p_content, p_poll);
 
   PERFORM set_forum_thread_tags(thread.id, p_tag_ids);
 
@@ -2028,6 +2028,45 @@ $$;
 
 
 --
+-- Name: forum_poll_votes_before_insert(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.forum_poll_votes_before_insert() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  poll jsonb;
+  is_locked boolean;
+BEGIN
+  SELECT p.poll, t.is_locked INTO poll, is_locked
+  FROM forum_posts p
+  JOIN forum_threads t ON t.id = p.thread_id
+  WHERE p.id = NEW.post_id AND p.deleted_at IS NULL
+  -- Waits for a poll being changed at the same moment, whose votes it clears
+  FOR SHARE OF p;
+
+  IF poll IS NULL OR NEW.option < 0 OR NEW.option >= jsonb_array_length(poll->'options') THEN
+    RAISE EXCEPTION 'This poll has no such answer'
+      USING ERRCODE = 'MM002';
+  END IF;
+  IF is_locked THEN
+    RAISE EXCEPTION 'This poll is closed'
+      USING ERRCODE = 'MM002';
+  END IF;
+
+  IF NOT (poll->>'multiple')::boolean THEN
+    -- One vote at a time for the user on this poll, so two at once can't both stay
+    PERFORM pg_advisory_xact_lock(hashtext(NEW.post_id::text || NEW.user_id::text));
+    DELETE FROM forum_poll_votes v WHERE v.post_id = NEW.post_id AND v.user_id = NEW.user_id;
+  END IF;
+  NEW.created_at := now();
+  RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: forum_post_likes_after_write(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2129,6 +2168,48 @@ BEGIN
     NEW.updated_at := now();
   END IF;
 
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: forum_posts_poll_rules(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.forum_posts_poll_rules() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'private'
+    AS $$
+BEGIN
+  IF NEW.poll IS NOT NULL AND NEW.post_number <> 1 THEN
+    RAISE EXCEPTION 'Only a thread''s opening post can have a poll'
+      USING ERRCODE = 'MM002';
+  END IF;
+  IF NEW.poll IS NOT NULL AND (
+    jsonb_typeof(NEW.poll->'question') IS DISTINCT FROM 'string'
+    OR length(NEW.poll->>'question') NOT BETWEEN 1 AND 200
+    OR EXISTS (
+      SELECT 1 FROM jsonb_array_elements(NEW.poll->'options') o
+      WHERE jsonb_typeof(o) <> 'string' OR length(o #>> '{}') NOT BETWEEN 1 AND 100
+    )
+  ) THEN
+    RAISE EXCEPTION 'This poll isn''t valid'
+      USING ERRCODE = 'MM002';
+  END IF;
+  IF TG_OP = 'UPDATE' AND NEW.poll IS DISTINCT FROM OLD.poll AND NOT private.is_forum_moderator() THEN
+    IF (SELECT t.is_locked FROM forum_threads t WHERE t.id = OLD.thread_id) THEN
+      RAISE EXCEPTION 'This thread is locked'
+        USING ERRCODE = 'MM002';
+    END IF;
+    IF EXISTS (SELECT 1 FROM forum_poll_votes v WHERE v.post_id = NEW.id) THEN
+      RAISE EXCEPTION 'The poll has votes, so it can''t be changed'
+        USING ERRCODE = 'MM002';
+    END IF;
+  END IF;
+  IF TG_OP = 'UPDATE' AND NEW.poll IS DISTINCT FROM OLD.poll THEN
+    DELETE FROM forum_poll_votes v WHERE v.post_id = NEW.id;
+  END IF;
   RETURN NEW;
 END;
 $$;
@@ -7193,6 +7274,18 @@ CREATE TABLE public.forum_imported_authors (
 
 
 --
+-- Name: forum_poll_votes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.forum_poll_votes (
+    post_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    option smallint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: forum_post_likes; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -7259,7 +7352,9 @@ CREATE TABLE public.forum_posts (
     deleted_at timestamp with time zone,
     deleted_by uuid,
     imported_author_id uuid,
-    CONSTRAINT forum_posts_content_length CHECK ((char_length(content) <= 50000))
+    poll jsonb,
+    CONSTRAINT forum_posts_content_length CHECK ((char_length(content) <= 50000)),
+    CONSTRAINT forum_posts_poll_check CHECK (((poll IS NULL) OR ((jsonb_typeof((poll -> 'question'::text)) = 'string'::text) AND (jsonb_typeof((poll -> 'options'::text)) = 'array'::text) AND ((jsonb_array_length((poll -> 'options'::text)) >= 2) AND (jsonb_array_length((poll -> 'options'::text)) <= 10)) AND (jsonb_typeof((poll -> 'multiple'::text)) = 'boolean'::text))))
 );
 
 
@@ -8878,6 +8973,14 @@ ALTER TABLE ONLY public.forum_imported_authors
 
 
 --
+-- Name: forum_poll_votes forum_poll_votes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.forum_poll_votes
+    ADD CONSTRAINT forum_poll_votes_pkey PRIMARY KEY (post_id, user_id, option);
+
+
+--
 -- Name: forum_post_likes forum_post_likes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10416,6 +10519,13 @@ CREATE INDEX forum_article_submissions_reviewed_by_idx ON public.forum_article_s
 
 
 --
+-- Name: forum_poll_votes_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX forum_poll_votes_user_idx ON public.forum_poll_votes USING btree (user_id);
+
+
+--
 -- Name: forum_post_likes_user_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -11541,6 +11651,13 @@ CREATE TRIGGER forum_article_submissions_before_write BEFORE INSERT OR UPDATE ON
 
 
 --
+-- Name: forum_poll_votes forum_poll_votes_before_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER forum_poll_votes_before_insert BEFORE INSERT ON public.forum_poll_votes FOR EACH ROW EXECUTE FUNCTION public.forum_poll_votes_before_insert();
+
+
+--
 -- Name: forum_post_likes forum_post_likes_after_write; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -11559,6 +11676,13 @@ CREATE TRIGGER forum_posts_before_insert BEFORE INSERT ON public.forum_posts FOR
 --
 
 CREATE TRIGGER forum_posts_before_update BEFORE UPDATE OF content, deleted_at ON public.forum_posts FOR EACH ROW EXECUTE FUNCTION public.forum_posts_before_update();
+
+
+--
+-- Name: forum_posts forum_posts_poll_rules; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER forum_posts_poll_rules BEFORE INSERT OR UPDATE OF poll ON public.forum_posts FOR EACH ROW EXECUTE FUNCTION public.forum_posts_poll_rules();
 
 
 --
@@ -13300,6 +13424,22 @@ ALTER TABLE ONLY public.forum_imported_authors
 
 
 --
+-- Name: forum_poll_votes forum_poll_votes_post_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.forum_poll_votes
+    ADD CONSTRAINT forum_poll_votes_post_id_fkey FOREIGN KEY (post_id) REFERENCES public.forum_posts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: forum_poll_votes forum_poll_votes_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.forum_poll_votes
+    ADD CONSTRAINT forum_poll_votes_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
+
+
+--
 -- Name: forum_post_likes forum_post_likes_post_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -14901,6 +15041,13 @@ CREATE POLICY "Anyone can view campaign type allegiances" ON public.campaign_typ
 --
 
 CREATE POLICY "Anyone can view campaign type resources" ON public.campaign_type_resources FOR SELECT TO authenticated USING (true);
+
+
+--
+-- Name: forum_poll_votes App server can count poll votes; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "App server can count poll votes" ON public.forum_poll_votes FOR SELECT TO app_server USING (true);
 
 
 --
@@ -16698,6 +16845,16 @@ CREATE POLICY "Users can start threads" ON public.forum_threads FOR INSERT TO au
 
 
 --
+-- Name: forum_poll_votes Users can take back their poll votes; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Users can take back their poll votes" ON public.forum_poll_votes FOR DELETE TO authenticated USING (((user_id = ( SELECT auth.uid() AS uid)) AND (NOT (EXISTS ( SELECT 1
+   FROM (public.forum_posts p
+     JOIN public.forum_threads t ON ((t.id = p.thread_id)))
+  WHERE ((p.id = forum_poll_votes.post_id) AND t.is_locked))))));
+
+
+--
 -- Name: fighter_equipment Users can update equipment in their gang; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -16820,10 +16977,24 @@ CREATE POLICY "Users can view their own notifications" ON public.notifications F
 
 
 --
+-- Name: forum_poll_votes Users can view their own poll votes; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Users can view their own poll votes" ON public.forum_poll_votes FOR SELECT TO authenticated USING ((user_id = ( SELECT auth.uid() AS uid)));
+
+
+--
 -- Name: forum_thread_reads Users can view their own reads; Type: POLICY; Schema: public; Owner: -
 --
 
 CREATE POLICY "Users can view their own reads" ON public.forum_thread_reads FOR SELECT TO authenticated USING ((user_id = ( SELECT auth.uid() AS uid)));
+
+
+--
+-- Name: forum_poll_votes Users can vote in polls; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Users can vote in polls" ON public.forum_poll_votes FOR INSERT TO authenticated WITH CHECK ((user_id = ( SELECT auth.uid() AS uid)));
 
 
 --
@@ -17666,6 +17837,12 @@ CREATE POLICY forum_imported_authors_admin_insert_policy ON public.forum_importe
 
 CREATE POLICY forum_imported_authors_admin_update_policy ON public.forum_imported_authors FOR UPDATE TO authenticated USING (( SELECT private.is_admin() AS is_admin)) WITH CHECK (( SELECT private.is_admin() AS is_admin));
 
+
+--
+-- Name: forum_poll_votes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.forum_poll_votes ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: forum_post_likes; Type: ROW SECURITY; Schema: public; Owner: -
