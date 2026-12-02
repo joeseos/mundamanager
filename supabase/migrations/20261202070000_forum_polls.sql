@@ -14,8 +14,9 @@ ALTER TABLE public.forum_posts
   );
 
 -- Only an opening post has a poll, its question and options are text within the
--- editor's limits, and once it has votes only moderators can change it, which
--- clears them, as they would count for other answers. Runs after
+-- editor's limits, and only moderators can change it once it has votes, which
+-- clears them, as they would count for other answers, or once its thread is
+-- locked. Runs after
 -- forum_posts_before_insert (triggers fire by name), which numbers the post.
 CREATE OR REPLACE FUNCTION public.forum_posts_poll_rules()
 RETURNS trigger
@@ -39,12 +40,17 @@ BEGIN
     RAISE EXCEPTION 'This poll isn''t valid'
       USING ERRCODE = 'MM002';
   END IF;
-  IF TG_OP = 'UPDATE' AND NEW.poll IS DISTINCT FROM OLD.poll THEN
-    IF NOT private.is_forum_moderator()
-      AND EXISTS (SELECT 1 FROM forum_poll_votes v WHERE v.post_id = NEW.id) THEN
+  IF TG_OP = 'UPDATE' AND NEW.poll IS DISTINCT FROM OLD.poll AND NOT private.is_forum_moderator() THEN
+    IF (SELECT t.is_locked FROM forum_threads t WHERE t.id = OLD.thread_id) THEN
+      RAISE EXCEPTION 'This thread is locked'
+        USING ERRCODE = 'MM002';
+    END IF;
+    IF EXISTS (SELECT 1 FROM forum_poll_votes v WHERE v.post_id = NEW.id) THEN
       RAISE EXCEPTION 'The poll has votes, so it can''t be changed'
         USING ERRCODE = 'MM002';
     END IF;
+  END IF;
+  IF TG_OP = 'UPDATE' AND NEW.poll IS DISTINCT FROM OLD.poll THEN
     DELETE FROM forum_poll_votes v WHERE v.post_id = NEW.id;
   END IF;
   RETURN NEW;
@@ -83,7 +89,9 @@ BEGIN
   SELECT p.poll, t.is_locked INTO poll, is_locked
   FROM forum_posts p
   JOIN forum_threads t ON t.id = p.thread_id
-  WHERE p.id = NEW.post_id AND p.deleted_at IS NULL;
+  WHERE p.id = NEW.post_id AND p.deleted_at IS NULL
+  -- Waits for a poll being changed at the same moment, whose votes it clears
+  FOR SHARE OF p;
 
   IF poll IS NULL OR NEW.option < 0 OR NEW.option >= jsonb_array_length(poll->'options') THEN
     RAISE EXCEPTION 'This poll has no such answer'

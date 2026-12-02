@@ -119,7 +119,8 @@ function ForumPoll({ postId, poll, closed }: { postId: string; poll: ForumPollDa
   const { userId, loading } = useForumViewer();
   const { data: viewer, setPoll } = useForumThreadViewer();
   const [saving, setSaving] = useState(false);
-  const live = viewer?.poll;
+  // Until a reload after the poll was edited, the viewer's counts can be for the old answers
+  const live = viewer?.poll?.counts.length === poll.options.length ? viewer.poll : undefined;
   const counts = live?.counts ?? poll.counts;
   const voters = live?.voters ?? poll.voters;
   const votes = live?.votes ?? [];
@@ -229,6 +230,7 @@ export function ForumPostContent({ post, threadTitle, threadLocked, pagePath }: 
   const router = useRouter();
   const { userId, isModerator } = useForumViewer();
   const quote = useForumQuote();
+  const { reload } = useForumThreadViewer();
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [confirmingReport, setConfirmingReport] = useState(false);
@@ -257,7 +259,11 @@ export function ForumPostContent({ post, threadTitle, threadLocked, pagePath }: 
         onSubmit={({ title, content }) =>
           editForumPost({ postId: post.id, content, title: isOpeningPost ? title : undefined })
         }
-        onSuccess={() => setEditing(false)}
+        onSuccess={() => {
+          setEditing(false);
+          // A changed poll may have cleared the votes
+          if (isOpeningPost) reload();
+        }}
         onCancel={() => setEditing(false)}
       />
     );

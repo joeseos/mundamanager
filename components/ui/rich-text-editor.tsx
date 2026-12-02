@@ -9,7 +9,7 @@ import TextAlign from '@tiptap/extension-text-align';
 import Placeholder from '@tiptap/extension-placeholder';
 import Image from '@tiptap/extension-image';
 import { UserMention } from '@/components/ui/rich-text-mention';
-import { ForumPollBlock } from '@/components/ui/rich-text-poll';
+import { ForumPollBlock, findPoll } from '@/components/ui/rich-text-poll';
 
 // Upper bound for a user-chosen display width, in CSS px.
 const MAX_IMAGE_WIDTH = 2000;
@@ -493,13 +493,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
     return null;
   }
 
-  let poll: { pos: number; size: number } | null = null;
-  if (enablePolls) {
-    editor.state.doc.descendants((node, pos) => {
-      if (node.type.name === 'poll') poll = { pos, size: node.nodeSize };
-      return !poll;
-    });
-  }
+  const hasPoll = enablePolls && findPoll(editor.state.doc) !== null;
 
   const MenuButton = ({ 
     onClick, 
@@ -772,12 +766,9 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
           <>
             <div className="w-px h-6 bg-gray-300 mx-1" />
             <MenuButton
-              onClick={() => {
-                if (!poll) editor.chain().focus().insertContent({ type: 'poll' }).run();
-                else editor.chain().focus().deleteRange({ from: poll.pos, to: poll.pos + poll.size }).run();
-              }}
-              className={poll ? 'bg-muted' : undefined}
-              title={poll ? 'Remove Poll' : 'Add Poll'}
+              onClick={() => editor.chain().focus().togglePoll().run()}
+              className={hasPoll ? 'bg-muted' : undefined}
+              title={hasPoll ? 'Remove Poll' : 'Add Poll'}
             >
               <LuChartBar className="h-4 w-4" />
             </MenuButton>

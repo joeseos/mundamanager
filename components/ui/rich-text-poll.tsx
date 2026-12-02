@@ -1,6 +1,7 @@
 'use client';
 
 import { Node, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { HiX } from 'react-icons/hi';
 import { LuCircle, LuSquare } from 'react-icons/lu';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -20,6 +21,25 @@ const readPoll = (element: HTMLElement): Partial<ForumPollDefinition> => {
   }
 };
 
+declare module '@tiptap/core' {
+  interface Commands<ReturnType> {
+    poll: {
+      /** Adds the post's one poll, or removes it again */
+      togglePoll: () => ReturnType;
+    };
+  }
+}
+
+/** Where the post's poll is, if it has one. */
+export function findPoll(doc: ProseMirrorNode): { pos: number; size: number } | null {
+  let poll: { pos: number; size: number } | null = null;
+  doc.descendants((node, pos) => {
+    if (node.type.name === 'poll') poll = { pos, size: node.nodeSize };
+    return !poll;
+  });
+  return poll;
+}
+
 // Fields that read as the poll's text, like the rest of the post
 const FIELD_CLASS = 'w-full min-w-0 bg-transparent outline-hidden placeholder:text-muted-foreground';
 
@@ -33,7 +53,7 @@ function PollEditor({ node, updateAttributes }: NodeViewProps) {
   const Marker = multiple ? LuSquare : LuCircle;
 
   return (
-    <NodeViewWrapper contentEditable={false} className="not-prose my-3 space-y-2 rounded-md border bg-muted p-3">
+    <NodeViewWrapper className="not-prose my-3 space-y-2 rounded-md border bg-muted p-3">
       <input
         value={question}
         onChange={(event) => updateAttributes({ question: event.target.value })}
@@ -122,6 +142,22 @@ export const ForumPollBlock = Node.create({
       ['p', ['strong', question]],
       ['ul', ...options.map((option) => ['li', option])],
     ];
+  },
+
+  addCommands() {
+    return {
+      togglePoll:
+        () =>
+        ({ state, commands }) => {
+          const poll = findPoll(state.doc);
+          if (poll) return commands.deleteRange({ from: poll.pos, to: poll.pos + poll.size });
+          // Never inside a list or quote: the thread page puts the voting box in the post's place for it
+          const { $from } = state.selection;
+          return $from.depth > 1
+            ? commands.insertContentAt($from.after(1), { type: this.name })
+            : commands.insertContent({ type: this.name });
+        },
+    };
   },
 
   addNodeView() {

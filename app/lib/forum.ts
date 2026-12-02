@@ -536,7 +536,7 @@ export const getForumArticles = unstable_cache(
     return rows.map(({ content, ...article }) => {
       const html = sanitizeArticleHtml(content);
       const image = FIRST_IMAGE.exec(html)?.[1];
-      const text = decodeHtmlEntities(html.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+      const text = decodeHtmlEntities(html.replace(FORUM_POLL_BLOCK, ' ').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
       return {
         ...article,
         image: image ? decodeHtmlEntities(image) : null,

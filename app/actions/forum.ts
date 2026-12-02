@@ -538,8 +538,9 @@ export async function setForumPollVote(params: {
       .from('forum_posts')
       .select(`poll, forum_threads(${THREAD_SELECT})`)
       .eq('id', params.postId)
-      .single<{ poll: ForumPollDefinition; forum_threads: ThreadRow }>();
+      .single<{ poll: ForumPollDefinition | null; forum_threads: ThreadRow }>();
     if (postError) throw postError;
+    if (!post.poll) return { success: false, error: 'This poll was removed' };
 
     // The page shows the poll's counts
     invalidateForumThreadPosts(post.forum_threads.number);
