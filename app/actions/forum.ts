@@ -531,7 +531,7 @@ export async function setForumPollVote(params: {
 
     const vote = { post_id: params.postId, user_id: user.id, option: params.option };
     const votes = supabase.from('forum_poll_votes');
-    const { error } = await (params.voted ? votes.upsert(vote, { ignoreDuplicates: true }) : votes.delete().match(vote));
+    const { error } = await (params.voted ? votes.upsert(vote, { onConflict: 'post_id,user_id,option', ignoreDuplicates: true }) : votes.delete().match(vote));
     if (error) return { success: false, error: writeErrorMessage(error, 'Failed to save the vote', 'This poll is closed') };
 
     const { data: post, error: postError } = await supabase
