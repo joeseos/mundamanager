@@ -493,8 +493,13 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
     return null;
   }
 
-  let hasPoll = false;
-  if (enablePolls) editor.state.doc.descendants((node) => !(hasPoll ||= node.type.name === 'poll'));
+  let poll: { pos: number; size: number } | null = null;
+  if (enablePolls) {
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'poll') poll = { pos, size: node.nodeSize };
+      return !poll;
+    });
+  }
 
   const MenuButton = ({ 
     onClick, 
@@ -762,11 +767,18 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
           )}
         </div>
 
-        {/* One poll per post */}
-        {enablePolls && !hasPoll && (
+        {/* One poll per post: the button adds it, and removes it again */}
+        {enablePolls && (
           <>
             <div className="w-px h-6 bg-gray-300 mx-1" />
-            <MenuButton onClick={() => editor.chain().focus().insertContent({ type: 'poll' }).run()} title="Add Poll">
+            <MenuButton
+              onClick={() => {
+                if (!poll) editor.chain().focus().insertContent({ type: 'poll' }).run();
+                else editor.chain().focus().deleteRange({ from: poll.pos, to: poll.pos + poll.size }).run();
+              }}
+              className={poll ? 'bg-muted' : undefined}
+              title={poll ? 'Remove Poll' : 'Add Poll'}
+            >
               <LuChartBar className="h-4 w-4" />
             </MenuButton>
           </>

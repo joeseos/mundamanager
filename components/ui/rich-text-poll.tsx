@@ -1,10 +1,8 @@
 'use client';
 
 import { Node, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react';
-import { LuPlus, LuX } from 'react-icons/lu';
-import { Button } from '@/components/ui/button';
+import { LuCircle, LuSquare, LuX } from 'react-icons/lu';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
 import {
   FORUM_POLL_MAX_OPTIONS,
   FORUM_POLL_MIN_OPTIONS,
@@ -21,64 +19,61 @@ const readPoll = (element: HTMLElement): Partial<ForumPollDefinition> => {
   }
 };
 
-/** The poll's question, options and choice, edited in place in the post. */
-function PollEditor({ node, updateAttributes, deleteNode }: NodeViewProps) {
+// Fields that read as the poll's text, like the rest of the post
+const FIELD_CLASS = 'w-full min-w-0 bg-transparent outline-hidden placeholder:text-muted-foreground';
+
+/**
+ * The poll's question, options and choice, edited in place in the post. The toolbar's
+ * poll button removes it.
+ */
+function PollEditor({ node, updateAttributes }: NodeViewProps) {
   const { question, options, multiple } = node.attrs as ForumPollDefinition;
   const setOptions = (next: string[]) => updateAttributes({ options: next });
+  const Marker = multiple ? LuSquare : LuCircle;
 
   return (
     <NodeViewWrapper contentEditable={false} className="not-prose my-3 space-y-2 rounded-md border bg-muted p-3">
-      <div className="flex items-center justify-between">
-        <span className="font-semibold">Poll</span>
-        <Button type="button" variant="ghost" size="sm" onClick={deleteNode}>
-          Remove
-        </Button>
-      </div>
-      {/* As wide as the options, which have a remove button beside them */}
-      <div className="flex items-center gap-2">
-        <Input
-          value={question}
-          onChange={(event) => updateAttributes({ question: event.target.value })}
-          placeholder="Question"
-          aria-label="Poll question"
-          maxLength={FORUM_POLL_QUESTION_MAX_LENGTH}
-        />
-        <span className="w-9 shrink-0" />
-      </div>
+      <input
+        value={question}
+        onChange={(event) => updateAttributes({ question: event.target.value })}
+        placeholder="Question"
+        aria-label="Poll question"
+        maxLength={FORUM_POLL_QUESTION_MAX_LENGTH}
+        className={`${FIELD_CLASS} font-semibold`}
+      />
       {options.map((option, index) => (
-        <div key={index} className="flex items-center gap-2">
-          <Input
+        <div key={index} className="flex items-center gap-2 text-sm">
+          <Marker className="h-3.5 w-3.5 shrink-0" />
+          <input
             value={option}
             onChange={(event) => setOptions(options.map((other, i) => (i === index ? event.target.value : other)))}
             placeholder={`Option ${index + 1}`}
             aria-label={`Poll option ${index + 1}`}
             maxLength={FORUM_POLL_OPTION_MAX_LENGTH}
+            className={FIELD_CLASS}
           />
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="w-9 shrink-0 p-0"
-            onClick={() => setOptions(options.filter((_, i) => i !== index))}
-            disabled={options.length <= FORUM_POLL_MIN_OPTIONS}
-            title="Remove option"
-            aria-label={`Remove option ${index + 1}`}
-          >
-            <LuX className="h-4 w-4" />
-          </Button>
+          {options.length > FORUM_POLL_MIN_OPTIONS && (
+            <button
+              type="button"
+              onClick={() => setOptions(options.filter((_, i) => i !== index))}
+              title="Remove option"
+              aria-label={`Remove option ${index + 1}`}
+              className="shrink-0 text-muted-foreground hover:text-foreground"
+            >
+              <LuX className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       ))}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setOptions([...options, ''])}
-          disabled={options.length >= FORUM_POLL_MAX_OPTIONS}
-        >
-          <LuPlus className="mr-1 h-4 w-4" /> Add option
-        </Button>
-        <label className="flex items-center gap-2 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+        {options.length < FORUM_POLL_MAX_OPTIONS ? (
+          <button type="button" onClick={() => setOptions([...options, ''])} className="hover:text-foreground">
+            + option
+          </button>
+        ) : (
+          <span />
+        )}
+        <label className="flex items-center gap-2">
           <Checkbox checked={multiple} onCheckedChange={(checked) => updateAttributes({ multiple: checked === true })} />
           Allow several choices
         </label>
