@@ -54,7 +54,7 @@ export interface ForumThreadSummary {
   title: string;
   tags: ForumTag[];
   author: string | null;
-  /** The author is a YakTribe member with no Munda Manager account: imported posts nobody has claimed, or whose claimer deleted their account. */
+  /** The author is an imported author with no account: imported posts nobody has claimed, or whose claimer deleted their account. */
   author_imported: boolean;
   author_avatar_url: string | null;
   is_pinned: boolean;
@@ -123,7 +123,7 @@ const openingPost = alias(forumPosts, 'opening_post');
 const reporter = alias(profiles, 'reporter');
 
 /**
- * Posts imported from YakTribe that nobody has claimed have no author_id, so
+ * Imported posts that nobody has claimed have no author_id, so
  * they show the imported author's name. Joined on imported_author_id, which the
  * import sets on every post and opening post's thread.
  */
