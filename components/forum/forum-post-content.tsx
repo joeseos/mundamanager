@@ -143,9 +143,10 @@ function ForumPoll({ postId, poll, threadLocked }: { postId: string; poll: Forum
     <div className="not-prose my-3 rounded-md border p-4">
       <div className="mb-3 flex items-start justify-between gap-3">
         <p className="font-semibold">{poll.question}</p>
-        <span className="shrink-0 text-sm text-muted-foreground">
+        {/* A cached page can be from before the poll's last day passed */}
+        <span className="shrink-0 text-sm text-muted-foreground" suppressHydrationWarning>
           {voters} {voters === 1 ? 'voter' : 'voters'}
-          {closed ? ' · Closed' : poll.closes_on && ` · Closes ${formatPollDay(poll.closes_on)}`}
+          {closed ? ' · Closed' : poll.closes_on && ` · Open until ${formatPollDay(poll.closes_on)}`}
         </span>
       </div>
       <ul className="space-y-1">

@@ -97,7 +97,7 @@ function PollEditor({ node, updateAttributes }: NodeViewProps) {
         )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <label className="flex items-center gap-2">
-            Closes
+            Last day
             <input
               type="date"
               value={closes_on ?? ''}

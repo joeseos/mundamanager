@@ -30,7 +30,9 @@ export function normaliseForumPoll(value: unknown): ForumPollDefinition | string
   if (options.some((option) => option.length > FORUM_POLL_OPTION_MAX_LENGTH)) {
     return `Poll answers can be at most ${FORUM_POLL_OPTION_MAX_LENGTH} characters`;
   }
-  const closesOn = typeof poll.closes_on === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(poll.closes_on) ? poll.closes_on : undefined;
+  const closesOn = typeof poll.closes_on === 'string' && poll.closes_on ? poll.closes_on : undefined;
+  const lastDay = closesOn && new Date(`${closesOn}T00:00:00Z`);
+  if (lastDay && (isNaN(lastDay.getTime()) || lastDay.toISOString().slice(0, 10) !== closesOn)) return "The poll's last day isn't a date";
   return { question, options, multiple: poll.multiple === true, ...(closesOn && { closes_on: closesOn }) };
 }
 

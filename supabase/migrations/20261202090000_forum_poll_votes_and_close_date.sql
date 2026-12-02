@@ -54,6 +54,8 @@ BEGIN
     RAISE EXCEPTION 'This poll isn''t valid'
       USING ERRCODE = 'MM002';
   END IF;
+  -- Votes compare against it as a date, so the cast refuses a day that doesn't exist
+  PERFORM (NEW.poll->>'closes_on')::date;
   IF TG_OP = 'UPDATE' AND NEW.poll IS DISTINCT FROM OLD.poll AND NOT private.is_forum_moderator() THEN
     IF (SELECT t.is_locked FROM forum_threads t WHERE t.id = OLD.thread_id) THEN
       RAISE EXCEPTION 'This thread is locked'
