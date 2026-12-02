@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { FighterEffect as FighterEffectType, type FighterDetailsPatch } from '@/types/fighter';
 import { buildGroupedSkillSetComboboxOptions, formatSkillUserKindSuffix } from '@/utils/skillSetComboboxOptions';
 import { hasWyrdFighterSubtype, isLegendaryNameSkillSet, isWyrdPowerSkillSet } from '@/utils/skillSetRank';
+import { withSkillFirst } from '@/utils/fighter-skills';
 import { characteristicRank } from "@/utils/characteristicRank";
 import { UserPermissions } from '@/types/user-permissions';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -660,18 +661,15 @@ export function AdvancementModal({
       // The advancement list will show it via advancementSkills derived from skills
       if (onSkillUpdate) {
         const optimisticSkillId = `temp-${Date.now()}`;
-        const updatedSkills = {
-          ...skills,
-          [skillName]: {
-            id: optimisticSkillId,
-            credits_increase: variables.credits_increase,
-            xp_cost: variables.xp_cost,
-            is_advance: true,
-            acquired_at: new Date().toISOString(),
-            fighter_injury_id: null,
-            injury_name: undefined
-          }
-        };
+        const updatedSkills = withSkillFirst(skills, skillName, {
+          id: optimisticSkillId,
+          credits_increase: variables.credits_increase,
+          xp_cost: variables.xp_cost,
+          is_advance: true,
+          acquired_at: new Date().toISOString(),
+          fighter_injury_id: null,
+          injury_name: undefined
+        });
         onSkillUpdate(updatedSkills);
       }
 
@@ -927,17 +925,14 @@ export function AdvancementModal({
       const previousSkills = { ...skills };
       const optimisticSkillId = `optimistic-skill-roll-${Date.now()}`;
       if (onSkillUpdate) {
-        onSkillUpdate({
-          ...skills,
-          [vars.skillName]: {
-            id: optimisticSkillId,
-            credits_increase: vars.credits_increase,
-            xp_cost: vars.xp_cost,
-            is_advance: true,
-            acquired_at: new Date().toISOString(),
-            fighter_injury_id: null
-          }
-        });
+        onSkillUpdate(withSkillFirst(skills, vars.skillName, {
+          id: optimisticSkillId,
+          credits_increase: vars.credits_increase,
+          xp_cost: vars.xp_cost,
+          is_advance: true,
+          acquired_at: new Date().toISOString(),
+          fighter_injury_id: null
+        }));
       }
       if (onXpCreditsUpdate) onXpCreditsUpdate(-vars.xp_cost, vars.credits_increase);
       return { previousSkills };
@@ -984,17 +979,14 @@ export function AdvancementModal({
       const previousSkills = { ...skills };
       const optimisticSkillId = `optimistic-skill-roll-${Date.now()}`;
       if (onSkillUpdate) {
-        onSkillUpdate({
-          ...skills,
-          [vars.skillName]: {
-            id: optimisticSkillId,
-            credits_increase: vars.credits_increase,
-            xp_cost: vars.xp_cost,
-            is_advance: true,
-            acquired_at: new Date().toISOString(),
-            fighter_injury_id: null
-          }
-        });
+        onSkillUpdate(withSkillFirst(skills, vars.skillName, {
+          id: optimisticSkillId,
+          credits_increase: vars.credits_increase,
+          xp_cost: vars.xp_cost,
+          is_advance: true,
+          acquired_at: new Date().toISOString(),
+          fighter_injury_id: null
+        }));
       }
       if (onXpCreditsUpdate) onXpCreditsUpdate(-vars.xp_cost, vars.credits_increase);
       return { previousSkills };
