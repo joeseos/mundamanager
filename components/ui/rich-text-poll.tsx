@@ -2,6 +2,7 @@
 
 import { Node, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { TextSelection } from '@tiptap/pm/state';
 import { HiX } from 'react-icons/hi';
 import { LuCircle, LuSquare } from 'react-icons/lu';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -148,14 +149,23 @@ export const ForumPollBlock = Node.create({
     return {
       togglePoll:
         () =>
-        ({ state, commands }) => {
+        ({ state, commands, chain }) => {
           const poll = findPoll(state.doc);
           if (poll) return commands.deleteRange({ from: poll.pos, to: poll.pos + poll.size });
           // Never inside a list or quote: the thread page puts the voting box in the post's place for it
-          const { $from } = state.selection;
-          return $from.depth > 1
-            ? commands.insertContentAt($from.after(1), { type: this.name })
-            : commands.insertContent({ type: this.name });
+          const { from, to, $from } = state.selection;
+          return chain()
+            .insertContentAt($from.depth > 1 ? $from.after(1) : { from, to }, { type: this.name })
+            .command(({ tr }) => {
+              // The cursor goes below the poll. With nothing there, as in an empty post,
+              // ProseMirror would select the whole post instead.
+              const added = findPoll(tr.doc)!;
+              const after = added.pos + added.size;
+              if (after === tr.doc.content.size) tr.insert(after, state.schema.nodes.paragraph.create());
+              tr.setSelection(TextSelection.near(tr.doc.resolve(after + 1)));
+              return true;
+            })
+            .run();
         },
     };
   },
