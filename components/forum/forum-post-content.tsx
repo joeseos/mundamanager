@@ -141,7 +141,7 @@ function ForumPoll({ postId, poll, threadLocked }: { postId: string; poll: Forum
 
   return (
     <div className="not-prose my-3 rounded-md border p-4">
-      <div className="mb-3 flex items-start justify-between gap-3">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <p className="font-semibold">{poll.question}</p>
         <span className="shrink-0 text-sm text-muted-foreground">
           {voters} {voters === 1 ? 'voter' : 'voters'}
