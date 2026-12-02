@@ -1,6 +1,6 @@
--- Polls imported from YakTribe keep their votes: a vote is a user's or, like an
--- imported post, an imported author's, until the author's posts are claimed.
--- Imported votes are written by the import, with triggers off.
+-- Imported polls keep their votes: a vote is a user's or, like an imported post,
+-- an imported author's, until the author's posts are claimed. Imported votes are
+-- written by the import, with triggers off.
 ALTER TABLE public.forum_poll_votes DROP CONSTRAINT forum_poll_votes_pkey;
 ALTER TABLE public.forum_poll_votes ALTER COLUMN user_id DROP NOT NULL;
 ALTER TABLE public.forum_poll_votes
@@ -15,7 +15,7 @@ CREATE UNIQUE INDEX forum_poll_votes_imported_author_key
 CREATE INDEX forum_poll_votes_imported_author_idx
   ON public.forum_poll_votes (imported_author_id);
 
--- Polls can have up to 25 answers, so YakTribe's largest (24) import as polls.
+-- Polls can have up to 25 answers.
 -- Same limit as FORUM_POLL_MAX_OPTIONS in utils/forum-poll.ts.
 ALTER TABLE public.forum_posts DROP CONSTRAINT forum_posts_poll_check;
 ALTER TABLE public.forum_posts ADD CONSTRAINT forum_posts_poll_check CHECK (

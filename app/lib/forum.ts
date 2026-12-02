@@ -368,7 +368,7 @@ export async function getForumPollResults(postId: string, poll: ForumPollDefinit
       .where(eq(forumPollVotes.post_id, postId))
       .groupBy(forumPollVotes.option),
     db
-      // A vote is a user's or, imported from YakTribe, an imported author's
+      // A vote is a user's or an imported author's
       .select({ voters: sql<number>`count(distinct coalesce(${forumPollVotes.user_id}, ${forumPollVotes.imported_author_id}))::int` })
       .from(forumPollVotes)
       .where(eq(forumPollVotes.post_id, postId)),
