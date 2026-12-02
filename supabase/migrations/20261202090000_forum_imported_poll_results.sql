@@ -1,3 +1,16 @@
+-- Polls can have up to 25 answers, so YakTribe's largest (24) import as polls.
+-- Same limit as FORUM_POLL_MAX_OPTIONS in utils/forum-poll.ts.
+ALTER TABLE public.forum_posts DROP CONSTRAINT forum_posts_poll_check;
+ALTER TABLE public.forum_posts ADD CONSTRAINT forum_posts_poll_check CHECK (
+  poll IS NULL
+  OR (
+    jsonb_typeof(poll->'question') = 'string'
+    AND jsonb_typeof(poll->'options') = 'array'
+    AND jsonb_array_length(poll->'options') BETWEEN 2 AND 25
+    AND jsonb_typeof(poll->'multiple') = 'boolean'
+  )
+);
+
 -- Imported YakTribe polls are closed and keep their final counts in
 -- forum_posts.poll->'results' ({ counts: number[], voters: number }), as their
 -- voters have no profiles to hold votes. Only the import writes results (with

@@ -14,7 +14,7 @@ export const FORUM_POLL_QUESTION_MAX_LENGTH = 200;
 export const FORUM_POLL_OPTION_MAX_LENGTH = 100;
 // Same limits as the forum_posts.poll check constraint
 export const FORUM_POLL_MIN_OPTIONS = 2;
-export const FORUM_POLL_MAX_OPTIONS = 10;
+export const FORUM_POLL_MAX_OPTIONS = 25;
 
 /** A poll as the editor saves it, trimmed and without blank answers, or why it can't be posted. */
 export function normaliseForumPoll(value: unknown): ForumPollDefinition | string {
