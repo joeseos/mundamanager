@@ -22,7 +22,7 @@ import { sanitizeArticleHtml } from '@/utils/sanitize-notification-html';
 import { escapeHtml } from '@/utils/html';
 import { decodeHtmlEntities } from '@/utils/htmlCleanUp';
 import { slugifyHeading } from '@/utils/user-guide-content';
-import { FORUM_POLL_BLOCK, type ForumPollDefinition } from '@/utils/forum-poll';
+import { FORUM_POLL_BLOCK, type ForumPollDefinition, isForumPollClosed } from '@/utils/forum-poll';
 
 export const FORUM_THREADS_PER_PAGE = 25;
 export const FORUM_POSTS_PER_PAGE = 20;
@@ -54,7 +54,7 @@ export interface ForumThreadSummary {
   title: string;
   tags: ForumTag[];
   author: string | null;
-  /** The author is a YakTribe member with no Munda Manager account: imported posts nobody has claimed, or whose claimer deleted their account. */
+  /** The author is an imported author with no account: imported posts nobody has claimed, or whose claimer deleted their account. */
   author_imported: boolean;
   author_avatar_url: string | null;
   is_pinned: boolean;
@@ -103,7 +103,10 @@ export interface ForumPollResults {
   voters: number;
 }
 
-export interface ForumPoll extends ForumPollDefinition, ForumPollResults {}
+export interface ForumPoll extends ForumPollDefinition, ForumPollResults {
+  /** Past its last day when the page was rendered; the browser checks again, as the page is cached. */
+  closed: boolean;
+}
 
 /**
  * Forum reads, over the direct connection like the articles and reference data:
@@ -123,7 +126,7 @@ const openingPost = alias(forumPosts, 'opening_post');
 const reporter = alias(profiles, 'reporter');
 
 /**
- * Posts imported from YakTribe that nobody has claimed have no author_id, so
+ * Imported posts that nobody has claimed have no author_id, so
  * they show the imported author's name. Joined on imported_author_id, which the
  * import sets on every post and opening post's thread.
  */
@@ -315,7 +318,7 @@ export function getForumPosts(thread: Pick<ForumThread, 'id' | 'number'>, page: 
           ...post,
           content: deleted_at ? '' : sanitizeArticleHtml(content),
           is_removed: deleted_at !== null,
-          poll: poll && !deleted_at ? { ...poll, ...(await getForumPollResults(post.id, poll)) } : null,
+          poll: poll && !deleted_at ? { ...poll, ...(await getForumPollResults(post.id, poll)), closed: isForumPollClosed(poll) } : null,
         })),
       );
 
@@ -368,7 +371,8 @@ export async function getForumPollResults(postId: string, poll: ForumPollDefinit
       .where(eq(forumPollVotes.post_id, postId))
       .groupBy(forumPollVotes.option),
     db
-      .select({ voters: sql<number>`count(distinct ${forumPollVotes.user_id})::int` })
+      // A vote is a user's or an imported author's
+      .select({ voters: sql<number>`count(distinct coalesce(${forumPollVotes.user_id}, ${forumPollVotes.imported_author_id}))::int` })
       .from(forumPollVotes)
       .where(eq(forumPollVotes.post_id, postId)),
   ]);

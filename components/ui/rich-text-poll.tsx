@@ -6,6 +6,7 @@ import { TextSelection } from '@tiptap/pm/state';
 import { HiX } from 'react-icons/hi';
 import { LuCircle, LuSquare } from 'react-icons/lu';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 import {
   FORUM_POLL_MAX_OPTIONS,
   FORUM_POLL_MIN_OPTIONS,
@@ -49,7 +50,7 @@ const FIELD_CLASS = 'w-full min-w-0 bg-transparent outline-hidden placeholder:te
  * poll button removes it.
  */
 function PollEditor({ node, updateAttributes }: NodeViewProps) {
-  const { question, options, multiple } = node.attrs as ForumPollDefinition;
+  const { question, options, multiple, closes_on } = node.attrs as ForumPollDefinition;
   const setOptions = (next: string[]) => updateAttributes({ options: next });
   const Marker = multiple ? LuSquare : LuCircle;
 
@@ -95,10 +96,23 @@ function PollEditor({ node, updateAttributes }: NodeViewProps) {
         ) : (
           <span />
         )}
-        <label className="flex items-center gap-2">
-          <Checkbox checked={multiple} onCheckedChange={(checked) => updateAttributes({ multiple: checked === true })} />
-          Allow several choices
-        </label>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <label className="flex items-center gap-2">
+            Last day
+            <Input
+              type="date"
+              value={closes_on ?? ''}
+              onChange={(event) => updateAttributes({ closes_on: event.target.value || null })}
+              aria-label="Last day of the poll"
+              // The block itself is bg-muted
+              className="h-8 w-auto bg-background px-2 py-1 text-foreground"
+            />
+          </label>
+          <label className="flex items-center gap-2">
+            <Checkbox checked={multiple} onCheckedChange={(checked) => updateAttributes({ multiple: checked === true })} />
+            Allow several choices
+          </label>
+        </div>
       </div>
     </NodeViewWrapper>
   );
@@ -128,6 +142,7 @@ export const ForumPollBlock = Node.create({
         },
       },
       multiple: { default: false, rendered: false, parseHTML: (element) => readPoll(element).multiple === true },
+      closes_on: { default: null, rendered: false, parseHTML: (element) => readPoll(element).closes_on ?? null },
     };
   },
 
@@ -136,10 +151,10 @@ export const ForumPollBlock = Node.create({
   },
 
   renderHTML({ node }) {
-    const { question, options, multiple } = node.attrs as ForumPollDefinition;
+    const { question, options, multiple, closes_on } = node.attrs as ForumPollDefinition;
     return [
       'figure',
-      { 'data-type': 'poll', 'data-poll': encodeURIComponent(JSON.stringify({ question, options, multiple })) },
+      { 'data-type': 'poll', 'data-poll': encodeURIComponent(JSON.stringify({ question, options, multiple, ...(closes_on && { closes_on }) })) },
       ['p', ['strong', question]],
       ['ul', ...options.map((option) => ['li', option])],
     ];
