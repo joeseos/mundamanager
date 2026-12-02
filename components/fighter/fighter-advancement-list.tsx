@@ -7,7 +7,6 @@ import { toast } from 'sonner';
 import Modal from "@/components/ui/modal";
 import { FighterSkills, FighterEffect as FighterEffectType, type FighterDetailsPatch } from '@/types/fighter';
 import { countAdvancementsTaken, openAdvancementsFor, xpAfterStartingXpChange } from "@/utils/advancementRanks";
-import { withSkillFirst } from '@/utils/fighter-skills';
 import { List } from "@/components/ui/list";
 import { UserPermissions } from '@/types/user-permissions';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -245,14 +244,17 @@ export function AdvancementsList({
             : promotion.kind === 'n26_champion_leader'
               ? 'optimistic-n26-champion-leader'
               : 'optimistic-n26-ganger-champion';
-        onSkillUpdate(withSkillFirst(skills, optimisticSkillName, {
-          id: optimisticId,
-          name: optimisticSkillName,
-          xp_cost: 0,
-          credits_increase: creditsIncrease,
-          is_advance: false,
-          acquired_at: new Date().toISOString(),
-        } as any));
+        onSkillUpdate({
+          ...skills,
+          [optimisticSkillName]: {
+            id: optimisticId,
+            name: optimisticSkillName,
+            xp_cost: 0,
+            credits_increase: creditsIncrease,
+            is_advance: false,
+            acquired_at: new Date().toISOString(),
+          } as any,
+        });
       }
 
       if (creditsIncrease > 0 && onXpCreditsUpdate) {
@@ -279,17 +281,20 @@ export function AdvancementsList({
         context.previousSkills
       ) {
         const skillName = context.optimisticSkillName;
-        onSkillUpdate(withSkillFirst(context.previousSkills, skillName, {
-          id: skillId,
-          name: skillName,
-          xp_cost: 0,
-          credits_increase:
-            promotion.kind === 'n26_prospect'
-              ? (context.creditsIncrease ?? N26_PROSPECT_PROMOTION_CREDITS)
-              : 0,
-          is_advance: false,
-          acquired_at: new Date().toISOString(),
-        } as any));
+        onSkillUpdate({
+          ...context.previousSkills,
+          [skillName]: {
+            id: skillId,
+            name: skillName,
+            xp_cost: 0,
+            credits_increase:
+              promotion.kind === 'n26_prospect'
+                ? (context.creditsIncrease ?? N26_PROSPECT_PROMOTION_CREDITS)
+                : 0,
+            is_advance: false,
+            acquired_at: new Date().toISOString(),
+          } as any,
+        });
       }
       setIsStandalonePromotionOpen(false);
 

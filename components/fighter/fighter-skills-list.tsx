@@ -38,7 +38,6 @@ import {
 } from '@/utils/keepTypePromotionN26';
 import { hasProspectSpecialisationPromotion } from '@/types/edition';
 import { isLegendaryNameSkillSet } from '@/utils/skillSetRank';
-import { withSkillFirst } from '@/utils/fighter-skills';
 
 // Interface for individual skill when displayed in table
 interface Skill {
@@ -584,15 +583,18 @@ export function SkillsList({
 
   const handleSkillAdded = (skillId: string, skillName: string, creditsIncrease: number, isAdvance: boolean) => {
     // Add to local state optimistically
-    const updatedSkills = withSkillFirst(localSkills, skillName, {
-      id: skillId,
-      credits_increase: creditsIncrease,
-      xp_cost: 0,
-      is_advance: isAdvance,
-      acquired_at: new Date().toISOString(),
-      fighter_injury_id: null,
-      injury_name: undefined
-    });
+    const updatedSkills = {
+      ...localSkills,
+      [skillName]: {
+        id: skillId,
+        credits_increase: creditsIncrease,
+        xp_cost: 0,
+        is_advance: isAdvance,
+        acquired_at: new Date().toISOString(),
+        fighter_injury_id: null,
+        injury_name: undefined
+      }
+    };
     setLocalSkills(updatedSkills);
     onSkillsUpdate(updatedSkills);
   };
@@ -604,7 +606,7 @@ export function SkillsList({
     onSkillsUpdate(updatedSkills);
   };
 
-  // Transform skills object into array for table display
+  // Transform skills object into array for table display, newest first
   const skillsArray = Object.entries(localSkills).map(([name, data]) => {
     const typedData = data as any;
     return {
@@ -623,7 +625,7 @@ export function SkillsList({
       hatred_target_name: typedData.hatred_target_name,
       hatred_target_colour: typedData.hatred_target_colour
     };
-  });
+  }).sort((a, b) => new Date(b.acquired_at).getTime() - new Date(a.acquired_at).getTime());
 
   const hasAnyCost = skillsArray.some(s => s.credits_increase > 0);
 

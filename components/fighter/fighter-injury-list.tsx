@@ -23,7 +23,6 @@ import { capturedOutcomeFields, useDaringEscape } from '@/hooks/use-captured-out
 import { ScenarioEntryPicker } from '@/components/scenario-entry-picker';
 import { lastingInjuryRankFor } from '@/utils/lastingInjuryRank';
 import { requiredHatredTarget, injuryAggregationLabel, type HatredTargetKind } from '@/utils/injuryTarget';
-import { withSkillFirst } from '@/utils/fighter-skills';
 import { InjuryHatredTargetPicker } from '@/components/fighter/injury-hatred-target-picker';
 import { useOtherCampaignGangs } from '@/utils/campaign-gang-fighter-options';
 import type { CampaignGangWithFighters } from '@/types/fighter-ooa-record';
@@ -298,9 +297,9 @@ export function InjuriesList({
       const grantedSkills: Array<{ name: string }> = (injuryData?.granted_skills ?? [])
         .filter((skill: { name: string }) => !skills[skill.name] || skills[skill.name].fighter_injury_id);
       if (onSkillsUpdate && grantedSkills.length > 0) {
-        let updatedSkills = skills;
+        const updatedSkills = { ...skills };
         for (const grantedSkill of grantedSkills) {
-          updatedSkills = withSkillFirst(updatedSkills, grantedSkill.name, {
+          updatedSkills[grantedSkill.name] = {
             id: `optimistic-skill-${grantedSkill.name}-${Date.now()}`,
             credits_increase: 0,
             xp_cost: 0,
@@ -309,7 +308,7 @@ export function InjuriesList({
             fighter_injury_id: tempInjury.id,
             injury_name: injuryData?.effect_name,
             ...(hatredMeta ? hatredMeta : {})
-          });
+          };
         }
         onSkillsUpdate(updatedSkills);
       }
