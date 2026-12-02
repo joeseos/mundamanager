@@ -111,10 +111,6 @@ function ForumLikeButton({ post }: Pick<ForumPostContentProps, 'post'>) {
   );
 }
 
-/** "5 Dec 2026", in UTC like the other forum dates. */
-const formatPollDay = (day: string) =>
-  new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-
 /**
  * An opening post's poll: the votes for each option, which signed-in users pick to
  * vote and pick again to take back. The page's counts show until the viewer's load.
@@ -146,7 +142,7 @@ function ForumPoll({ postId, poll, threadLocked }: { postId: string; poll: Forum
         {/* A cached page can be from before the poll's last day passed */}
         <span className="shrink-0 text-sm text-muted-foreground" suppressHydrationWarning>
           {voters} {voters === 1 ? 'voter' : 'voters'}
-          {closed ? ' · Closed' : poll.closes_on && ` · Open until ${formatPollDay(poll.closes_on)}`}
+          {closed ? ' · Closed' : poll.closes_on && ` · Open until ${poll.closes_on}`}
         </span>
       </div>
       <ul className="space-y-1">
