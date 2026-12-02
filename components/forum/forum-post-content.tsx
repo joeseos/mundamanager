@@ -195,6 +195,32 @@ function ForumPoll({ postId, poll, closed }: { postId: string; poll: ForumPollDa
   );
 }
 
+/** A post's text, with the voting box in place of its poll's text. Also shows an article's opening post. */
+export function ForumPostBody({
+  post,
+  threadLocked,
+  className = '',
+}: Pick<ForumPostContentProps, 'threadLocked'> & {
+  post: Pick<ForumPostContentProps['post'], 'id' | 'content' | 'poll'>;
+  className?: string;
+}) {
+  const pollBlock = post.poll ? FORUM_POLL_BLOCK.exec(post.content) : null;
+  if (!post.poll || !pollBlock) {
+    return <div className={`${POST_CLASS} ${className}`} dangerouslySetInnerHTML={{ __html: post.content }} />;
+  }
+  return (
+    <div className={`${POST_CLASS} ${className}`}>
+      {/* As .prose trims the post's own first and last margins */}
+      <div className="[&>:first-child]:mt-0" dangerouslySetInnerHTML={{ __html: post.content.slice(0, pollBlock.index) }} />
+      <ForumPoll postId={post.id} poll={post.poll} closed={threadLocked} />
+      <div
+        className="[&>:last-child]:mb-0"
+        dangerouslySetInnerHTML={{ __html: post.content.slice(pollBlock.index + pollBlock[0].length) }}
+      />
+    </div>
+  );
+}
+
 /**
  * A post's text, with Quote for signed-in users, Report for everyone but its author,
  * Edit for its author and moderators, and Delete for moderators.
@@ -207,8 +233,6 @@ export function ForumPostContent({ post, threadTitle, threadLocked, pagePath }: 
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [confirmingReport, setConfirmingReport] = useState(false);
   const isOpeningPost = post.post_number === 1;
-  // The voting box takes the place of the poll's text
-  const pollBlock = post.poll ? FORUM_POLL_BLOCK.exec(post.content) : null;
 
   const handleDelete = async () => {
     try {
@@ -241,19 +265,7 @@ export function ForumPostContent({ post, threadTitle, threadLocked, pagePath }: 
 
   return (
     <>
-      {post.poll && pollBlock ? (
-        <div className={POST_CLASS}>
-          {/* As .prose trims the post's own first and last margins */}
-          <div className="[&>:first-child]:mt-0" dangerouslySetInnerHTML={{ __html: post.content.slice(0, pollBlock.index) }} />
-          <ForumPoll postId={post.id} poll={post.poll} closed={threadLocked} />
-          <div
-            className="[&>:last-child]:mb-0"
-            dangerouslySetInnerHTML={{ __html: post.content.slice(pollBlock.index + pollBlock[0].length) }}
-          />
-        </div>
-      ) : (
-        <div className={POST_CLASS} dangerouslySetInnerHTML={{ __html: post.content }} />
-      )}
+      <ForumPostBody post={post} threadLocked={threadLocked} />
       <div className="flex justify-end gap-1 mt-2 empty:hidden">
         <ForumLikeButton post={post} />
         {userId !== null && quote && (

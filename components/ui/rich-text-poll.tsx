@@ -1,7 +1,8 @@
 'use client';
 
 import { Node, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react';
-import { LuCircle, LuSquare, LuX } from 'react-icons/lu';
+import { HiX } from 'react-icons/hi';
+import { LuCircle, LuSquare } from 'react-icons/lu';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   FORUM_POLL_MAX_OPTIONS,
@@ -58,9 +59,9 @@ function PollEditor({ node, updateAttributes }: NodeViewProps) {
               onClick={() => setOptions(options.filter((_, i) => i !== index))}
               title="Remove option"
               aria-label={`Remove option ${index + 1}`}
-              className="shrink-0 text-muted-foreground hover:text-foreground"
+              className="shrink-0 text-muted-foreground hover:text-red-500 focus:outline-hidden"
             >
-              <LuX className="h-3.5 w-3.5" />
+              <HiX className="h-4 w-4" />
             </button>
           )}
         </div>

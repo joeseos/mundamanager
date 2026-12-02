@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { ForumTagChips } from '@/components/forum/forum-tag-chips';
+import { ForumPostBody } from '@/components/forum/forum-post-content';
+import { ForumThreadViewerProvider, ForumViewerProvider } from '@/components/forum/forum-viewer';
 import {
   formatForumDate,
   formatForumReplies,
@@ -74,10 +76,12 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
         </div>
 
         {post && (
-          <div
-            className="forum-post prose max-w-none mt-4 [&_li]:marker:text-red-800"
-            dangerouslySetInnerHTML={{ __html: post.content }}
-          />
+          // The viewer's poll votes load in the browser, as on the thread page
+          <ForumViewerProvider>
+            <ForumThreadViewerProvider threadNumber={thread.number} page={1} authorId={thread.author_id}>
+              <ForumPostBody post={post} threadLocked={thread.is_locked} className="mt-4" />
+            </ForumThreadViewerProvider>
+          </ForumViewerProvider>
         )}
 
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 mt-6 border-t pt-4">
