@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { LuFlag, LuHeart, LuPencil, LuQuote, LuTrash2 } from 'react-icons/lu';
+import { LuCheck, LuFlag, LuHeart, LuPencil, LuQuote, LuTrash2 } from 'react-icons/lu';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import Modal from '@/components/ui/modal';
@@ -10,7 +10,9 @@ import { ForumPostForm } from '@/components/forum/forum-post-form';
 import { useForumThreadViewer, useForumViewer } from '@/components/forum/forum-viewer';
 import { useForumQuote } from '@/components/forum/forum-reply-box';
 import { ForumReportDialog } from '@/components/forum/forum-reports';
-import { deleteForumPost, editForumPost, setForumPostLike } from '@/app/actions/forum';
+import { deleteForumPost, editForumPost, setForumPollVote, setForumPostLike } from '@/app/actions/forum';
+import type { ForumPoll as ForumPollData } from '@/app/lib/forum';
+import { FORUM_POLL_BLOCK } from '@/utils/forum-poll';
 
 interface ForumPostContentProps {
   post: {
@@ -20,14 +22,18 @@ interface ForumPostContentProps {
     author: string | null;
     content: string;
     like_count: number;
+    poll: ForumPollData | null;
   };
   /** Edited along with the opening post. */
   threadTitle: string;
+  /** A locked thread's poll is closed. */
+  threadLocked: boolean;
   /** The page the post is on, which a quote links back to. */
   pagePath: string;
 }
 
 const QUOTE_ATTRIBUTION = 'Originally posted by ';
+const POST_CLASS = 'forum-post prose max-w-none [&_li]:marker:text-red-800';
 
 /**
  * A quote of the post for a reply: its text without the forum quotes it holds
@@ -39,6 +45,8 @@ function quoteHtml(post: ForumPostContentProps['post'], pagePath: string): strin
   quoted.querySelectorAll('blockquote').forEach((nested) => {
     if (nested.firstElementChild?.textContent?.startsWith(QUOTE_ATTRIBUTION)) nested.remove();
   });
+  // A reply can't hold a poll
+  quoted.querySelectorAll('figure[data-type="poll"]').forEach((poll) => poll.remove());
   // Plain profile links in the quote, so quoting doesn't notify the people the post mentions again
   quoted.querySelectorAll('a[data-type="mention"]').forEach((mention) => mention.removeAttribute('data-type'));
 
@@ -104,13 +112,125 @@ function ForumLikeButton({ post }: Pick<ForumPostContentProps, 'post'>) {
 }
 
 /**
+ * An opening post's poll: the votes for each option, which signed-in users pick to
+ * vote and pick again to take back. The page's counts show until the viewer's load.
+ */
+function ForumPoll({ postId, poll, closed }: { postId: string; poll: ForumPollData; closed: boolean }) {
+  const { userId, loading } = useForumViewer();
+  const { data: viewer, setPoll } = useForumThreadViewer();
+  const [saving, setSaving] = useState(false);
+  // Until a reload after the poll was edited, the viewer's counts can be for the old answers
+  const live = viewer?.poll?.counts.length === poll.options.length ? viewer.poll : undefined;
+  const counts = live?.counts ?? poll.counts;
+  const voters = live?.voters ?? poll.voters;
+  const votes = live?.votes ?? [];
+  const canVote = live !== undefined && !closed;
+
+  const vote = async (option: number) => {
+    setSaving(true);
+    const result = await setForumPollVote({ postId, option, voted: !votes.includes(option) });
+    if (result.poll) setPoll(result.poll);
+    else toast.error(result.error);
+    setSaving(false);
+  };
+
+  return (
+    <div className="not-prose my-3 rounded-md border p-4">
+      <div className="mb-3 flex items-start justify-between gap-3">
+        <p className="font-semibold">{poll.question}</p>
+        <span className="shrink-0 text-sm text-muted-foreground">
+          {voters} {voters === 1 ? 'voter' : 'voters'}
+          {closed && ' · Closed'}
+        </span>
+      </div>
+      <ul className="space-y-1">
+        {poll.options.map((option, index) => {
+          const voted = votes.includes(index);
+          const percent = voters ? Math.round((counts[index] / voters) * 100) : 0;
+          const result = (
+            <>
+              <span className="flex justify-between gap-3 text-sm">
+                <span className={`flex min-w-0 items-center gap-1 break-words ${voted ? 'font-semibold' : ''}`}>
+                  {voted && <LuCheck className="h-4 w-4 shrink-0" aria-label="Your vote" />}
+                  {option}
+                </span>
+                <span className="shrink-0 tabular-nums">
+                  {counts[index]} ({percent}%)
+                </span>
+              </span>
+              <span className="mt-1 block h-2 rounded bg-muted">
+                <span
+                  className={`block h-2 rounded ${voted ? 'bg-red-800' : 'bg-neutral-500'}`}
+                  style={{ width: `${percent}%` }}
+                />
+              </span>
+            </>
+          );
+          return (
+            <li key={index}>
+              {canVote ? (
+                <button
+                  type="button"
+                  onClick={() => vote(index)}
+                  disabled={saving}
+                  aria-pressed={voted}
+                  className="block w-full rounded px-2 py-1 text-left hover:bg-muted disabled:opacity-70"
+                >
+                  {result}
+                </button>
+              ) : (
+                <div className="px-2 py-1">{result}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {canVote ? (
+        <p className="mt-2 px-2 text-xs text-muted-foreground">
+          {poll.multiple ? 'Pick any options' : 'Pick one option'}, and pick again to take a vote back.
+        </p>
+      ) : (
+        !closed && !loading && userId === null && <p className="mt-2 px-2 text-xs text-muted-foreground">Sign in to vote.</p>
+      )}
+    </div>
+  );
+}
+
+/** A post's text, with the voting box in place of its poll's text. Also shows an article's opening post. */
+export function ForumPostBody({
+  post,
+  threadLocked,
+  className = '',
+}: Pick<ForumPostContentProps, 'threadLocked'> & {
+  post: Pick<ForumPostContentProps['post'], 'id' | 'content' | 'poll'>;
+  className?: string;
+}) {
+  const pollBlock = post.poll ? FORUM_POLL_BLOCK.exec(post.content) : null;
+  if (!post.poll || !pollBlock) {
+    return <div className={`${POST_CLASS} ${className}`} dangerouslySetInnerHTML={{ __html: post.content }} />;
+  }
+  return (
+    <div className={`${POST_CLASS} ${className}`}>
+      {/* As .prose trims the post's own first and last margins */}
+      <div className="[&>:first-child]:mt-0" dangerouslySetInnerHTML={{ __html: post.content.slice(0, pollBlock.index) }} />
+      <ForumPoll postId={post.id} poll={post.poll} closed={threadLocked} />
+      <div
+        className="[&>:last-child]:mb-0"
+        dangerouslySetInnerHTML={{ __html: post.content.slice(pollBlock.index + pollBlock[0].length) }}
+      />
+    </div>
+  );
+}
+
+/**
  * A post's text, with Quote for signed-in users, Report for everyone but its author,
  * Edit for its author and moderators, and Delete for moderators.
  */
-export function ForumPostContent({ post, threadTitle, pagePath }: ForumPostContentProps) {
+export function ForumPostContent({ post, threadTitle, threadLocked, pagePath }: ForumPostContentProps) {
   const router = useRouter();
   const { userId, isModerator } = useForumViewer();
   const quote = useForumQuote();
+  const { reload } = useForumThreadViewer();
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [confirmingReport, setConfirmingReport] = useState(false);
@@ -135,10 +255,15 @@ export function ForumPostContent({ post, threadTitle, pagePath }: ForumPostConte
         initialContent={post.content}
         placeholder="Write your post..."
         submitText="Save"
+        enablePolls={isOpeningPost}
         onSubmit={({ title, content }) =>
           editForumPost({ postId: post.id, content, title: isOpeningPost ? title : undefined })
         }
-        onSuccess={() => setEditing(false)}
+        onSuccess={() => {
+          setEditing(false);
+          // A changed poll may have cleared the votes
+          if (isOpeningPost) reload();
+        }}
         onCancel={() => setEditing(false)}
       />
     );
@@ -146,10 +271,7 @@ export function ForumPostContent({ post, threadTitle, pagePath }: ForumPostConte
 
   return (
     <>
-      <div
-        className="forum-post prose max-w-none [&_li]:marker:text-red-800"
-        dangerouslySetInnerHTML={{ __html: post.content }}
-      />
+      <ForumPostBody post={post} threadLocked={threadLocked} />
       <div className="flex justify-end gap-1 mt-2 empty:hidden">
         <ForumLikeButton post={post} />
         {userId !== null && quote && (

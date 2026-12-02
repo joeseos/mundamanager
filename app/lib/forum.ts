@@ -7,6 +7,7 @@ import {
   forumArticleSubmissions,
   forumCategories,
   forumImportedAuthors,
+  forumPollVotes,
   forumPostLikes,
   forumReports,
   forumPosts,
@@ -21,6 +22,7 @@ import { sanitizeArticleHtml } from '@/utils/sanitize-notification-html';
 import { escapeHtml } from '@/utils/html';
 import { decodeHtmlEntities } from '@/utils/htmlCleanUp';
 import { slugifyHeading } from '@/utils/user-guide-content';
+import { FORUM_POLL_BLOCK, type ForumPollDefinition } from '@/utils/forum-poll';
 
 export const FORUM_THREADS_PER_PAGE = 25;
 export const FORUM_POSTS_PER_PAGE = 20;
@@ -88,9 +90,20 @@ export interface ForumPost {
   content: string;
   is_removed: boolean;
   like_count: number;
+  /** The opening post's poll, if it has one. */
+  poll: ForumPoll | null;
   created_at: string;
   updated_at: string | null;
 }
+
+export interface ForumPollResults {
+  /** Votes for each answer, in the poll's order. */
+  counts: number[];
+  /** Users who voted, as several answers can come from one user. */
+  voters: number;
+}
+
+export interface ForumPoll extends ForumPollDefinition, ForumPollResults {}
 
 /**
  * Forum reads, over the direct connection like the articles and reference data:
@@ -282,6 +295,7 @@ export function getForumPosts(thread: Pick<ForumThread, 'id' | 'number'>, page: 
           content: forumPosts.content,
           deleted_at: forumPosts.deleted_at,
           like_count: forumPosts.like_count,
+          poll: forumPosts.poll,
           created_at: iso(forumPosts.created_at),
           updated_at: sql<string | null>`to_json(${forumPosts.updated_at})`,
         })
@@ -296,11 +310,14 @@ export function getForumPosts(thread: Pick<ForumThread, 'id' | 'number'>, page: 
         )
         .orderBy(asc(forumPosts.post_number));
 
-      const posts = rows.map(({ deleted_at, content, ...post }) => ({
-        ...post,
-        content: deleted_at ? '' : sanitizeArticleHtml(content),
-        is_removed: deleted_at !== null,
-      }));
+      const posts = await Promise.all(
+        rows.map(async ({ deleted_at, content, poll, ...post }) => ({
+          ...post,
+          content: deleted_at ? '' : sanitizeArticleHtml(content),
+          is_removed: deleted_at !== null,
+          poll: poll && !deleted_at ? { ...poll, ...(await getForumPollResults(post.id, poll)) } : null,
+        })),
+      );
 
       // A mention shows the user's current name, whatever text the post saved with it
       const mentioned = [...new Set(posts.flatMap((post) => [...forumMentionIds(post.content)]))];
@@ -318,7 +335,7 @@ export function getForumPosts(thread: Pick<ForumThread, 'id' | 'number'>, page: 
         }),
       }));
     },
-    ['forum-posts-v2', String(thread.number), String(page)],
+    ['forum-posts-v3', String(thread.number), String(page)],
     { tags: [TAGS.forumThread(thread.number)], revalidate: 60 }
   )();
 }
@@ -339,6 +356,37 @@ export async function getForumPostLikes(userId: string, postIds: string[]): Prom
       .where(inArray(forumPosts.id, postIds))
   );
   return Object.fromEntries(rows.map(({ id, ...likes }) => [id, likes]));
+}
+
+/** The votes in a post's poll as they are now. Counted by the server, as RLS shows a user only their own votes. */
+export async function getForumPollResults(postId: string, poll: ForumPollDefinition): Promise<ForumPollResults> {
+  const db = getAppDb();
+  const [counts, [{ voters }]] = await Promise.all([
+    db
+      .select({ option: forumPollVotes.option, count: sql<number>`count(*)::int` })
+      .from(forumPollVotes)
+      .where(eq(forumPollVotes.post_id, postId))
+      .groupBy(forumPollVotes.option),
+    db
+      .select({ voters: sql<number>`count(distinct ${forumPollVotes.user_id})::int` })
+      .from(forumPollVotes)
+      .where(eq(forumPollVotes.post_id, postId)),
+  ]);
+  return {
+    counts: poll.options.map((_, index) => counts.find(({ option }) => option === index)?.count ?? 0),
+    voters,
+  };
+}
+
+/** The answers the user picked in a post's poll. */
+export async function getForumPollVotes(userId: string, postId: string): Promise<number[]> {
+  const rows = await withUserClaims(userId, (tx) =>
+    tx
+      .select({ option: forumPollVotes.option })
+      .from(forumPollVotes)
+      .where(and(eq(forumPollVotes.post_id, postId), eq(forumPollVotes.user_id, userId)))
+  );
+  return rows.map(({ option }) => option);
 }
 
 /**
@@ -379,6 +427,17 @@ const mentionId = (tag: string) => /data-id="([^"]+)"/.exec(tag)?.[1];
 /** The users sanitized post HTML mentions. */
 export function forumMentionIds(html: string): Set<string> {
   return new Set(Array.from(html.matchAll(MENTION), ([, tag]) => mentionId(tag)).filter((id) => id !== undefined));
+}
+
+/** The poll blocks in sanitized post HTML, as the editor saved them: still to be checked. */
+export function forumPollBlocks(html: string): unknown[] {
+  return Array.from(html.matchAll(new RegExp(FORUM_POLL_BLOCK, 'g')), ([block]) => {
+    try {
+      return JSON.parse(decodeURIComponent(/data-poll="([^"]*)"/.exec(block)?.[1] ?? ''));
+    } catch {
+      return null;
+    }
+  });
 }
 
 /** A page of a thread or category: page 1 is the bare path, the others add /page/<n>. */
@@ -477,7 +536,7 @@ export const getForumArticles = unstable_cache(
     return rows.map(({ content, ...article }) => {
       const html = sanitizeArticleHtml(content);
       const image = FIRST_IMAGE.exec(html)?.[1];
-      const text = decodeHtmlEntities(html.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+      const text = decodeHtmlEntities(html.replace(FORUM_POLL_BLOCK, ' ').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
       return {
         ...article,
         image: image ? decodeHtmlEntities(image) : null,

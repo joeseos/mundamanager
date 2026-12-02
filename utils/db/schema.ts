@@ -20,6 +20,7 @@ import type { BattleParticipant, BattleStatus, ScenarioTableType } from '@/types
 import type { CampaignTradeItemKind, CampaignTradeStatus } from '@/types/campaign-trade';
 import type { CollectionItem } from '@/app/actions/customise/custom-collections';
 import type { NotificationType } from '@/utils/notifications';
+import type { ForumPollDefinition } from '@/utils/forum-poll';
 
 /**
  * Drizzle schema for the tables read or written over the direct database connection
@@ -1126,6 +1127,7 @@ export const forumPosts = pgTable('forum_posts', {
   author_id: uuid('author_id'),
   content: text('content').notNull(),
   like_count: integer('like_count').default(0).notNull(),
+  poll: json('poll').$type<ForumPollDefinition>(),
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
   deleted_at: timestamp('deleted_at', { withTimezone: true, mode: 'string' }),
@@ -1147,6 +1149,13 @@ export const forumPostLikes = pgTable('forum_post_likes', {
   user_id: uuid('user_id').notNull(),
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
 }, (table) => [primaryKey({ columns: [table.post_id, table.user_id] })]);
+
+export const forumPollVotes = pgTable('forum_poll_votes', {
+  post_id: uuid('post_id').notNull(),
+  user_id: uuid('user_id').notNull(),
+  option: smallint('option').notNull(),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+}, (table) => [primaryKey({ columns: [table.post_id, table.user_id, table.option] })]);
 
 export const forumReports = pgTable('forum_reports', {
   post_id: uuid('post_id').notNull(),

@@ -8,6 +8,7 @@ import { PERSISTED_QUERY_MAX_AGE, PERSISTED_QUERY_STORAGE_KEY } from '@/app/prov
 import { isForumModeratorRole } from '@/utils/auth';
 import { clientScriptProps } from '@/components/client-theme-provider';
 import {
+  type ForumPollViewer,
   type ForumThreadViewerData,
   getForumThreadViewer,
   getForumUnreadThreads,
@@ -43,6 +44,8 @@ interface ForumThreadViewer {
   data?: ForumThreadViewerData | null;
   /** Shows the viewer's like, or its removal, on the post. */
   setLiked: (postId: string, liked: boolean) => void;
+  /** Shows the opening post's poll as a vote left it. */
+  setPoll: (poll: ForumPollViewer) => void;
   /** Loads it again after a change to the thread's article suggestion. */
   reload: () => Promise<void>;
 }
@@ -50,6 +53,7 @@ interface ForumThreadViewer {
 const ForumThreadViewerContext = createContext<ForumThreadViewer>({
   isAuthor: false,
   setLiked: () => {},
+  setPoll: () => {},
   reload: async () => {},
 });
 
@@ -81,12 +85,16 @@ export function ForumThreadViewerProvider({
       return { ...viewer, likes: { ...viewer.likes, [postId]: { liked, count: likes.count + (liked ? 1 : -1) } } };
     });
 
+  const setPoll = (poll: ForumPollViewer) =>
+    queryClient.setQueryData<ForumThreadViewerData | null>(queryKey, (viewer) => viewer && { ...viewer, poll });
+
   return (
     <ForumThreadViewerContext.Provider
       value={{
         isAuthor: userId !== null && userId === authorId,
         data,
         setLiked,
+        setPoll,
         reload: () => queryClient.invalidateQueries({ queryKey }),
       }}
     >
