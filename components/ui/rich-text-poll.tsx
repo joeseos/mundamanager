@@ -6,6 +6,7 @@ import { TextSelection } from '@tiptap/pm/state';
 import { HiX } from 'react-icons/hi';
 import { LuCircle, LuSquare } from 'react-icons/lu';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 import {
   FORUM_POLL_MAX_OPTIONS,
   FORUM_POLL_MIN_OPTIONS,
@@ -98,12 +99,13 @@ function PollEditor({ node, updateAttributes }: NodeViewProps) {
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <label className="flex items-center gap-2">
             Last day
-            <input
+            <Input
               type="date"
               value={closes_on ?? ''}
               onChange={(event) => updateAttributes({ closes_on: event.target.value || null })}
               aria-label="Last day of the poll"
-              className="rounded border bg-background px-1 text-foreground"
+              // The block itself is bg-muted
+              className="h-8 w-auto bg-background px-2 py-1 text-foreground"
             />
           </label>
           <label className="flex items-center gap-2">
