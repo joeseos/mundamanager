@@ -790,7 +790,9 @@ function rosterQuery(db: AppDb, gangId: string) {
           custom_fighter_type: { columns: { gang_type_id: true, custom_gang_type_id: true } },
           // Fighter-held items only; vehicle-mounted ones come through vehicles below
           fighter_equipment: { ...EQUIPMENT_QUERY, where: (item, { isNull }) => isNull(item.vehicle_id) },
+          // Oldest first, so a skill added on the page stays at the bottom
           fighter_skills: {
+            orderBy: (skill, { asc }) => asc(skill.created_at),
             columns: {
               id: true,
               fighter_id: true,
