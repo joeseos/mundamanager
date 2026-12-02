@@ -1200,11 +1200,11 @@ export function InjuriesList({
                       </td>
                     </tr>
                   ) : (
-                    injuries
+                    [...injuries]
                       .sort((a, b) => {
                         const dateA = a.created_at ? new Date(a.created_at).getTime() : 0;
                         const dateB = b.created_at ? new Date(b.created_at).getTime() : 0;
-                        return dateA - dateB;
+                        return dateB - dateA; // newest first, like skills
                       })
                       .map((injury) => (
                         <tr key={injury.id} className="border-t">
@@ -1237,7 +1237,7 @@ export function InjuriesList({
       ) : (
         <List
           title={title}
-          items={injuries
+          items={[...injuries]
             .sort((a, b) => {
               const dateA = a.created_at ? new Date(a.created_at).getTime() : 0;
               const dateB = b.created_at ? new Date(b.created_at).getTime() : 0;
