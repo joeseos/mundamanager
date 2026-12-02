@@ -16,7 +16,8 @@ export function sanitizeNotificationHtml(html: string): string {
 // full editor can produce: images, headings 4–6, code, horizontal rules, and
 // only the editor's own classes on links and images (they keep links blue on the
 // dark theme), so a post can't restyle the page with other classes. @mentions keep
-// their user id, and their link is rebuilt from it.
+// their user id, and their link is rebuilt from it. A forum poll holds
+// its JSON in a figure (utils/forum-poll.ts).
 
 const { a: notificationLink } = notificationHtmlSanitizeOptions.transformTags;
 
@@ -24,12 +25,13 @@ const articleHtmlSanitizeOptions: sanitizeHtml.IOptions = {
   ...notificationHtmlSanitizeOptions,
   allowedTags: [
     ...notificationHtmlSanitizeOptions.allowedTags,
-    'h4', 'h5', 'h6', 'code', 'pre', 'hr', 'img',
+    'h4', 'h5', 'h6', 'code', 'pre', 'hr', 'img', 'figure',
   ],
   allowedAttributes: {
     ...notificationHtmlSanitizeOptions.allowedAttributes,
     a: [...notificationHtmlSanitizeOptions.allowedAttributes.a, 'class', 'data-type', 'data-id', 'data-label'],
     img: ['src', 'alt', 'title', 'width', 'class', 'data-align'],
+    figure: ['data-type', 'data-poll'],
   },
   // The classes RichTextEditor puts on links and images
   allowedClasses: {

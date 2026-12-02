@@ -19,18 +19,23 @@ import {
   forumArticlePath,
   forumCategoryPath,
   forumMentionIds,
+  forumPollBlocks,
+  type ForumPollResults,
   forumPostHref,
   type ForumTag,
   forumThreadPath,
   getForumArticleSubmission,
   getForumCategories,
   type ForumPostLikes,
+  getForumPollResults,
+  getForumPollVotes,
   getForumPostLikes,
   getForumPosts,
   getForumTags,
   getForumThread,
   getForumUnreadThreadNumbers,
 } from '@/app/lib/forum';
+import { type ForumPollDefinition, normaliseForumPoll } from '@/utils/forum-poll';
 
 export interface ForumActionResult {
   success: boolean;
@@ -79,6 +84,13 @@ function writeErrorMessage(error: PostgrestError, fallback: string, refusal = "Y
   if (error.code === 'MM002') return error.message;
   console.error(fallback, error);
   return error.code === '42501' ? refusal : fallback;
+}
+
+/** The post's poll as forum_posts.poll saves it, or why it can't be posted. */
+function readPoll(content: string): ForumPollDefinition | null | string {
+  const blocks = forumPollBlocks(sanitizeArticleHtml(content));
+  if (blocks.length > 1) return 'A post can have only one poll';
+  return blocks.length ? normaliseForumPoll(blocks[0]) : null;
 }
 
 function postPath(thread: ThreadRow, postNumber: number): string {
@@ -139,6 +151,8 @@ export async function createForumThread(params: {
   const title = params.title.trim();
   const invalid = validateTitle(title) ?? validateContent(params.content);
   if (invalid) return { success: false, error: invalid };
+  const poll = readPoll(params.content);
+  if (typeof poll === 'string') return { success: false, error: poll };
 
   try {
     const supabase = await createClient();
@@ -151,6 +165,7 @@ export async function createForumThread(params: {
         p_title: title,
         p_content: params.content,
         p_tag_ids: params.tagIds,
+        p_poll: poll,
       })
       .select(THREAD_SELECT)
       .single<ThreadRow>();
@@ -210,6 +225,8 @@ export async function editForumPost(params: {
   const title = params.title?.trim();
   const invalid = (title === undefined ? null : validateTitle(title)) ?? validateContent(params.content);
   if (invalid) return { success: false, error: invalid };
+  const poll = readPoll(params.content);
+  if (typeof poll === 'string') return { success: false, error: poll };
 
   try {
     const supabase = await createClient();
@@ -218,7 +235,7 @@ export async function editForumPost(params: {
     // RLS limits this to the author's own posts (and moderators), so other posts match no row
     const { data: post, error } = await supabase
       .from('forum_posts')
-      .update({ content: params.content })
+      .update({ content: params.content, poll })
       .eq('id', params.postId)
       .select(`post_number, thread_id, forum_threads(${THREAD_SELECT})`)
       .maybeSingle<{ post_number: number; thread_id: string; forum_threads: ThreadRow }>();
@@ -406,9 +423,16 @@ export async function getForumMoveCategories(): Promise<{ id: string; name: stri
   return (await getForumCategories()).map(({ id, name }) => ({ id, name }));
 }
 
+export interface ForumPollViewer extends ForumPollResults {
+  /** The answers the viewer picked. */
+  votes: number[];
+}
+
 export interface ForumThreadViewerData {
   /** By post id. */
   likes: Record<string, ForumPostLikes>;
+  /** The opening post's poll, on the thread's first page. */
+  poll: ForumPollViewer | null;
   submission: ForumArticleSubmission | null;
 }
 
@@ -424,11 +448,18 @@ export async function getForumThreadViewer(params: { threadNumber: number; page:
   // Only the author and moderators can see a suggestion, and publishing ends it
   const showSuggestion =
     !thread.article_published_at && (claims.userId === thread.author_id || isForumModeratorRole(claims.profile?.user_role));
-  const [likes, submission] = await Promise.all([
+  const pollPost = posts.find((post) => post.poll);
+  const [likes, submission, poll] = await Promise.all([
     getForumPostLikes(claims.userId, posts.map((post) => post.id)),
     showSuggestion ? getForumArticleSubmission(claims.userId, thread.id) : null,
+    pollPost?.poll ? getForumPollViewer(claims.userId, pollPost.id, pollPost.poll) : null,
   ]);
-  return { likes, submission };
+  return { likes, submission, poll };
+}
+
+async function getForumPollViewer(userId: string, postId: string, poll: ForumPollDefinition): Promise<ForumPollViewer> {
+  const [results, votes] = await Promise.all([getForumPollResults(postId, poll), getForumPollVotes(userId, postId)]);
+  return { ...results, votes };
 }
 
 /**
@@ -482,6 +513,40 @@ export async function setForumPostLike(params: { postId: string; liked: boolean 
   } catch (error) {
     console.error('Failed to update the like', error);
     return { success: false, error: 'Failed to update the like' };
+  }
+}
+
+/**
+ * Votes for an answer in a post's poll, or takes the vote back. On a one-answer poll
+ * a vote replaces the last one. The forum triggers refuse votes once the thread is locked.
+ */
+export async function setForumPollVote(params: {
+  postId: string;
+  option: number;
+  voted: boolean;
+}): Promise<ForumActionResult & { poll?: ForumPollViewer }> {
+  try {
+    const supabase = await createClient();
+    const user = await getAuthenticatedUser(supabase);
+
+    const vote = { post_id: params.postId, user_id: user.id, option: params.option };
+    const votes = supabase.from('forum_poll_votes');
+    const { error } = await (params.voted ? votes.upsert(vote, { ignoreDuplicates: true }) : votes.delete().match(vote));
+    if (error) return { success: false, error: writeErrorMessage(error, 'Failed to save the vote', 'This poll is closed') };
+
+    const { data: post, error: postError } = await supabase
+      .from('forum_posts')
+      .select(`poll, forum_threads(${THREAD_SELECT})`)
+      .eq('id', params.postId)
+      .single<{ poll: ForumPollDefinition; forum_threads: ThreadRow }>();
+    if (postError) throw postError;
+
+    // The page shows the poll's counts
+    invalidateForumThreadPosts(post.forum_threads.number);
+    return { success: true, poll: await getForumPollViewer(user.id, params.postId, post.poll) };
+  } catch (error) {
+    console.error('Failed to save the vote', error);
+    return { success: false, error: 'Failed to save the vote' };
   }
 }
 

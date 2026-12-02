@@ -24,6 +24,8 @@ interface ForumPostFormProps {
   editorRef?: RefObject<RichTextEditorHandle | null>;
   /** More fields under the title, e.g. a new thread's tags. */
   children?: ReactNode;
+  /** Lets the post hold a poll: a thread's opening post. */
+  enablePolls?: boolean;
 }
 
 export function ForumPostForm({
@@ -36,6 +38,7 @@ export function ForumPostForm({
   onCancel,
   editorRef: parentEditorRef,
   children,
+  enablePolls,
 }: ForumPostFormProps) {
   const router = useRouter();
   const { userId } = useForumViewer();
@@ -100,6 +103,7 @@ export function ForumPostForm({
           className="min-h-[200px]"
           enableImages
           enableMentions
+          enablePolls={enablePolls}
           storageBasePath={userId ? `forum/${userId}/${imageFolder}` : undefined}
           filePrefix="post"
         />

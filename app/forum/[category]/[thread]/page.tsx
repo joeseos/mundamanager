@@ -208,7 +208,7 @@ export default async function ForumThreadPage({ params }: ForumThreadPageProps) 
                     {post.is_removed ? (
                       <p className="text-sm text-muted-foreground italic">This post was removed.</p>
                     ) : (
-                      <ForumPostContent post={post} threadTitle={thread.title} pagePath={pagePath} />
+                      <ForumPostContent post={post} threadTitle={thread.title} threadLocked={thread.is_locked} pagePath={pagePath} />
                     )}
                   </div>
                 </li>
@@ -232,6 +232,7 @@ export default async function ForumThreadPage({ params }: ForumThreadPageProps) 
                       <ForumPostContent
                         post={post}
                         threadTitle={thread.title}
+                        threadLocked={thread.is_locked}
                         pagePath={pagePath}
                       />
                     )}

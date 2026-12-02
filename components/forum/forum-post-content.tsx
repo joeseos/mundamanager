@@ -10,7 +10,10 @@ import { ForumPostForm } from '@/components/forum/forum-post-form';
 import { useForumThreadViewer, useForumViewer } from '@/components/forum/forum-viewer';
 import { useForumQuote } from '@/components/forum/forum-reply-box';
 import { ForumReportDialog } from '@/components/forum/forum-reports';
+import { ForumPoll } from '@/components/forum/forum-poll';
 import { deleteForumPost, editForumPost, setForumPostLike } from '@/app/actions/forum';
+import type { ForumPoll as ForumPollData } from '@/app/lib/forum';
+import { FORUM_POLL_BLOCK } from '@/utils/forum-poll';
 
 interface ForumPostContentProps {
   post: {
@@ -20,14 +23,18 @@ interface ForumPostContentProps {
     author: string | null;
     content: string;
     like_count: number;
+    poll: ForumPollData | null;
   };
   /** Edited along with the opening post. */
   threadTitle: string;
+  /** A locked thread's poll is closed. */
+  threadLocked: boolean;
   /** The page the post is on, which a quote links back to. */
   pagePath: string;
 }
 
 const QUOTE_ATTRIBUTION = 'Originally posted by ';
+const POST_CLASS = 'forum-post prose max-w-none [&_li]:marker:text-red-800';
 
 /**
  * A quote of the post for a reply: its text without the forum quotes it holds
@@ -39,6 +46,8 @@ function quoteHtml(post: ForumPostContentProps['post'], pagePath: string): strin
   quoted.querySelectorAll('blockquote').forEach((nested) => {
     if (nested.firstElementChild?.textContent?.startsWith(QUOTE_ATTRIBUTION)) nested.remove();
   });
+  // A reply can't hold a poll
+  quoted.querySelectorAll('figure[data-type="poll"]').forEach((poll) => poll.remove());
   // Plain profile links in the quote, so quoting doesn't notify the people the post mentions again
   quoted.querySelectorAll('a[data-type="mention"]').forEach((mention) => mention.removeAttribute('data-type'));
 
@@ -107,7 +116,7 @@ function ForumLikeButton({ post }: Pick<ForumPostContentProps, 'post'>) {
  * A post's text, with Quote for signed-in users, Report for everyone but its author,
  * Edit for its author and moderators, and Delete for moderators.
  */
-export function ForumPostContent({ post, threadTitle, pagePath }: ForumPostContentProps) {
+export function ForumPostContent({ post, threadTitle, threadLocked, pagePath }: ForumPostContentProps) {
   const router = useRouter();
   const { userId, isModerator } = useForumViewer();
   const quote = useForumQuote();
@@ -115,6 +124,8 @@ export function ForumPostContent({ post, threadTitle, pagePath }: ForumPostConte
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [confirmingReport, setConfirmingReport] = useState(false);
   const isOpeningPost = post.post_number === 1;
+  // The voting box takes the place of the poll's text
+  const pollBlock = post.poll ? FORUM_POLL_BLOCK.exec(post.content) : null;
 
   const handleDelete = async () => {
     try {
@@ -135,6 +146,7 @@ export function ForumPostContent({ post, threadTitle, pagePath }: ForumPostConte
         initialContent={post.content}
         placeholder="Write your post..."
         submitText="Save"
+        enablePolls={isOpeningPost}
         onSubmit={({ title, content }) =>
           editForumPost({ postId: post.id, content, title: isOpeningPost ? title : undefined })
         }
@@ -146,10 +158,19 @@ export function ForumPostContent({ post, threadTitle, pagePath }: ForumPostConte
 
   return (
     <>
-      <div
-        className="forum-post prose max-w-none [&_li]:marker:text-red-800"
-        dangerouslySetInnerHTML={{ __html: post.content }}
-      />
+      {post.poll && pollBlock ? (
+        <div className={POST_CLASS}>
+          {/* As .prose trims the post's own first and last margins */}
+          <div className="[&>:first-child]:mt-0" dangerouslySetInnerHTML={{ __html: post.content.slice(0, pollBlock.index) }} />
+          <ForumPoll postId={post.id} poll={post.poll} closed={threadLocked} />
+          <div
+            className="[&>:last-child]:mb-0"
+            dangerouslySetInnerHTML={{ __html: post.content.slice(pollBlock.index + pollBlock[0].length) }}
+          />
+        </div>
+      ) : (
+        <div className={POST_CLASS} dangerouslySetInnerHTML={{ __html: post.content }} />
+      )}
       <div className="flex justify-end gap-1 mt-2 empty:hidden">
         <ForumLikeButton post={post} />
         {userId !== null && quote && (

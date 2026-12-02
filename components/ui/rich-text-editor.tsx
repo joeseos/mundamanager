@@ -9,6 +9,7 @@ import TextAlign from '@tiptap/extension-text-align';
 import Placeholder from '@tiptap/extension-placeholder';
 import Image from '@tiptap/extension-image';
 import { UserMention } from '@/components/ui/rich-text-mention';
+import { ForumPollBlock } from '@/components/ui/rich-text-poll';
 
 // Upper bound for a user-chosen display width, in CSS px.
 const MAX_IMAGE_WIDTH = 2000;
@@ -73,7 +74,8 @@ import {
   LuUnlink,
   LuList,
   LuListOrdered,
-  LuStrikethrough
+  LuStrikethrough,
+  LuChartBar
 } from "react-icons/lu";
 import { BiSolidQuoteRight } from "react-icons/bi";
 import { HiMiniBold } from "react-icons/hi2";
@@ -103,6 +105,7 @@ export interface RichTextEditorProps {
   maxImages?: number | null; // Max hosted images; null = unlimited; defaults to 5
   enableImages?: boolean; // When false, hide all image upload/hotlink UI
   enableMentions?: boolean; // When true, typing @ suggests users to mention
+  enablePolls?: boolean; // When true, the toolbar can add one forum poll
   stickyWithinScrollContainer?: boolean; // When true, sticky toolbar follows nearest scrollable parent
   // Matches the notification sanitizer: headings 1–3, no code, no horizontal rule.
   notificationFormatting?: boolean;
@@ -137,6 +140,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
     maxImages,
     enableImages,
     enableMentions = false,
+    enablePolls = false,
     stickyWithinScrollContainer = false,
     notificationFormatting = false,
   }: RichTextEditorProps,
@@ -232,6 +236,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         },
       }),
       ...(enableMentions ? [UserMention] : []),
+      ...(enablePolls ? [ForumPollBlock] : []),
     ],
     content,
     onUpdate: ({ editor }) => {
@@ -487,6 +492,9 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
   if (!editor) {
     return null;
   }
+
+  let hasPoll = false;
+  if (enablePolls) editor.state.doc.descendants((node) => !(hasPoll ||= node.type.name === 'poll'));
 
   const MenuButton = ({ 
     onClick, 
@@ -753,6 +761,16 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
             )
           )}
         </div>
+
+        {/* One poll per post */}
+        {enablePolls && !hasPoll && (
+          <>
+            <div className="w-px h-6 bg-gray-300 mx-1" />
+            <MenuButton onClick={() => editor.chain().focus().insertContent({ type: 'poll' }).run()} title="Add Poll">
+              <LuChartBar className="h-4 w-4" />
+            </MenuButton>
+          </>
+        )}
 
         {/* Character count */}
         {charLimit && (

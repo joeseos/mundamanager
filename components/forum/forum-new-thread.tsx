@@ -45,6 +45,7 @@ export function ForumNewThreadForm({ category, categoryPath, tags }: ForumNewThr
       initialTitle=""
       placeholder="Write the opening post..."
       submitText="Post thread"
+      enablePolls
       onSubmit={({ title, content }) => createForumThread({ categoryId: category.id, title, content, tagIds })}
       onCancel={() => router.push(categoryPath)}
     >
