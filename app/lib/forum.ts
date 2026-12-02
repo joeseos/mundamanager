@@ -358,12 +358,8 @@ export async function getForumPostLikes(userId: string, postIds: string[]): Prom
   return Object.fromEntries(rows.map(({ id, ...likes }) => [id, likes]));
 }
 
-/**
- * The votes in a post's poll as they are now, or an imported poll's final counts.
- * Counted by the server, as RLS shows a user only their own votes.
- */
+/** The votes in a post's poll as they are now. Counted by the server, as RLS shows a user only their own votes. */
 export async function getForumPollResults(postId: string, poll: ForumPollDefinition): Promise<ForumPollResults> {
-  if (poll.results) return poll.results;
   const db = getAppDb();
   const [counts, [{ voters }]] = await Promise.all([
     db
@@ -372,7 +368,8 @@ export async function getForumPollResults(postId: string, poll: ForumPollDefinit
       .where(eq(forumPollVotes.post_id, postId))
       .groupBy(forumPollVotes.option),
     db
-      .select({ voters: sql<number>`count(distinct ${forumPollVotes.user_id})::int` })
+      // A vote is a user's or, imported from YakTribe, an imported author's
+      .select({ voters: sql<number>`count(distinct coalesce(${forumPollVotes.user_id}, ${forumPollVotes.imported_author_id}))::int` })
       .from(forumPollVotes)
       .where(eq(forumPollVotes.post_id, postId)),
   ]);

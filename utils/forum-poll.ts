@@ -6,8 +6,6 @@ export interface ForumPollDefinition {
   options: string[];
   /** Voters can pick several answers. */
   multiple: boolean;
-  /** A YakTribe poll's final counts: imported polls are closed, as their voters have no profiles. */
-  results?: { counts: number[]; voters: number };
 }
 
 export const FORUM_POLL_QUESTION_MAX_LENGTH = 200;

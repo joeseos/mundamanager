@@ -1152,10 +1152,11 @@ export const forumPostLikes = pgTable('forum_post_likes', {
 
 export const forumPollVotes = pgTable('forum_poll_votes', {
   post_id: uuid('post_id').notNull(),
-  user_id: uuid('user_id').notNull(),
+  user_id: uuid('user_id'),
+  imported_author_id: uuid('imported_author_id'),
   option: smallint('option').notNull(),
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-}, (table) => [primaryKey({ columns: [table.post_id, table.user_id, table.option] })]);
+});
 
 export const forumReports = pgTable('forum_reports', {
   post_id: uuid('post_id').notNull(),
