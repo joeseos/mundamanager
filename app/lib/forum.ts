@@ -358,8 +358,12 @@ export async function getForumPostLikes(userId: string, postIds: string[]): Prom
   return Object.fromEntries(rows.map(({ id, ...likes }) => [id, likes]));
 }
 
-/** The votes in a post's poll as they are now. Counted by the server, as RLS shows a user only their own votes. */
+/**
+ * The votes in a post's poll as they are now, or an imported poll's final counts.
+ * Counted by the server, as RLS shows a user only their own votes.
+ */
 export async function getForumPollResults(postId: string, poll: ForumPollDefinition): Promise<ForumPollResults> {
+  if (poll.results) return poll.results;
   const db = getAppDb();
   const [counts, [{ voters }]] = await Promise.all([
     db

@@ -213,7 +213,7 @@ export function ForumPostBody({
     <div className={`${POST_CLASS} ${className}`}>
       {/* As .prose trims the post's own first and last margins */}
       <div className="[&>:first-child]:mt-0" dangerouslySetInnerHTML={{ __html: post.content.slice(0, pollBlock.index) }} />
-      <ForumPoll postId={post.id} poll={post.poll} closed={threadLocked} />
+      <ForumPoll postId={post.id} poll={post.poll} closed={threadLocked || !!post.poll.results} />
       <div
         className="[&>:last-child]:mb-0"
         dangerouslySetInnerHTML={{ __html: post.content.slice(pollBlock.index + pollBlock[0].length) }}
