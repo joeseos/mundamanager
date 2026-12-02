@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { LuCheck, LuFlag, LuHeart, LuPencil, LuQuote, LuTrash2 } from 'react-icons/lu';
 import { toast } from 'sonner';
@@ -12,7 +12,7 @@ import { useForumQuote } from '@/components/forum/forum-reply-box';
 import { ForumReportDialog } from '@/components/forum/forum-reports';
 import { deleteForumPost, editForumPost, setForumPollVote, setForumPostLike } from '@/app/actions/forum';
 import type { ForumPoll as ForumPollData } from '@/app/lib/forum';
-import { FORUM_POLL_BLOCK, isForumPollClosed } from '@/utils/forum-poll';
+import { FORUM_POLL_BLOCK, forumPollToday, isForumPollClosed } from '@/utils/forum-poll';
 
 interface ForumPostContentProps {
   post: {
@@ -111,12 +111,16 @@ function ForumLikeButton({ post }: Pick<ForumPostContentProps, 'post'>) {
   );
 }
 
+const noSubscription = () => () => {};
+
 /**
  * An opening post's poll: the votes for each option, which signed-in users pick to
  * vote and pick again to take back. The page's counts show until the viewer's load.
  */
 function ForumPoll({ postId, poll, threadLocked }: { postId: string; poll: ForumPollData; threadLocked: boolean }) {
-  const closed = threadLocked || isForumPollClosed(poll);
+  // The cached page's answer until hydrated, then today's
+  const today = useSyncExternalStore(noSubscription, forumPollToday, () => null);
+  const closed = threadLocked || (today === null ? poll.closed : isForumPollClosed(poll, today));
   const { userId, loading } = useForumViewer();
   const { data: viewer, setPoll } = useForumThreadViewer();
   const [saving, setSaving] = useState(false);
@@ -139,8 +143,7 @@ function ForumPoll({ postId, poll, threadLocked }: { postId: string; poll: Forum
     <div className="not-prose my-3 rounded-md border p-4">
       <div className="mb-3 flex items-start justify-between gap-3">
         <p className="font-semibold">{poll.question}</p>
-        {/* A cached page can be from before the poll's last day passed */}
-        <span className="shrink-0 text-sm text-muted-foreground" suppressHydrationWarning>
+        <span className="shrink-0 text-sm text-muted-foreground">
           {voters} {voters === 1 ? 'voter' : 'voters'}
           {closed ? ' · Closed' : poll.closes_on && ` · Open until ${poll.closes_on}`}
         </span>

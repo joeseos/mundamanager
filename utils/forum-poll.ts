@@ -36,9 +36,12 @@ export function normaliseForumPoll(value: unknown): ForumPollDefinition | string
   return { question, options, multiple: poll.multiple === true, ...(closesOn && { closes_on: closesOn }) };
 }
 
+/** Today as YYYY-MM-DD in UTC, as a poll's last day is. */
+export const forumPollToday = () => new Date().toISOString().slice(0, 10);
+
 /** Whether the poll's last day has passed. */
-export function isForumPollClosed(poll: Pick<ForumPollDefinition, 'closes_on'>, now = new Date()): boolean {
-  return !!poll.closes_on && now.toISOString().slice(0, 10) > poll.closes_on;
+export function isForumPollClosed(poll: Pick<ForumPollDefinition, 'closes_on'>, today = forumPollToday()): boolean {
+  return !!poll.closes_on && today > poll.closes_on;
 }
 
 /**

@@ -22,7 +22,7 @@ import { sanitizeArticleHtml } from '@/utils/sanitize-notification-html';
 import { escapeHtml } from '@/utils/html';
 import { decodeHtmlEntities } from '@/utils/htmlCleanUp';
 import { slugifyHeading } from '@/utils/user-guide-content';
-import { FORUM_POLL_BLOCK, type ForumPollDefinition } from '@/utils/forum-poll';
+import { FORUM_POLL_BLOCK, type ForumPollDefinition, isForumPollClosed } from '@/utils/forum-poll';
 
 export const FORUM_THREADS_PER_PAGE = 25;
 export const FORUM_POSTS_PER_PAGE = 20;
@@ -103,7 +103,10 @@ export interface ForumPollResults {
   voters: number;
 }
 
-export interface ForumPoll extends ForumPollDefinition, ForumPollResults {}
+export interface ForumPoll extends ForumPollDefinition, ForumPollResults {
+  /** Past its last day when the page was rendered; the browser checks again, as the page is cached. */
+  closed: boolean;
+}
 
 /**
  * Forum reads, over the direct connection like the articles and reference data:
@@ -315,7 +318,7 @@ export function getForumPosts(thread: Pick<ForumThread, 'id' | 'number'>, page: 
           ...post,
           content: deleted_at ? '' : sanitizeArticleHtml(content),
           is_removed: deleted_at !== null,
-          poll: poll && !deleted_at ? { ...poll, ...(await getForumPollResults(post.id, poll)) } : null,
+          poll: poll && !deleted_at ? { ...poll, ...(await getForumPollResults(post.id, poll)), closed: isForumPollClosed(poll) } : null,
         })),
       );
 

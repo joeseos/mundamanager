@@ -9,11 +9,9 @@ ALTER TABLE public.forum_poll_votes
 
 CREATE UNIQUE INDEX forum_poll_votes_user_key
   ON public.forum_poll_votes (post_id, user_id, option);
+-- Led by the author, so deleting an imported author (a rerun of the import) finds their votes
 CREATE UNIQUE INDEX forum_poll_votes_imported_author_key
-  ON public.forum_poll_votes (post_id, imported_author_id, option);
--- Deleting an imported author (a rerun of the import) finds their votes
-CREATE INDEX forum_poll_votes_imported_author_idx
-  ON public.forum_poll_votes (imported_author_id);
+  ON public.forum_poll_votes (imported_author_id, post_id, option);
 
 -- Polls can have up to 25 answers.
 -- Same limit as FORUM_POLL_MAX_OPTIONS in utils/forum-poll.ts.
@@ -31,6 +29,16 @@ ALTER TABLE public.forum_posts ADD CONSTRAINT forum_posts_poll_check CHECK (
 -- A poll can have a last day for votes, poll->>'closes_on' (YYYY-MM-DD, UTC like
 -- the forum's other dates). Changing only that keeps the votes, so an author can
 -- set or move it once the poll has votes.
+
+-- A poll takes no votes, and none back, in a locked thread or after its last day
+CREATE OR REPLACE FUNCTION private.forum_poll_closed(poll jsonb, thread_locked boolean)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT thread_locked OR (poll->>'closes_on')::date < (now() AT TIME ZONE 'UTC')::date
+$$;
+
 CREATE OR REPLACE FUNCTION public.forum_posts_poll_rules()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -79,7 +87,7 @@ CREATE OR REPLACE FUNCTION public.forum_poll_votes_before_insert()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, private
 AS $$
 DECLARE
   poll jsonb;
@@ -96,7 +104,7 @@ BEGIN
     RAISE EXCEPTION 'This poll has no such answer'
       USING ERRCODE = 'MM002';
   END IF;
-  IF is_locked OR (poll->>'closes_on')::date < (now() AT TIME ZONE 'UTC')::date THEN
+  IF private.forum_poll_closed(poll, is_locked) THEN
     RAISE EXCEPTION 'This poll is closed'
       USING ERRCODE = 'MM002';
   END IF;
@@ -122,7 +130,6 @@ CREATE POLICY "Users can take back their poll votes"
       SELECT 1
       FROM public.forum_posts p
       JOIN public.forum_threads t ON t.id = p.thread_id
-      WHERE p.id = post_id
-        AND (t.is_locked OR (p.poll->>'closes_on')::date < (now() AT TIME ZONE 'UTC')::date)
+      WHERE p.id = post_id AND private.forum_poll_closed(p.poll, t.is_locked)
     )
   );
