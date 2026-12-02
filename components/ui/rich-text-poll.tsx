@@ -34,13 +34,17 @@ function PollEditor({ node, updateAttributes, deleteNode }: NodeViewProps) {
           Remove
         </Button>
       </div>
-      <Input
-        value={question}
-        onChange={(event) => updateAttributes({ question: event.target.value })}
-        placeholder="Question"
-        aria-label="Poll question"
-        maxLength={FORUM_POLL_QUESTION_MAX_LENGTH}
-      />
+      {/* As wide as the options, which have a remove button beside them */}
+      <div className="flex items-center gap-2">
+        <Input
+          value={question}
+          onChange={(event) => updateAttributes({ question: event.target.value })}
+          placeholder="Question"
+          aria-label="Poll question"
+          maxLength={FORUM_POLL_QUESTION_MAX_LENGTH}
+        />
+        <span className="w-9 shrink-0" />
+      </div>
       {options.map((option, index) => (
         <div key={index} className="flex items-center gap-2">
           <Input
