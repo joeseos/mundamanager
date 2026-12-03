@@ -1,6 +1,6 @@
 'use server';
 
-import { invalidateCampaignMembers, invalidateCampaignGang, invalidateCampaignTradingPosts, invalidateCampaignTrades, invalidateGang, invalidateUser, invalidatePermission } from '@/utils/cache-tags';
+import { invalidateCampaignMembers, invalidateCampaignGang, invalidateCampaignTradingPosts, invalidateCampaignTrades, invalidateGang, invalidateUser, invalidatePermission, invalidateGangPermissions, invalidateUserPermissions } from '@/utils/cache-tags';
 import { createClient, createServiceRoleClient } from "@/utils/supabase/server";
 
 import { logGangJoinedCampaign, logGangLeftCampaign } from "../../logs/gang-campaign-logs";
@@ -159,7 +159,7 @@ export async function addGangToCampaign(params: AddGangToCampaignParams) {
     // Use granular campaign membership invalidation
     invalidateCampaignGang(campaignId, gangId);
     invalidateUser(userId);
-    invalidatePermission(userId, gangId);
+    invalidateGangPermissions(gangId);
 
     return {
       success: true,
@@ -312,6 +312,9 @@ export async function removeMemberFromCampaign(params: RemoveMemberParams) {
       invalidateCampaignTradingPosts(campaignId);
     }
 
+    // They can no longer read the campaign gangs' logs
+    invalidateUserPermissions(userId);
+
     // Use granular campaign membership invalidation for each affected gang
     if (memberGangs && memberGangs.length > 0) {
       memberGangs.forEach(gang => {
@@ -447,7 +450,7 @@ export async function removeGangFromCampaign(params: RemoveGangParams) {
     if (territoryError) console.error('Error clearing territories for removed gang:', territoryError);
 
     invalidateCampaignGang(campaignId, gangId);
-    invalidatePermission(gangData.user_id, gangId);
+    invalidateGangPermissions(gangId);
     invalidateUser(gangData.user_id);
 
     return { success: true };
@@ -501,6 +504,8 @@ export async function addMemberToCampaign(params: AddMemberToCampaignParams) {
 
     // Use targeted cache invalidation for member addition
     invalidateCampaignMembers(campaignId);
+    // They can now read the campaign gangs' logs
+    invalidateUserPermissions(userId);
 
     return { success: true, data };
   } catch (error) {

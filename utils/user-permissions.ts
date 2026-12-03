@@ -52,11 +52,13 @@ export async function checkPermissionCached(
       // revalidate: false makes it permanent.
       async (uid: string, gid: string, ownerId: string | null) =>
         deriveGangPermissions(uid, ownerId, await queryPermission(uid, null, gid)),
-      [`check-permission-${userId}-${gangId}`],
+      // v2: entries cached before canViewLogs existed lack it, and revalidate: false keeps them forever.
+      [`check-permission-v2-${userId}-${gangId}`],
       {
         tags: [
           TAGS.permission(userId, gangId),
           TAGS.userPermissions(userId),
+          TAGS.gangPermissions(gangId),
         ],
         revalidate: false,
       }

@@ -25,7 +25,7 @@ export async function GET(request: Request, props: { params: Promise<{ id: strin
 
     const { data: gangData, error: gangError } = await supabase
       .from('gangs')
-      .select('user_id')
+      .select('user_id, hidden')
       .eq('id', params.id)
       .single();
 
@@ -37,10 +37,11 @@ export async function GET(request: Request, props: { params: Promise<{ id: strin
       );
     }
 
-    // Owner, admin, or any member of a campaign the gang is in
+    // Owner, admin, or any member of a campaign the gang is in; a hidden gang
+    // only for those who may open it (owner, Arbitrators, admins).
     const permissions = await checkPermissionCached(userId, params.id, gangData.user_id);
 
-    if (!permissions.canViewLogs) {
+    if (!permissions.canViewLogs || (gangData.hidden && !permissions.canEdit)) {
       return NextResponse.json(
         { error: 'Forbidden' },
         { status: 403 }
