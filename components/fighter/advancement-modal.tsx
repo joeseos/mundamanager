@@ -11,13 +11,18 @@ import { characteristicRank } from "@/utils/characteristicRank";
 import { UserPermissions } from '@/types/user-permissions';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
-  fighterSkillAccessQuery,
-  fighterSkillTypesQuery,
+  fighterSkillAccessPreviewQuery,
+  fighterSkillsQuery,
   NO_SKILL_ACCESS,
   toSkillAccess,
+} from '@/components/fighter/edit-fighter/skill-access-modal';
+import {
+  LEGENDARY_NAME_ACQUISITION_TYPES,
+  SKILL_ACQUISITION_TYPES,
+  type AcquisitionType,
   type SkillAccess,
   type SkillInSet,
-} from '@/components/fighter/edit-fighter/skill-access-modal';
+} from '@/types/skill';
 import { 
   addCharacteristicAdvancement, 
   addSkillAdvancement, 
@@ -113,24 +118,6 @@ interface AvailableAdvancement {
   usable_by?: string[] | null;
 }
 
-type AcquisitionType = {
-  name: string;
-  type_id: string;
-  xp_cost: number;
-  credit_cost: number;
-};
-
-type AvailableSkill = {
-  skill_id: string;
-  skill_name: string;
-  skill_type_id: string;
-  available_acquisition_types: AcquisitionType[];
-  available: boolean;
-  usable?: boolean;
-  usable_by?: string[] | null;
-  is_custom: boolean;
-};
-
 // Type guard function
 function isStatChangeCategory(category: StatChangeCategory | SkillType): category is StatChangeCategory {
   return category.type === 'characteristic';
@@ -151,25 +138,14 @@ function effectiveSkillAccess(a: SkillAccess): 'primary' | 'secondary' | 'allowe
 // random option for "Allowed" access — selecting a specific skill from an
 // Allowed set is not permitted without Primary or Secondary access.
 //
-// This list mirrors the `type_id` values returned by `get_available_skills`
-// (supabase/functions/get_available_skills.sql, `available_acquisition_types`
-// array). If a new acquisition type is ever added to that function, it must
-// also be added here so the "no access / denied" fallback in
-// `getAcquisitionTypeIdsForAccess` offers all options correctly.
-const ALL_SKILL_ACQUISITION_TYPE_IDS = [
-  'primary_random',
-  'primary_selected',
-  'secondary_random',
-  'secondary_selected',
-  'any_random'
-] as const;
+// Every type, for the "no access / denied" fallback in `getAcquisitionTypeIdsForAccess`.
+const ALL_SKILL_ACQUISITION_TYPE_IDS: string[] = SKILL_ACQUISITION_TYPES.map((t) => t.type_id);
 
-// Legendary Names use separate acquisition type IDs returned by `get_available_skills`
-// (not primary/secondary/any). See the `legendary_name = TRUE` branch in that function.
-const LEGENDARY_SKILL_ACQUISITION_TYPE_IDS = ['selected', 'random'] as const;
+// Legendary Names use their own acquisition type IDs (not primary/secondary/any).
+const LEGENDARY_SKILL_ACQUISITION_TYPE_IDS: string[] = LEGENDARY_NAME_ACQUISITION_TYPES.map((t) => t.type_id);
 
 function isLegendaryAcquisitionTypeId(typeId: string): boolean {
-  return (LEGENDARY_SKILL_ACQUISITION_TYPE_IDS as readonly string[]).includes(typeId);
+  return LEGENDARY_SKILL_ACQUISITION_TYPE_IDS.includes(typeId);
 }
 
 function getAcquisitionTypeIdsForAccess(
@@ -187,7 +163,7 @@ function getAcquisitionTypeIdsForAccess(
       return ['any_random'];
     default:
       // No access: caller is expected to display a warning and offer all options
-      return [...ALL_SKILL_ACQUISITION_TYPE_IDS];
+      return ALL_SKILL_ACQUISITION_TYPE_IDS;
   }
 }
 
@@ -480,16 +456,18 @@ export function AdvancementModal({
   const isSkillLikeAdvancementType =
     advancementType === 'skill' || advancementType === 'promotion_to_champion';
 
-  // Skill sets for the Skill and Champion promotion flows and the Ganger specialist promotion
-  const {
-    data: skillSetCategories = NO_SKILL_TYPES,
-    isLoading: skillSetsLoading,
-    error: skillSetsError,
-  } = useQuery({
-    ...fighterSkillTypesQuery(fighterId, editionSlug),
-    select: (data) => data.map((cat) => ({ ...cat, type: 'skill' as const })),
-    enabled: isSkillLikeAdvancementType || gangerSelectedRow?.kind === 'specialist',
+  // One request for the fighter's skill sets, access and skills. Skill sets serve the
+  // Skill and Champion promotion flows and the Ganger specialist promotion. N26 needs
+  // skill access on open so row 6 can offer a Legendary Name.
+  const { data: fighterSkills, isLoading: fighterSkillsLoading, error: fighterSkillsError } = useQuery({
+    ...fighterSkillsQuery(fighterId),
+    enabled: isSkillLikeAdvancementType || gangerSelectedRow?.kind === 'specialist' || isCumulativeXp,
   });
+  const skillSetCategories = useMemo(
+    () => fighterSkills?.skill_types.map((cat) => ({ ...cat, type: 'skill' as const })) ?? NO_SKILL_TYPES,
+    [fighterSkills]
+  );
+  const skillAccess = fighterSkills?.skill_access ?? NO_SKILL_ACCESS;
 
   const categories: (StatChangeCategory | SkillType)[] =
     advancementType === 'characteristic' ? characteristicCategories : skillSetCategories;
@@ -501,7 +479,7 @@ export function AdvancementModal({
       ? !characteristicsLoaded
       : skillAcquisitionType === N26_LEGENDARY_NAME_ACQUISITION_TYPE_ID
         ? false
-        : skillSetsLoading;
+        : fighterSkillsLoading;
 
   const [gangerPairStatName, setGangerPairStatName] = useState('');
   const [gangerSelectedSkillSetId, setGangerSelectedSkillSetId] = useState('');
@@ -512,21 +490,13 @@ export function AdvancementModal({
   const [championPromotionOpen, setChampionPromotionOpen] = useState(false);
   const [championPendingPromotion, setChampionPendingPromotion] = useState<ChampionPendingPromotion | null>(null);
 
-  // N26 needs skill access on open so row 6 can offer a Legendary Name.
-  // N23 only needs it once a skill advancement is chosen.
-  const { data: skillAccess = NO_SKILL_ACCESS, isLoading: skillAccessLoading } = useQuery({
-    ...fighterSkillAccessQuery(fighterId),
-    select: toSkillAccess,
-    enabled: isCumulativeXp || advancementType === 'skill',
-  });
-
   // Preview skill access for the target Champion type after promotion is confirmed
   const championPromotionTypeId = championPendingPromotion?.fighter_type_id;
   const {
     data: championPreviewSkillAccess = NO_SKILL_ACCESS,
     isLoading: championPreviewSkillAccessLoading,
   } = useQuery({
-    ...fighterSkillAccessQuery(fighterId, { previewFighterTypeId: championPromotionTypeId ?? '' }),
+    ...fighterSkillAccessPreviewQuery(fighterId, { previewFighterTypeId: championPromotionTypeId ?? '' }),
     select: toSkillAccess,
     enabled: advancementType === 'promotion_to_champion' && !!championPromotionTypeId,
   });
@@ -771,7 +741,7 @@ export function AdvancementModal({
     data: gangerPreviewSkillAccess = NO_SKILL_ACCESS,
     isLoading: gangerPreviewSkillAccessLoading,
   } = useQuery({
-    ...fighterSkillAccessQuery(fighterId, { previewFighterTypeId: gangerPromotionTypeId ?? '' }),
+    ...fighterSkillAccessPreviewQuery(fighterId, { previewFighterTypeId: gangerPromotionTypeId ?? '' }),
     select: toSkillAccess,
     enabled: gangerSelectedRow?.kind === 'specialist' && !!gangerPromotionTypeId,
   });
@@ -816,7 +786,7 @@ export function AdvancementModal({
   }
 
   const { data: gangerSkillsInSet = NO_SKILLS_IN_SET, isLoading: gangerSkillsInSetLoading } = useQuery({
-    ...fighterSkillAccessQuery(fighterId, {
+    ...fighterSkillAccessPreviewQuery(fighterId, {
       previewFighterTypeId: gangerPromotionTypeId ?? '',
       skillTypeId: gangerSelectedSkillSetId,
     }),
@@ -1513,14 +1483,14 @@ export function AdvancementModal({
     const accessLoading =
       advancementType === 'promotion_to_champion'
         ? championPreviewSkillAccessLoading
-        : skillAccessLoading;
+        : fighterSkillsLoading;
     if (accessLoading) return false;
     return selectedSkillSetAccess === null;
   }, [
     isSkillLikeAdvancementType,
     advancementType,
     selectedCategory,
-    skillAccessLoading,
+    fighterSkillsLoading,
     championPreviewSkillAccessLoading,
     selectedSkillSetAccess
   ]);
@@ -1535,7 +1505,7 @@ export function AdvancementModal({
    * warning, which would otherwise contradict the un-greyed combobox.
    */
   const n26AnySkillBlockedByWyrd = useMemo(() => {
-    if (!n26AnySkillSelected || !selectedCategory || skillAccessLoading) return false;
+    if (!n26AnySkillSelected || !selectedCategory || fighterSkillsLoading) return false;
     const matchedSet = categories.find(
       (c): c is SkillType => c.type === 'skill' && c.id === selectedCategory
     );
@@ -1544,7 +1514,7 @@ export function AdvancementModal({
   }, [
     n26AnySkillSelected,
     selectedCategory,
-    skillAccessLoading,
+    fighterSkillsLoading,
     categories,
     editionSlug,
     wyrdPowersCountAsSkills,
@@ -1807,28 +1777,12 @@ export function AdvancementModal({
     }
   }
 
-  // Skills are keyed by skill_type_id (`selectedCategory`). Do not depend on the
-  // Skill Set catalog — it arrives after a Legendary Name is pinned and would
-  // refetch, unmount the dropdown, then fill it again.
+  // Skills are keyed by skill_type_id (`selectedCategory`).
   const skillFetchKey =
     (advancementType === 'skill' || advancementType === 'promotion_to_champion') && selectedCategory
       ? `${advancementType}:${selectedCategory}:${fighterId}`
       : '';
-  const {
-    data: availableSkills,
-    isLoading: skillsLoading,
-    error: availableSkillsError,
-  } = useQuery({
-    queryKey: ['fighter-available-skills', fighterId],
-    queryFn: async (): Promise<AvailableSkill[]> => {
-      const response = await fetch(`/api/fighters/${fighterId}/available-skills`);
-      if (!response.ok) throw new Error('Failed to fetch available skills');
-      return (await response.json()).skills;
-    },
-    enabled: !!skillFetchKey,
-    // Costs and `available` change with every skill or Advancement gained or lost.
-    gcTime: 0,
-  });
+  const availableSkills = fighterSkills?.skills;
   const skillAdvancements = useMemo<AvailableAdvancement[] | null>(() => {
     if (!skillFetchKey || !availableSkills) return null;
     return availableSkills
@@ -1874,11 +1828,9 @@ export function AdvancementModal({
   const displayedError =
     advancementType === 'characteristic'
       ? (characteristicsError ?? error)
-      : skillFetchKey && availableSkillsError
-        ? `Failed to load ${advancementType} details: ${availableSkillsError.message}`
-        : isSkillLikeAdvancementType && skillSetsError
-          ? `Failed to load ${advancementType} categories`
-          : error;
+      : isSkillLikeAdvancementType && fighterSkillsError
+        ? `Failed to load ${advancementType} details: ${fighterSkillsError.message}`
+        : error;
 
   // Set initial values when an advancement/acquisition type is selected
   const [prevSelectedAdvancement, setPrevSelectedAdvancement] = useState(selectedAdvancement);
@@ -2221,7 +2173,7 @@ export function AdvancementModal({
                           disabled={
                             !userPermissions.canEdit ||
                             gangerPreviewSkillAccessLoading ||
-                            skillSetsLoading
+                            fighterSkillsLoading
                           }
                           dropdownPlacement="down"
                         />
@@ -2403,7 +2355,7 @@ export function AdvancementModal({
                         }}
                         placeholder="Select a Skill"
                         options={skillComboboxOptions}
-                        disabled={skillsLoading}
+                        disabled={fighterSkillsLoading}
                       />
                     </div>
                   )}
@@ -2490,7 +2442,7 @@ export function AdvancementModal({
                       Skill Set.
                     </p>
                   )}
-                  {n26SkillRequiresMatchingSet && !skillAccessLoading && !selectedSkillSetLacksAccess && (
+                  {n26SkillRequiresMatchingSet && !fighterSkillsLoading && !selectedSkillSetLacksAccess && (
                     <p className="text-sm text-amber-500">
                       This advancement requires a{' '}
                       {skillAcquisitionType.startsWith('primary') ? 'Primary' : 'Secondary'} skill set.
@@ -2500,18 +2452,18 @@ export function AdvancementModal({
 
                 {selectedCategory &&
                   !isCumulativeXp &&
-                  (skillsLoading || acquisitionTypeComboboxOptions.length > 0) && (
+                  (fighterSkillsLoading || acquisitionTypeComboboxOptions.length > 0) && (
                   <Combobox
                     value={skillAcquisitionType}
                     onValueChange={applyAcquisitionTypeSelection}
                     placeholder="Select Acquisition Type"
                     options={acquisitionTypeComboboxOptions}
-                    disabled={skillsLoading}
+                    disabled={fighterSkillsLoading}
                     dropdownPlacement="down"
                   />
                 )}
 
-                {selectedCategory && skillAcquisitionType && (skillsLoading || availableAdvancements.length > 0) && (
+                {selectedCategory && skillAcquisitionType && (fighterSkillsLoading || availableAdvancements.length > 0) && (
                   <div className="space-y-2">
                     {isRandomAcquisitionType && (
                       <div className="flex flex-wrap items-center gap-2">
@@ -2555,7 +2507,7 @@ export function AdvancementModal({
                           : 'Select a Skill'
                       }
                       options={skillComboboxOptions}
-                      disabled={skillsLoading}
+                      disabled={fighterSkillsLoading}
                     />
                   </div>
                 )}
