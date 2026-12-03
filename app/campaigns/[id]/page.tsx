@@ -65,7 +65,7 @@ export default async function CampaignPage(props: {
       isAdmin: false,
       canEdit: false,
       canDelete: false,
-      canView: true,
+      canViewLogs: false,
       userId,
       isArbitrator: false,
       isMember: false,

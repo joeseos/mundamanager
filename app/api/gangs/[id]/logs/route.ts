@@ -1,6 +1,7 @@
 import { createClient } from "@/utils/supabase/server";
 import { NextResponse } from "next/server";
-import { checkAdmin, getUserIdFromClaims } from "@/utils/auth";
+import { getUserIdFromClaims } from "@/utils/auth";
+import { checkPermissionCached } from "@/utils/user-permissions";
 
 export async function GET(request: Request, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
@@ -22,7 +23,6 @@ export async function GET(request: Request, props: { params: Promise<{ id: strin
 
     console.log('User authenticated:', userId);
 
-    // Verify the user owns this gang or has access to it
     const { data: gangData, error: gangError } = await supabase
       .from('gangs')
       .select('user_id')
@@ -37,54 +37,10 @@ export async function GET(request: Request, props: { params: Promise<{ id: strin
       );
     }
 
-    console.log('Gang found, user_id:', gangData.user_id);
+    // Owner, admin, or any member of a campaign the gang is in
+    const permissions = await checkPermissionCached(userId, params.id, gangData.user_id);
 
-    // Check if user owns the gang
-    const ownsGang = gangData.user_id === userId;
-
-    // Check if user is OWNER/ARBITRATOR of any campaign containing this gang
-    let hasArbitratorAccess = false;
-    if (!ownsGang) {
-      // First, get all campaigns that contain this gang
-      const { data: campaignGangs, error: campaignGangsError } = await supabase
-        .from('campaign_gangs')
-        .select('campaign_id')
-        .eq('gang_id', params.id);
-
-      if (campaignGangsError) {
-        console.error('Campaign gangs check error:', campaignGangsError);
-      } else if (campaignGangs && campaignGangs.length > 0) {
-        const campaignIds = campaignGangs.map(cg => cg.campaign_id);
-        console.log('Found campaigns containing this gang:', campaignIds);
-        
-        // Then check if user is OWNER/ARBITRATOR in any of these campaigns
-        const { data: membershipData, error: membershipError } = await supabase
-          .from('campaign_members')
-          .select('campaign_id, role')
-          .eq('user_id', userId)
-          .in('campaign_id', campaignIds)
-          .in('role', ['OWNER', 'ARBITRATOR']);
-
-        if (membershipError) {
-          console.error('Membership check error:', membershipError);
-        } else {
-          hasArbitratorAccess = membershipData && membershipData.length > 0;
-          console.log('User membership in those campaigns:', membershipData);
-          console.log('Has arbitrator access:', hasArbitratorAccess);
-        }
-      } else {
-        console.log('Gang is not in any campaigns');
-      }
-    }
-
-    // Check if user is admin (admins can access any gang's logs)
-    let isAdmin = false;
-    if (!ownsGang && !hasArbitratorAccess) {
-      isAdmin = await checkAdmin(supabase);
-    }
-
-    if (!ownsGang && !hasArbitratorAccess && !isAdmin) {
-      console.error('User does not own gang and is not an arbitrator/owner of campaigns containing this gang');
+    if (!permissions.canViewLogs) {
       return NextResponse.json(
         { error: 'Forbidden' },
         { status: 403 }

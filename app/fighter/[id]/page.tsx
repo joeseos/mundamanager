@@ -29,7 +29,7 @@ export default async function FighterPageServer({ params }: FighterPageProps) {
     }
     const { fighterData, gangFighters, gangOwnerId } = pageData;
 
-    // Permissions: All authenticated users can view fighters (canView is always true)
+    // Permissions: All authenticated users can view fighters
     // Edit/delete permissions are enforced in FighterPageComponent
     const userPermissions = await checkPermissionCached(
       user.id,

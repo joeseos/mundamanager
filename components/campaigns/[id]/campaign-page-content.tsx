@@ -245,7 +245,7 @@ export default function CampaignPageContent({
     isAdmin: false,
     canEdit: false,
     canDelete: false,
-    canView: true,
+    canViewLogs: false,
     userId: userId || '',
     isArbitrator: false,
     isMember: false,
@@ -616,7 +616,7 @@ export default function CampaignPageContent({
 
               <div className="flex flex-wrap justify-end -mr-[10px] mb-1">
                 {/* Campaign Logs button */}
-                {(safePermissions.isMember || safePermissions.isArbitrator || safePermissions.isOwner || safePermissions.isAdmin) && (
+                {safePermissions.canViewLogs && (
                   <Button
                     onClick={() => setShowLogsModal(true)}
                     variant="ghost"

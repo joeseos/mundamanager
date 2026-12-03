@@ -1134,7 +1134,7 @@ export default function Gang({
                   size="icon"
                   className="print:hidden"
                   title="View Gang Logs"
-                  disabled={!userPermissions?.canEdit}
+                  disabled={!userPermissions?.canViewLogs}
                 >
                   <LuLogs className="w-[23px] h-[23px]" />
                 </Button>
