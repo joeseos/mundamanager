@@ -21,22 +21,21 @@ const DURATIONS = [
 ] as const;
 
 /**
- * Tells a banned member why they can't post, in place of the reply box or new thread form.
+ * Tells a banned member they can't post, in place of the reply box or new thread form.
  * Rendered only in the browser, so the end shows in the member's own time zone.
  */
 export function ForumBanNotice({ ban }: { ban: ForumBan }) {
   return (
-    <div className="flex gap-2 rounded-md border p-3 text-sm">
+    <p className="flex gap-2 rounded-md border p-3 text-sm">
       <LuBan className="h-4 w-4 mt-0.5 shrink-0 text-red-800" />
-      <p>
+      <span>
         You are banned from posting in the forum{' '}
         {ban.expires_at
           ? `until ${new Date(ban.expires_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`
           : 'permanently'}
         .
-        <span className="block text-muted-foreground break-words">Reason: {ban.reason}</span>
-      </p>
-    </div>
+      </span>
+    </p>
   );
 }
 
@@ -106,7 +105,7 @@ export function ForumBanMemberButton() {
               </div>
               <div>
                 <label htmlFor="forum-ban-reason" className="block text-sm font-medium text-muted-foreground mb-1">
-                  Reason, shown to the member
+                  Reason (not shown to the member)
                 </label>
                 <Textarea
                   id="forum-ban-reason"

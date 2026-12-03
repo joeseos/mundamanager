@@ -657,16 +657,15 @@ export function getForumReports(userId: string): Promise<ForumReport[]> {
 const banInForce = and(isNull(forumBans.lifted_at), or(isNull(forumBans.expires_at), sql`${forumBans.expires_at} > now()`));
 
 export interface ForumBan {
-  reason: string;
   /** Null for a permanent ban. */
   expires_at: string | null;
 }
 
-/** The user's ban in force, if any. RLS shows members only their own bans. */
+/** When the user's ban in force ends, if they have one. The reason is for moderators, so it isn't read. */
 export async function getForumBan(userId: string): Promise<ForumBan | null> {
   const [ban] = await withUserClaims(userId, (tx) =>
     tx
-      .select({ reason: forumBans.reason, expires_at: iso(forumBans.expires_at) })
+      .select({ expires_at: iso(forumBans.expires_at) })
       .from(forumBans)
       .where(and(eq(forumBans.user_id, userId), banInForce))
       .orderBy(desc(forumBans.created_at))
@@ -677,6 +676,7 @@ export async function getForumBan(userId: string): Promise<ForumBan | null> {
 
 export interface ForumBanListItem extends ForumBan {
   id: string;
+  reason: string;
   user_id: string;
   username: string;
   banned_by: string | null;
