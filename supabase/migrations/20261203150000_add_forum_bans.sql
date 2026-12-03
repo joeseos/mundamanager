@@ -57,7 +57,8 @@ AS $$
 $$;
 
 -- A ban is set by the moderator who makes it and can't be backdated or aimed at a
--- moderator. Updating a ban lifts it, once.
+-- moderator. Setting lifted_at lifts it, once. Only on lifted_at, so a deleted
+-- moderator's banned_by/lifted_by going NULL doesn't lift or fail.
 CREATE OR REPLACE FUNCTION public.forum_bans_before_write()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -100,7 +101,7 @@ END;
 $$;
 
 CREATE TRIGGER forum_bans_before_write
-  BEFORE INSERT OR UPDATE ON public.forum_bans
+  BEFORE INSERT OR UPDATE OF lifted_at ON public.forum_bans
   FOR EACH ROW EXECUTE FUNCTION public.forum_bans_before_write();
 
 REVOKE ALL ON FUNCTION public.forum_bans_before_write() FROM PUBLIC, anon, authenticated;

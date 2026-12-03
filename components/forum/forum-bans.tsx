@@ -61,7 +61,6 @@ export function ForumBanMemberButton() {
       return false;
     }
     toast.success(`${member.username} is banned from the forum`);
-    close();
     return true;
   };
 
