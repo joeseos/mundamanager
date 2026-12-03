@@ -40,7 +40,8 @@ function SignUpContent() {
   const urlError = searchParams.get('error');
 
   const validateEmail = (email: string): boolean => {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    // Top-level domains are letters only (or xn-- for non-Latin ones), so typos like "gmail.com2" are caught.
+    const emailRegex = /^[^\s@]+@[^\s@]+\.(?:[a-z]{2,}|xn--[a-z0-9-]+)$/i;
     return emailRegex.test(email);
   };
 
