@@ -9,12 +9,8 @@ import { List } from "@/components/ui/list";
 import { Combobox } from '@/components/ui/combobox';
 import { UserPermissions } from '@/types/user-permissions';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  fighterSkillsQuery,
-  NO_SKILL_ACCESS,
-  type SkillAccess,
-  type SkillTypeOption,
-} from '@/components/fighter/edit-fighter/skill-access-modal';
+import { fighterSkillsQuery, NO_SKILL_ACCESS } from '@/components/fighter/edit-fighter/skill-access-modal';
+import type { SkillAccess, SkillTypeOption } from '@/types/skill';
 import { VENATOR_RANKS_INCOMPLETE_MESSAGE } from '@/utils/venatorSkillAccess';
 import { 
   addSkillAdvancement, 
@@ -112,7 +108,7 @@ export function SkillModal({ fighterId, userId, gangCredits, venatorRanksIncompl
   const [isCustomSkillSelected, setIsCustomSkillSelected] = useState(false);
   const [editableCost, setEditableCost] = useState<number>(0);
 
-  const { data: fighterSkills, isLoading: skillAccessLoading } = useQuery({
+  const { data: fighterSkills, isLoading: fighterSkillsLoading } = useQuery({
     ...fighterSkillsQuery(fighterId),
     meta: { errorMessage: 'Failed to load skills' },
   });
@@ -224,12 +220,12 @@ export function SkillModal({ fighterId, userId, gangCredits, venatorRanksIncompl
   // Whether the fighter has no meaningful access to the currently selected skill set.
   // Suppressed while skill-access data is still loading to avoid false-positive warnings.
   const selectedSkillSetLacksAccess = useMemo(() => {
-    if (!selectedCategory || skillAccessLoading) return false;
+    if (!selectedCategory || fighterSkillsLoading) return false;
     const access = skillAccess.find((a) => a.skill_type_id === selectedCategory);
     if (!access) return true;
     const effective = access.override_access_level ?? access.access_level;
     return !effective || effective === 'denied';
-  }, [selectedCategory, skillAccessLoading, skillAccess]);
+  }, [selectedCategory, fighterSkillsLoading, skillAccess]);
 
   /** Skill combobox options for the selected Skill Set; already-owned skills are disabled. */
   const skillComboboxOptions = useMemo(() => {

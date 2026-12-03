@@ -21,20 +21,13 @@ import { getGangCore } from '@/app/lib/shared/gang-data';
 import { checkPermissionCached } from '@/utils/user-permissions';
 import { getEditionIdBySlug } from '@/utils/editions';
 import { hasCumulativeXp } from '@/types/edition';
-import type { SkillAccess, SkillInSet } from '@/components/fighter/edit-fighter/skill-access-modal';
+import {
+  LEGENDARY_NAME_ACQUISITION_TYPES,
+  SKILL_ACQUISITION_TYPES,
+  type SkillAccess,
+  type SkillInSet,
+} from '@/types/skill';
 
-// What a skill costs to take as an Advancement. A Legendary Name has its own two.
-const LEGENDARY_NAME_ACQUISITION_TYPES = [
-  { type_id: 'selected', name: 'Selected', xp_cost: 6, credit_cost: 5 },
-  { type_id: 'random', name: 'Random', xp_cost: 3, credit_cost: 5 },
-];
-const SKILL_ACQUISITION_TYPES = [
-  { type_id: 'primary_selected', name: 'Selected Primary', xp_cost: 9, credit_cost: 20 },
-  { type_id: 'primary_random', name: 'Random Primary', xp_cost: 6, credit_cost: 20 },
-  { type_id: 'secondary_selected', name: 'Selected Secondary', xp_cost: 12, credit_cost: 35 },
-  { type_id: 'secondary_random', name: 'Random Secondary', xp_cost: 9, credit_cost: 35 },
-  { type_id: 'any_random', name: 'Random Any', xp_cost: 15, credit_cost: 50 },
-];
 // N23: these subtypes buy skills off the table above. Gangers and Exotic Beasts buy
 // at flat cost off their own table. A rank-based edition has no such split.
 const ADVANCEMENT_TABLE_SUBTYPES = ['Leader', 'Champion', 'Juve', 'Specialist', 'Crew', 'Prospect', 'Brute', 'Exotic Beast Specialist'];
@@ -86,8 +79,9 @@ export async function GET(
       ? eq(fighterTypeSkillAccess.fighter_type_id, previewFighterTypeId)
       : fighter.custom_fighter_type_id
         ? eq(fighterTypeSkillAccess.custom_fighter_type_id, fighter.custom_fighter_type_id)
-        : // a fighter with no type (68 on prod) matches no rows
-        eq(fighterTypeSkillAccess.fighter_type_id, fighter.fighter_type_id as string);
+        : fighter.fighter_type_id
+          ? eq(fighterTypeSkillAccess.fighter_type_id, fighter.fighter_type_id)
+          : sql`false`; // a fighter with no type (68 on prod) has no type defaults
 
     const [standardSkillTypes, defaults, overrides] = await Promise.all([
       db.select({ id: skillTypes.id, name: skillTypes.name })

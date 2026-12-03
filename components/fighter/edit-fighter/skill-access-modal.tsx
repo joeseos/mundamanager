@@ -10,51 +10,15 @@ import {
   type SkillAccessOverride
 } from '@/app/actions/fighter-skill-access';
 import { getSkillSetGroupLabel, getSkillSetRank } from "@/utils/skillSetRank";
+import type { FighterSkill, SkillAccess, SkillInSet, SkillTypeOption } from '@/types/skill';
 
 // Query definitions shared with the Advancements and Add Skill modals.
 // gcTime 0: promotions, fighter edits and skills gained change this data, so it is
 // dropped once no modal uses it.
 
-export interface SkillAccess {
-  skill_type_id: string;
-  access_level: 'primary' | 'secondary' | 'allowed' | 'denied' | null; // default from fighter type
-  override_access_level: 'primary' | 'secondary' | 'allowed' | 'denied' | null; // override from archetype
-  skill_type_name: string;
-}
-
-export interface SkillTypeOption {
-  id: string;
-  name: string;
-  is_custom?: boolean;
-}
-
-export interface SkillInSet {
-  skill_id: string;
-  skill_name: string;
-  skill_type_id: string;
-  available: boolean;
-  usable?: boolean;
-  usable_by?: string[] | null;
-}
-
-export interface AcquisitionType {
-  name: string;
-  type_id: string;
-  xp_cost: number;
-  credit_cost: number;
-}
-
-/** A skill the fighter could take (`available` false once it has it). */
-export interface FighterSkill extends SkillInSet {
-  is_custom: boolean;
-  cost: number;
-  available_acquisition_types: AcquisitionType[];
-}
-
 /**
  * The fighter's skill sets (standard and custom, including campaign-shared
- * customs), its access to each, and every skill it could take. One request
- * serves every modal; read the part you need with `select`.
+ * customs), its access to each, and every skill it could take, in one request.
  */
 export const fighterSkillsQuery = (fighterId: string) =>
   queryOptions({
@@ -71,7 +35,7 @@ export const fighterSkillsQuery = (fighterId: string) =>
   });
 
 export const NO_SKILL_ACCESS: SkillAccess[] = [];
-export const toSkillAccess = (data: { skill_access?: SkillAccess[] }) => data.skill_access ?? NO_SKILL_ACCESS;
+export const toSkillAccess = (data: { skill_access: SkillAccess[] }) => data.skill_access;
 
 /** The fighter's skill access as another fighter type (with `skillTypeId`, also that set's skills). */
 export const fighterSkillAccessPreviewQuery = (

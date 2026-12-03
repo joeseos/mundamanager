@@ -15,10 +15,14 @@ import {
   fighterSkillsQuery,
   NO_SKILL_ACCESS,
   toSkillAccess,
+} from '@/components/fighter/edit-fighter/skill-access-modal';
+import {
+  LEGENDARY_NAME_ACQUISITION_TYPES,
+  SKILL_ACQUISITION_TYPES,
   type AcquisitionType,
   type SkillAccess,
   type SkillInSet,
-} from '@/components/fighter/edit-fighter/skill-access-modal';
+} from '@/types/skill';
 import { 
   addCharacteristicAdvancement, 
   addSkillAdvancement, 
@@ -134,24 +138,14 @@ function effectiveSkillAccess(a: SkillAccess): 'primary' | 'secondary' | 'allowe
 // random option for "Allowed" access — selecting a specific skill from an
 // Allowed set is not permitted without Primary or Secondary access.
 //
-// This list mirrors the `type_id` values returned by /api/fighters/[id]/available-skills
-// (`available_acquisition_types`). If a new acquisition type is ever added to that route, it must
-// also be added here so the "no access / denied" fallback in
-// `getAcquisitionTypeIdsForAccess` offers all options correctly.
-const ALL_SKILL_ACQUISITION_TYPE_IDS = [
-  'primary_random',
-  'primary_selected',
-  'secondary_random',
-  'secondary_selected',
-  'any_random'
-] as const;
+// Every type, for the "no access / denied" fallback in `getAcquisitionTypeIdsForAccess`.
+const ALL_SKILL_ACQUISITION_TYPE_IDS: string[] = SKILL_ACQUISITION_TYPES.map((t) => t.type_id);
 
-// Legendary Names use separate acquisition type IDs returned by that route
-// (not primary/secondary/any): LEGENDARY_NAME_ACQUISITION_TYPES there.
-const LEGENDARY_SKILL_ACQUISITION_TYPE_IDS = ['selected', 'random'] as const;
+// Legendary Names use their own acquisition type IDs (not primary/secondary/any).
+const LEGENDARY_SKILL_ACQUISITION_TYPE_IDS: string[] = LEGENDARY_NAME_ACQUISITION_TYPES.map((t) => t.type_id);
 
 function isLegendaryAcquisitionTypeId(typeId: string): boolean {
-  return (LEGENDARY_SKILL_ACQUISITION_TYPE_IDS as readonly string[]).includes(typeId);
+  return LEGENDARY_SKILL_ACQUISITION_TYPE_IDS.includes(typeId);
 }
 
 function getAcquisitionTypeIdsForAccess(
@@ -169,7 +163,7 @@ function getAcquisitionTypeIdsForAccess(
       return ['any_random'];
     default:
       // No access: caller is expected to display a warning and offer all options
-      return [...ALL_SKILL_ACQUISITION_TYPE_IDS];
+      return ALL_SKILL_ACQUISITION_TYPE_IDS;
   }
 }
 
