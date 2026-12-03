@@ -570,6 +570,8 @@ gateway log entries, which Supabase bills as Logs Ingest. These are read this wa
   `app/actions/logs/equipment-logs.ts`), and the purchase modal's effect types
   (`app/api/fighter-effects`) and equipment list
   (`app/api/gangs/[id]/available-equipment`)
+- adding a fighter (`addFighterToGang` in `app/actions/add-fighter.ts`): the type,
+  its defaults and their equipment, effects and weapon profiles
 
 The files:
 
@@ -593,8 +595,8 @@ user may read; policies that check `auth.uid()` return no rows. The exception is
 `auth.uid()` set to the given user, so those policies apply as over the Data API
 (the friends read and the equipment modal's list use it). `withUserWrite` does
 the same for writes, opening that one transaction as read-write (gang credits and
-rating, gang logs, fighter positions, bought equipment and live battle fighter
-records use it). Pass only the
+rating, gang logs, fighter positions, bought equipment, new fighters and live
+battle fighter records use it). Pass only the
 authenticated caller's own id. The
 connection never checks who is asking, so authenticate the request before reading (the gang
 pages call `getAuthenticatedUser` first). Its password is set in the SQL editor,

@@ -46,7 +46,11 @@ const json = customType<{ data: Json }>({
   dataType: () => 'jsonb',
   toDriver: (value) => JSON.stringify(value),
 });
-const jsonArray = customType<{ data: Json[] }>({ dataType: () => 'jsonb[]' });
+// Written as one JSON array that Postgres unpacks into jsonb[], as the Data API does.
+const jsonArray = customType<{ data: Json[] }>({
+  dataType: () => 'jsonb[]',
+  toDriver: (value) => sql`array(select e from jsonb_array_elements(${JSON.stringify(value)}::jsonb) with ordinality as t(e, i) order by i)`,
+});
 
 export const alignment = pgEnum('alignment', ['Outlaw', 'Law Abiding', 'Unaligned']);
 
@@ -197,6 +201,16 @@ export const fighterTypes = pgTable('fighter_types', {
   starting_xp: numeric('starting_xp', { mode: 'number' }),
   is_vehicle: boolean('is_vehicle').default(false).notNull(),
   fighter_variant: text('fighter_variant'),
+});
+
+export const fighterTypeGangCost = pgTable('fighter_type_gang_cost', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
+  fighter_type_id: uuid('fighter_type_id'),
+  gang_type_id: uuid('gang_type_id'),
+  adjusted_cost: numeric('adjusted_cost', { mode: 'number' }),
+  gang_affiliation_id: uuid('gang_affiliation_id'),
 });
 
 export const countLimits = pgTable('count_limits', {
