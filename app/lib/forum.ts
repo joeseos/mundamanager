@@ -5,6 +5,7 @@ import { alias, QueryBuilder, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { getAppDb, withUserClaims } from '@/utils/db/client';
 import {
   forumArticleSubmissions,
+  forumBans,
   forumCategories,
   forumImportedAuthors,
   forumPollVotes,
@@ -649,6 +650,60 @@ export function getForumReports(userId: string): Promise<ForumReport[]> {
       .where(isNull(forumPosts.deleted_at))
       .groupBy(forumPosts.id, forumThreads.id, forumCategories.slug, author.username, importedAuthor.username)
       .orderBy(min(forumReports.created_at))
+  );
+}
+
+/** A ban in force: not lifted, and permanent or not ended yet, as private.is_forum_banned() checks it. */
+const banInForce = and(isNull(forumBans.lifted_at), or(isNull(forumBans.expires_at), sql`${forumBans.expires_at} > now()`));
+
+export interface ForumBan {
+  reason: string;
+  /** Null for a permanent ban. */
+  expires_at: string | null;
+}
+
+/** The user's ban in force, if any. RLS shows members only their own bans. */
+export async function getForumBan(userId: string): Promise<ForumBan | null> {
+  const [ban] = await withUserClaims(userId, (tx) =>
+    tx
+      .select({ reason: forumBans.reason, expires_at: iso(forumBans.expires_at) })
+      .from(forumBans)
+      .where(and(eq(forumBans.user_id, userId), banInForce))
+      .orderBy(desc(forumBans.created_at))
+      .limit(1)
+  );
+  return ban ?? null;
+}
+
+export interface ForumBanListItem extends ForumBan {
+  id: string;
+  user_id: string;
+  username: string;
+  banned_by: string | null;
+  created_at: string;
+}
+
+const bannedMember = alias(profiles, 'banned_member');
+const banningModerator = alias(profiles, 'banning_moderator');
+
+/** Bans in force, newest first. Moderators only and rarely read, so not cached. */
+export function getForumBans(userId: string): Promise<ForumBanListItem[]> {
+  return withUserClaims(userId, (tx) =>
+    tx
+      .select({
+        id: forumBans.id,
+        user_id: forumBans.user_id,
+        username: bannedMember.username,
+        reason: forumBans.reason,
+        expires_at: iso(forumBans.expires_at),
+        banned_by: banningModerator.username,
+        created_at: iso(forumBans.created_at),
+      })
+      .from(forumBans)
+      .innerJoin(bannedMember, eq(bannedMember.id, forumBans.user_id))
+      .leftJoin(banningModerator, eq(banningModerator.id, forumBans.banned_by))
+      .where(banInForce)
+      .orderBy(desc(forumBans.created_at))
   );
 }
 

@@ -1179,6 +1179,18 @@ export const forumReports = pgTable('forum_reports', {
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
 }, (table) => [primaryKey({ columns: [table.post_id, table.reporter_id] })]);
 
+export const forumBans = pgTable('forum_bans', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  user_id: uuid('user_id').notNull(),
+  reason: text('reason').notNull(),
+  expires_at: timestamp('expires_at', { withTimezone: true, mode: 'string' }),
+  banned_by: uuid('banned_by'),
+  lifted_at: timestamp('lifted_at', { withTimezone: true, mode: 'string' }),
+  lifted_by: uuid('lifted_by'),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
+});
+
 export const forumArticleSubmissions = pgTable('forum_article_submissions', {
   thread_id: uuid('thread_id').primaryKey(),
   status: text('status').$type<'submitted' | 'changes_requested' | 'declined'>().default('submitted').notNull(),

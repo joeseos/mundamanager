@@ -6,7 +6,8 @@ import { LuLock } from 'react-icons/lu';
 import { Button } from '@/components/ui/button';
 import type { RichTextEditorHandle } from '@/components/ui/rich-text-editor';
 import { ForumPostForm } from '@/components/forum/forum-post-form';
-import { useForumViewer } from '@/components/forum/forum-viewer';
+import { ForumBanNotice } from '@/components/forum/forum-bans';
+import { useForumThreadViewer, useForumViewer } from '@/components/forum/forum-viewer';
 import { replyToForumThread } from '@/app/actions/forum';
 import { signInPath } from '@/utils/auth';
 
@@ -28,8 +29,9 @@ interface ForumReplyBoxProps {
 
 export function ForumReplyBox({ threadId, path, locked, divider = true, children }: ForumReplyBoxProps) {
   const { userId, isModerator, loading } = useForumViewer();
+  const ban = useForumThreadViewer().data?.ban;
   // Moderators can still reply to a locked thread, e.g. to say why it was locked
-  const canReply = !locked || isModerator;
+  const canReply = (!locked || isModerator) && !ban;
   const [replying, setReplying] = useState(false);
   const [initialContent, setInitialContent] = useState('');
   // Bumped to start the form again with a quote that came in while the editor was loading
@@ -61,6 +63,11 @@ export function ForumReplyBox({ threadId, path, locked, divider = true, children
         <p className="flex items-center gap-2 text-sm text-muted-foreground mt-4">
           <LuLock className="h-4 w-4" /> This thread is locked.
         </p>
+      )}
+      {ban && (
+        <section className={`mt-4 ${divider ? 'border-t pt-4' : ''}`}>
+          <ForumBanNotice ban={ban} />
+        </section>
       )}
       {canReply && !loading && (
         <section ref={sectionRef} className={`mt-4 scroll-mt-24 ${divider ? 'border-t pt-4' : ''}`}>

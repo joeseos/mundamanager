@@ -16,6 +16,7 @@ import { sanitizeArticleHtml } from '@/utils/sanitize-notification-html';
 import {
   FORUM_THREADS_PER_PAGE,
   type ForumArticleSubmission,
+  type ForumBan,
   forumArticlePath,
   forumCategoryPath,
   forumMentionIds,
@@ -25,6 +26,7 @@ import {
   type ForumTag,
   forumThreadPath,
   getForumArticleSubmission,
+  getForumBan,
   getForumCategories,
   type ForumPostLikes,
   getForumPollResults,
@@ -434,12 +436,14 @@ export interface ForumThreadViewerData {
   /** The opening post's poll, on the thread's first page. */
   poll: ForumPollViewer | null;
   submission: ForumArticleSubmission | null;
+  /** The viewer's ban from the forum, which hides what they can't do. */
+  ban: ForumBan | null;
 }
 
 /**
  * The thread page's parts for the signed-in viewer alone, loaded by the browser
- * so the page itself stays static: the page's likes, and the thread's article
- * suggestion for its author and moderators.
+ * so the page itself stays static: the page's likes, the thread's article
+ * suggestion for its author and moderators, and the viewer's ban.
  */
 export async function getForumThreadViewer(params: { threadNumber: number; page: number }): Promise<ForumThreadViewerData | null> {
   const [claims, thread] = await Promise.all([createClient().then(getClaims), getForumThread(params.threadNumber)]);
@@ -449,12 +453,13 @@ export async function getForumThreadViewer(params: { threadNumber: number; page:
   const showSuggestion =
     !thread.article_published_at && (claims.userId === thread.author_id || isForumModeratorRole(claims.profile?.user_role));
   const pollPost = posts.find((post) => post.poll);
-  const [likes, submission, poll] = await Promise.all([
+  const [likes, submission, poll, ban] = await Promise.all([
     getForumPostLikes(claims.userId, posts.map((post) => post.id)),
     showSuggestion ? getForumArticleSubmission(claims.userId, thread.id) : null,
     pollPost?.poll ? getForumPollViewer(claims.userId, pollPost.id, pollPost.poll) : null,
+    getForumBan(claims.userId),
   ]);
-  return { likes, submission, poll };
+  return { likes, submission, poll, ban };
 }
 
 async function getForumPollViewer(userId: string, postId: string, poll: ForumPollDefinition): Promise<ForumPollViewer> {
@@ -705,5 +710,69 @@ export async function reviewForumArticle(params: {
   } catch (error) {
     console.error('Failed to answer the suggestion', error);
     return { success: false, error: 'Failed to answer the suggestion' };
+  }
+}
+
+// Same limit as the forum_bans check constraint
+const BAN_REASON_MAX_LENGTH = 500;
+const BAN_MAX_DAYS = 365;
+const MODERATORS_ONLY_BANS = 'Only moderators can ban members';
+
+/**
+ * Bans a member from writing in the forum for `days`, or permanently when null
+ * (moderators only). A new ban replaces the member's current one.
+ */
+export async function banForumUser(params: { userId: string; reason: string; days: number | null }): Promise<ForumActionResult> {
+  // Server actions can be called with anything
+  const reason = typeof params.reason === 'string' ? params.reason.trim() : '';
+  if (!reason) return { success: false, error: 'Say why the member is banned' };
+  if ([...reason].length > BAN_REASON_MAX_LENGTH) {
+    return { success: false, error: `Reasons can be at most ${BAN_REASON_MAX_LENGTH} characters` };
+  }
+  const { days } = params;
+  if (days !== null && !(Number.isInteger(days) && days >= 1 && days <= BAN_MAX_DAYS)) {
+    return { success: false, error: 'Unknown ban length' };
+  }
+
+  try {
+    const supabase = await createClient();
+    await getAuthenticatedUser(supabase);
+
+    // RLS lets only moderators ban, and the trigger refuses banning a moderator
+    const { error } = await supabase.from('forum_bans').insert({
+      user_id: params.userId,
+      reason,
+      expires_at: days === null ? null : new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),
+    });
+    if (error) return { success: false, error: writeErrorMessage(error, 'Failed to ban the member', MODERATORS_ONLY_BANS) };
+    // The moderation page reads bans uncached
+    refresh();
+    return { success: true };
+  } catch (error) {
+    console.error('Failed to ban the member', error);
+    return { success: false, error: 'Failed to ban the member' };
+  }
+}
+
+/** Ends a ban before its time (moderators only). */
+export async function liftForumBan(banId: string): Promise<ForumActionResult> {
+  try {
+    const supabase = await createClient();
+    await getAuthenticatedUser(supabase);
+
+    // RLS lets only moderators lift a ban; the trigger sets when and by whom
+    const { data, error } = await supabase
+      .from('forum_bans')
+      .update({ lifted_at: new Date().toISOString() })
+      .eq('id', banId)
+      .is('lifted_at', null)
+      .select('id');
+    if (error) return { success: false, error: writeErrorMessage(error, 'Failed to lift the ban', MODERATORS_ONLY_BANS) };
+    refresh();
+    if (!data.length) return { success: false, error: 'This ban was already lifted' };
+    return { success: true };
+  } catch (error) {
+    console.error('Failed to lift the ban', error);
+    return { success: false, error: 'Failed to lift the ban' };
   }
 }
