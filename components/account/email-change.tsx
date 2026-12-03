@@ -21,7 +21,8 @@ export default function EmailChange({ currentEmail }: EmailChangeProps) {
   const supabase = createClient();
 
   const validateEmail = (email: string): string | null => {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    // Top-level domains are letters only, so typos like "gmail.com2" are caught.
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
     if (!emailRegex.test(email)) {
       return 'Please enter a valid email address';
     }
