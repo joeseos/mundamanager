@@ -230,26 +230,30 @@ export async function removeMemberFromCampaign(params: RemoveMemberParams) {
     const supabase = await createClient();
     
     // Authenticate user
-    await getAuthenticatedUser(supabase);
+    const user = await getAuthenticatedUser(supabase);
     const { campaignId, memberId, userId, memberIndex } = params;
 
-    let targetMemberId = memberId;
-
-    if (!targetMemberId && typeof memberIndex === 'number') {
-      const { data: memberEntries, error: fetchError } = await supabase
+    // Mirror the campaign_members DELETE policy up front: the trade and share cleanup
+    // below runs with the service role, so a denied removal must stop here.
+    const [permission, { data: memberEntries, error: fetchError }] = await Promise.all([
+      checkPermission(user.id, { campaignId }),
+      supabase
         .from('campaign_members')
         .select('id')
         .eq('campaign_id', campaignId)
-        .eq('user_id', userId);
+        .eq('user_id', userId)
+    ]);
 
-      if (fetchError) throw fetchError;
-      
-      if (!memberEntries || memberEntries.length <= memberIndex) {
-        throw new Error(`Cannot find member at index ${memberIndex}`);
-      }
+    if (fetchError) throw fetchError;
 
-      targetMemberId = memberEntries[memberIndex].id;
+    if (user.id !== userId && !isArbitrator(permission)) {
+      return { success: false, error: 'You do not have permission to remove this member' };
     }
+
+    // The member row must belong to userId, whose shares are removed below.
+    const targetMemberId = memberId
+      ? memberEntries?.find(m => m.id === memberId)?.id
+      : typeof memberIndex === 'number' ? memberEntries?.[memberIndex]?.id : undefined;
 
     if (!targetMemberId) {
       throw new Error('Cannot identify member to remove');
