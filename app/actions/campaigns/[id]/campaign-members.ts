@@ -616,7 +616,6 @@ export async function updateMemberRole(params: UpdateMemberRoleParams) {
     if (allCampaignGangs && allCampaignGangs.length > 0) {
       allCampaignGangs.forEach(gang => {
         invalidatePermission(userId, gang.gang_id);
-        invalidateUser(userId);
       });
     }
 
