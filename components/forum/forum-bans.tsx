@@ -10,7 +10,7 @@ import UserSearchBar, { type UserSearchResult } from '@/components/shared/user-s
 import { banForumUser, liftForumBan } from '@/app/actions/forum';
 import type { ForumBan } from '@/app/lib/forum';
 
-// Same limit as banForumUser
+// Same limit as the forum_bans check constraint
 const REASON_MAX_LENGTH = 500;
 
 const DURATIONS = [

@@ -1,15 +1,7 @@
 -- Forum bans: moderators ban a member from writing in the forum, for a set time or
--- until lifted. A banned member can still read the forum and use the rest of the app;
--- only the forum's tables and its image folder check the ban.
---
--- Design notes:
--- - One row per ban, never deleted by moderators, so the table is also the record
---   of who banned whom, why, and who lifted it. Banning someone already banned
---   lifts their current ban and starts the new one.
--- - A ban is in force until expires_at (NULL means permanent) unless lifted_at is set.
--- - One guard trigger on each forum table that members write to refuses the write
---   while the writer is banned, with an MM002 message the app shows as it is.
---   Reading, removing your own like or vote, and marking threads read stay open.
+-- permanently. One row per ban, kept after it ends as the record of who banned whom
+-- and why. A guard trigger on each forum table members write to refuses the write
+-- while the writer is banned; reading the forum and the rest of the app are unaffected.
 --
 -- DEPLOY ORDER: apply after 20261202090000_forum_poll_votes_and_close_date.sql.
 
@@ -56,9 +48,9 @@ AS $$
   );
 $$;
 
--- A ban is set by the moderator who makes it and can't be backdated or aimed at a
--- moderator. Setting lifted_at lifts it, once. Only on lifted_at, so a deleted
--- moderator's banned_by/lifted_by going NULL doesn't lift or fail.
+-- Records who banned or lifted, refuses banning a moderator, and replaces the member's
+-- current ban. Only on lifted_at, so a deleted moderator's banned_by/lifted_by going
+-- NULL isn't taken for a lift.
 CREATE OR REPLACE FUNCTION public.forum_bans_before_write()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -67,9 +59,6 @@ SET search_path = public, private
 AS $$
 BEGIN
   IF TG_OP = 'UPDATE' THEN
-    IF OLD.lifted_at IS NOT NULL THEN
-      RAISE EXCEPTION 'This ban was already lifted' USING ERRCODE = 'MM002';
-    END IF;
     NEW.lifted_at := now();
     NEW.lifted_by := auth.uid();
     NEW.updated_at := now();
@@ -78,9 +67,6 @@ BEGIN
 
   IF EXISTS (SELECT 1 FROM profiles p WHERE p.id = NEW.user_id AND p.user_role IN ('admin', 'moderator')) THEN
     RAISE EXCEPTION 'Moderators and admins can''t be banned' USING ERRCODE = 'MM002';
-  END IF;
-  IF NEW.expires_at <= now() THEN
-    RAISE EXCEPTION 'A ban has to end in the future' USING ERRCODE = 'MM002';
   END IF;
 
   NEW.banned_by := auth.uid();
@@ -182,34 +168,5 @@ CREATE TRIGGER forum_ban_guard
 CREATE TRIGGER forum_ban_guard
   BEFORE INSERT OR DELETE ON public.forum_thread_tags
   FOR EACH ROW EXECUTE FUNCTION public.forum_ban_guard();
-
--- Post images: as in 20261023140000_create_forum.sql, and not while banned
-DROP POLICY IF EXISTS "Forum images can be uploaded by their owner" ON storage.objects;
-DROP POLICY IF EXISTS "Forum images can be updated by their owner" ON storage.objects;
-
-CREATE POLICY "Forum images can be uploaded by their owner"
-    ON storage.objects FOR INSERT
-    TO authenticated
-    WITH CHECK (
-        bucket_id = 'users-images'
-        AND SPLIT_PART(name, '/', 1) = 'forum'
-        AND SPLIT_PART(name, '/', 2) = (SELECT auth.uid())::text
-        AND NOT (SELECT private.is_forum_banned())
-    );
-
-CREATE POLICY "Forum images can be updated by their owner"
-    ON storage.objects FOR UPDATE
-    TO authenticated
-    USING (
-        bucket_id = 'users-images'
-        AND SPLIT_PART(name, '/', 1) = 'forum'
-        AND SPLIT_PART(name, '/', 2) = (SELECT auth.uid())::text
-    )
-    WITH CHECK (
-        bucket_id = 'users-images'
-        AND SPLIT_PART(name, '/', 1) = 'forum'
-        AND SPLIT_PART(name, '/', 2) = (SELECT auth.uid())::text
-        AND NOT (SELECT private.is_forum_banned())
-    );
 
 COMMIT;

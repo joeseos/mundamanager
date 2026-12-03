@@ -713,9 +713,6 @@ export async function reviewForumArticle(params: {
   }
 }
 
-// Same limit as the forum_bans check constraint
-const BAN_REASON_MAX_LENGTH = 500;
-const BAN_MAX_DAYS = 365;
 const MODERATORS_ONLY_BANS = 'Only moderators can ban members';
 
 /**
@@ -723,25 +720,15 @@ const MODERATORS_ONLY_BANS = 'Only moderators can ban members';
  * (moderators only). A new ban replaces the member's current one.
  */
 export async function banForumUser(params: { userId: string; reason: string; days: number | null }): Promise<ForumActionResult> {
-  // Server actions can be called with anything
-  const reason = typeof params.reason === 'string' ? params.reason.trim() : '';
-  if (!reason) return { success: false, error: 'Say why the member is banned' };
-  if ([...reason].length > BAN_REASON_MAX_LENGTH) {
-    return { success: false, error: `Reasons can be at most ${BAN_REASON_MAX_LENGTH} characters` };
-  }
   const { days } = params;
-  if (days !== null && !(Number.isInteger(days) && days >= 1 && days <= BAN_MAX_DAYS)) {
-    return { success: false, error: 'Unknown ban length' };
-  }
-
   try {
     const supabase = await createClient();
     await getAuthenticatedUser(supabase);
 
-    // RLS lets only moderators ban, and the trigger refuses banning a moderator
+    // RLS lets only moderators ban, the trigger refuses banning a moderator, and the reason's check constraint an empty one
     const { error } = await supabase.from('forum_bans').insert({
       user_id: params.userId,
-      reason,
+      reason: params.reason.trim(),
       expires_at: days === null ? null : new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),
     });
     if (error) return { success: false, error: writeErrorMessage(error, 'Failed to ban the member', MODERATORS_ONLY_BANS) };
