@@ -88,7 +88,7 @@ export function deriveGangPermissions(
     canEdit: hasAuthority,
     canDelete: hasAuthority,
     // Any campaign member can follow how the other gangs in the campaign develop.
-    canViewLogs: hasAuthority || result.campaign_role !== null,
+    canViewLogs: hasAuthority || !!result.campaign_role,
     userId,
   };
 }
