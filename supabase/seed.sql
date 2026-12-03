@@ -168,8 +168,7 @@ INSERT INTO public.skill_types (id, name, legendary_name, edition_id, created_at
 ('419983ce-5fb1-4ad3-a68b-ccce33b7275f', 'Shooting', false, '00000000-0000-0000-0000-000000000023', now()),
 -- The six core N26 sets (utils/skillSetRankN26.ts). N26 drops Bravado, Ferocity and
 -- Leadership and adds Savant. The unique key is (edition_id, name), so the four shared
--- names coexist with their N23 rows above. Until these exist app/api/skill-types/route.ts
--- falls back to the N23 catalog.
+-- names coexist with their N23 rows above. Without them the N26 skill pickers are empty.
 ('26050000-0000-0000-0000-000000000001', 'Agility', false, '00000000-0000-0000-0000-000000000026', now()),
 ('26050000-0000-0000-0000-000000000002', 'Brawn', false, '00000000-0000-0000-0000-000000000026', now()),
 ('26050000-0000-0000-0000-000000000003', 'Combat', false, '00000000-0000-0000-0000-000000000026', now()),

@@ -535,7 +535,7 @@ export const resolveGangerExoticBeastAdvancementRangeFromUtilByName = (
  * increase to the model's Credits Value, which is fixed per result rather than
  * per characteristic — unlike N23, where it varies by fighter subtype.
  *
- * `skillAcquisitionTypeIds` are the ids get_available_skills returns, so a
+ * `skillAcquisitionTypeIds` are the ids /api/fighters/[id]/available-skills returns, so a
  * skill result feeds the existing skill picker directly.
  */
 export type N26AdvancementEntry = {

@@ -10,12 +10,9 @@ import { Combobox } from '@/components/ui/combobox';
 import { UserPermissions } from '@/types/user-permissions';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  fighterSkillAccessQuery,
-  fighterSkillTypesQuery,
+  fighterSkillsQuery,
   NO_SKILL_ACCESS,
-  toSkillAccess,
   type SkillAccess,
-  type SkillInSet,
   type SkillTypeOption,
 } from '@/components/fighter/edit-fighter/skill-access-modal';
 import { VENATOR_RANKS_INCOMPLETE_MESSAGE } from '@/utils/venatorSkillAccess';
@@ -106,8 +103,6 @@ interface SkillModalProps {
   onGangCreditsUpdate?: (creditsDelta: number) => void;
 }
 
-type SkillData = SkillInSet & { is_custom: boolean; cost: number };
-
 const NO_SKILL_TYPES: SkillTypeOption[] = [];
 
 // SkillModal Component
@@ -117,31 +112,15 @@ export function SkillModal({ fighterId, userId, gangCredits, venatorRanksIncompl
   const [isCustomSkillSelected, setIsCustomSkillSelected] = useState(false);
   const [editableCost, setEditableCost] = useState<number>(0);
 
-  const { data: categories = NO_SKILL_TYPES } = useQuery({
-    ...fighterSkillTypesQuery(fighterId, editionSlug),
-    meta: { errorMessage: 'Failed to load skill sets' },
-  });
-  const { data: skillAccess = NO_SKILL_ACCESS, isLoading: skillAccessLoading } = useQuery({
-    ...fighterSkillAccessQuery(fighterId),
-    select: toSkillAccess,
-    meta: { errorMessage: 'Failed to load skill access' },
-  });
-
-  const { data: availableSkills } = useQuery({
-    queryKey: ['fighter-available-skills', fighterId],
-    queryFn: async (): Promise<SkillData[]> => {
-      const response = await fetch(`/api/fighters/${fighterId}/available-skills`);
-      if (!response.ok) throw new Error('Failed to fetch available skills');
-      return (await response.json()).skills;
-    },
-    enabled: !!selectedCategory,
-    // Costs and `available` change with every skill or Advancement gained or lost.
-    gcTime: 0,
+  const { data: fighterSkills, isLoading: skillAccessLoading } = useQuery({
+    ...fighterSkillsQuery(fighterId),
     meta: { errorMessage: 'Failed to load skills' },
   });
+  const categories = fighterSkills?.skill_types ?? NO_SKILL_TYPES;
+  const skillAccess = fighterSkills?.skill_access ?? NO_SKILL_ACCESS;
   const skillsInSet = useMemo(
-    () => availableSkills?.filter((skill) => skill.skill_type_id === selectedCategory),
-    [availableSkills, selectedCategory]
+    () => (selectedCategory ? fighterSkills?.skills.filter((skill) => skill.skill_type_id === selectedCategory) : undefined),
+    [fighterSkills, selectedCategory]
   );
 
   // N26 Legendary Names are never paid from the gang's credits.

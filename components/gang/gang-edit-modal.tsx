@@ -147,15 +147,16 @@ export default function GangEditModal({
   const isVenator = isVenatorGang(editionSlug, gangType, Boolean(customGangTypeId));
   const skillSetRank = getSkillSetRank(editionSlug);
 
-  const { data: skillTypes = [] } = useQuery<Array<{ id: string; name: string }>>({
-    queryKey: ['skill-types', editionSlug, 'strict'],
+  const { data: skillTypes = [] } = useQuery({
+    queryKey: ['skill-types', editionSlug],
     enabled: isVenator && !!editionSlug,
     queryFn: async () => {
-      const response = await fetch(`/api/skill-types?edition_slug=${editionSlug}&strict_edition=1`);
+      const response = await fetch(`/api/skill-types?edition_slug=${editionSlug}`);
       if (!response.ok) throw new Error('Failed to load skill types');
-      const rows: Array<{ id: string; name: string; is_custom?: boolean }> = await response.json();
-      return rows.filter((r) => !r.is_custom).map((r) => ({ id: r.id, name: r.name }));
+      return response.json() as Promise<Array<{ id: string; name: string; is_custom: boolean }>>;
     },
+    // The edition's own sets: shares its cache entry with the customise screens
+    select: (rows) => rows.filter((r) => !r.is_custom).map((r) => ({ id: r.id, name: r.name })),
   });
 
   const queryClient = useQueryClient();

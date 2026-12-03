@@ -572,6 +572,9 @@ gateway log entries, which Supabase bills as Logs Ingest. These are read this wa
   (`app/api/gangs/[id]/available-equipment`)
 - adding a fighter (`addFighterToGang` in `app/actions/add-fighter.ts`): the type,
   its defaults and their equipment, effects and weapon profiles
+- the skill pickers: a fighter's skill sets, skill access and skills
+  (`app/api/fighters/[id]/available-skills`), and an edition's skill sets
+  (`app/api/skill-types`)
 
 The files:
 

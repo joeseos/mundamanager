@@ -26,8 +26,8 @@ jobs:
         run: |
           echo "Looking for changes in: $SUPABASE_FUNCTIONS_PATH"
 
-          # Use git diff to get changed SQL files in the given path
-          CHANGED_FILES=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }} -- $SUPABASE_FUNCTIONS_PATH)
+          # Use git diff to get changed SQL files in the given path (a deleted file has nothing to deploy)
+          CHANGED_FILES=$(git diff --name-only --diff-filter=d ${{ github.event.before }} ${{ github.sha }} -- $SUPABASE_FUNCTIONS_PATH)
 
           if [ -z "$CHANGED_FILES" ]; then
             echo "No SQL files changed. Skipping deployment."

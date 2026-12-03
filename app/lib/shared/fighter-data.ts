@@ -46,6 +46,7 @@ function fighterBasicQuery(db: AppDb, fighterId: string) {
       starting_xp: true,
       special_rules: true,
       fighter_subtypes: true,
+      is_vehicle: true,
       fighter_type: true,
       fighter_type_id: true,
       custom_fighter_type_id: true,
@@ -93,7 +94,7 @@ export const getFighterBasic = cache(async (fighterId: string) => {
 
   return unstable_cache(
     async () => (await fighterBasicQuery(getAppDb(), fighterId)) ?? null,
-    [`fighter-basic-v5-${fighterId}`],
+    [`fighter-basic-v6-${fighterId}`],
     {
       tags: [TAGS.fighter(fighterId)],
       revalidate: false

@@ -37,15 +37,34 @@ export interface SkillInSet {
   usable_by?: string[] | null;
 }
 
-/** Standard and custom skill types (including campaign-shared customs) for the fighter. */
-export const fighterSkillTypesQuery = (fighterId: string, editionSlug?: string | null) =>
+export interface AcquisitionType {
+  name: string;
+  type_id: string;
+  xp_cost: number;
+  credit_cost: number;
+}
+
+/** A skill the fighter could take (`available` false once it has it). */
+export interface FighterSkill extends SkillInSet {
+  is_custom: boolean;
+  cost: number;
+  available_acquisition_types: AcquisitionType[];
+}
+
+/**
+ * The fighter's skill sets (standard and custom, including campaign-shared
+ * customs), its access to each, and every skill it could take. One request
+ * serves every modal; read the part you need with `select`.
+ */
+export const fighterSkillsQuery = (fighterId: string) =>
   queryOptions({
-    queryKey: ['skill-types', fighterId, editionSlug ?? null],
-    queryFn: async ({ signal }): Promise<SkillTypeOption[]> => {
-      const params = new URLSearchParams({ fighterId });
-      if (editionSlug) params.set('edition_slug', editionSlug);
-      const response = await fetch(`/api/skill-types?${params}`, { signal });
-      if (!response.ok) throw new Error('Failed to fetch skill types');
+    queryKey: ['fighter-skill-access', fighterId],
+    queryFn: async ({ signal }): Promise<{ skill_types: SkillTypeOption[]; skill_access: SkillAccess[]; skills: FighterSkill[] }> => {
+      const response = await fetch(`/api/fighters/${fighterId}/available-skills`, { signal });
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || 'Failed to fetch skills');
+      }
       return response.json();
     },
     gcTime: 0,
@@ -54,18 +73,15 @@ export const fighterSkillTypesQuery = (fighterId: string, editionSlug?: string |
 export const NO_SKILL_ACCESS: SkillAccess[] = [];
 export const toSkillAccess = (data: { skill_access?: SkillAccess[] }) => data.skill_access ?? NO_SKILL_ACCESS;
 
-/**
- * The fighter's skill access, or with `preview` what it would be as another fighter
- * type (with `skillTypeId`, also that set's skills).
- */
-export const fighterSkillAccessQuery = (
+/** The fighter's skill access as another fighter type (with `skillTypeId`, also that set's skills). */
+export const fighterSkillAccessPreviewQuery = (
   fighterId: string,
-  preview?: { previewFighterTypeId: string; skillTypeId?: string }
+  preview: { previewFighterTypeId: string; skillTypeId?: string }
 ) =>
   queryOptions({
-    queryKey: preview ? ['fighter-skill-access', fighterId, preview] : ['fighter-skill-access', fighterId],
-    queryFn: async ({ signal }): Promise<{ skill_access?: SkillAccess[]; skills?: SkillInSet[] }> => {
-      const response = await fetch(`/api/fighters/skill-access?${new URLSearchParams({ fighterId, ...preview })}`, { signal });
+    queryKey: ['fighter-skill-access', fighterId, preview],
+    queryFn: async ({ signal }): Promise<{ skill_access: SkillAccess[]; skills?: SkillInSet[] }> => {
+      const response = await fetch(`/api/fighters/${fighterId}/available-skills?${new URLSearchParams(preview)}`, { signal });
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
         throw new Error(errorData.error || 'Failed to fetch skill access');
@@ -105,16 +121,9 @@ export function SkillAccessModal({
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const skillSetRank = getSkillSetRank(editionSlug);
 
-  // Edition-scoped skill types
-  const { data: allSkillTypes, isLoading: isLoadingSkillTypes, error: skillTypesError } = useQuery({
-    ...fighterSkillTypesQuery(fighterId, editionSlug),
-    enabled: isOpen,
-    meta: { errorMessage: 'Failed to load skill sets' },
-  });
-
-  // Fighter's current skill access (defaults + overrides)
-  const { data: skillAccessData, isLoading: isLoadingSkillAccess, error: skillAccessError } = useQuery({
-    ...fighterSkillAccessQuery(fighterId),
+  // The fighter's skill sets and its current access to them (defaults + overrides)
+  const { data: fighterSkills, isLoading, error } = useQuery({
+    ...fighterSkillsQuery(fighterId),
     enabled: isOpen,
     meta: { errorMessage: 'Failed to load skill access' },
   });
@@ -133,10 +142,10 @@ export function SkillAccessModal({
 
   // Derive merged skill access from fetched data
   const computedSkillAccess = useMemo(() => {
-    if (!allSkillTypes || !skillAccessData) return null;
+    if (!fighterSkills) return null;
 
     const accessMap = new Map(
-      (skillAccessData.skill_access || []).map((sa: any) => [
+      fighterSkills.skill_access.map((sa) => [
         sa.skill_type_id,
         { default: sa.access_level, override: sa.override_access_level }
       ])
@@ -145,13 +154,13 @@ export function SkillAccessModal({
     const getRank = (name: string): number =>
       skillSetRank[name.toLowerCase()] ?? Number.POSITIVE_INFINITY;
 
-    const result: LocalSkillAccess[] = (allSkillTypes as any[])
-      .map((st: any) => {
-        const access = accessMap.get(st.id) as { default: string | null, override: string | null } | undefined;
+    const result: LocalSkillAccess[] = fighterSkills.skill_types
+      .map((st) => {
+        const access = accessMap.get(st.id);
         return {
           skill_type_id: st.id,
           skill_type_name: st.name,
-          is_custom: st.is_custom,
+          is_custom: st.is_custom ?? false,
           default_access_level: access?.default || null,
           selected_access_level: access?.override
             ? (access.override as AccessLevel)
@@ -167,7 +176,7 @@ export function SkillAccessModal({
     });
 
     return result;
-  }, [allSkillTypes, skillAccessData, skillSetRank]);
+  }, [fighterSkills, skillSetRank]);
 
   // Sync computed data to local state once per modal open
   const [prevComputedSkillAccess, setPrevComputedSkillAccess] = useState(computedSkillAccess);
@@ -176,9 +185,6 @@ export function SkillAccessModal({
     setSkillAccess(computedSkillAccess);
     setHasInitialized(true);
   }
-
-  const isLoading = isLoadingSkillTypes || isLoadingSkillAccess;
-  const error = skillTypesError || skillAccessError;
 
   // Handle manual skill access change
   const handleSkillAccessChange = (skillTypeId: string, level: AccessLevel) => {
