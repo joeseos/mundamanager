@@ -76,6 +76,9 @@ export default function LogModal({
 
   const { data: logs = [], isLoading } = useQuery<GangLog[]>({
     queryKey: ['logs', effectiveFetchUrl],
+    // Many actions and DB triggers write logs, so read them fresh on each open
+    // rather than invalidating from every writer.
+    staleTime: 0,
     queryFn: async () => {
       const response = await fetch(effectiveFetchUrl);
       if (!response.ok) {
