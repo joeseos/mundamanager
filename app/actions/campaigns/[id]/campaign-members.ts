@@ -19,9 +19,8 @@ export interface AddGangToCampaignParams {
 
 export interface RemoveMemberParams {
   campaignId: string;
-  memberId?: string;
+  memberId: string;
   userId: string;
-  memberIndex?: number;
 }
 
 export interface RemoveGangParams {
@@ -231,32 +230,27 @@ export async function removeMemberFromCampaign(params: RemoveMemberParams) {
     
     // Authenticate user
     const user = await getAuthenticatedUser(supabase);
-    const { campaignId, memberId, userId, memberIndex } = params;
+    const { campaignId, memberId: targetMemberId, userId } = params;
 
     // Mirror the campaign_members DELETE policy up front: the trade and share cleanup
     // below runs with the service role, so a denied removal must stop here.
-    const [permission, { data: memberEntries, error: fetchError }] = await Promise.all([
-      checkPermission(user.id, { campaignId }),
-      supabase
-        .from('campaign_members')
-        .select('id')
-        .eq('campaign_id', campaignId)
-        .eq('user_id', userId)
-    ]);
-
-    if (fetchError) throw fetchError;
-
+    const permission = await checkPermission(user.id, { campaignId });
     if (user.id !== userId && !isArbitrator(permission)) {
       return { success: false, error: 'You do not have permission to remove this member' };
     }
 
     // The member row must belong to userId, whose shares are removed below.
-    const targetMemberId = memberId
-      ? memberEntries?.find(m => m.id === memberId)?.id
-      : typeof memberIndex === 'number' ? memberEntries?.[memberIndex]?.id : undefined;
+    const { data: member, error: fetchError } = await supabase
+      .from('campaign_members')
+      .select('id')
+      .eq('id', targetMemberId)
+      .eq('campaign_id', campaignId)
+      .eq('user_id', userId)
+      .maybeSingle();
 
-    if (!targetMemberId) {
-      throw new Error('Cannot identify member to remove');
+    if (fetchError) throw fetchError;
+    if (!member) {
+      return { success: false, error: 'Member not found in this campaign' };
     }
 
     // Get gangs associated with this member for cascade cleanup

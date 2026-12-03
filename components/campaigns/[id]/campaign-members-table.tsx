@@ -425,7 +425,7 @@ export default function MembersTable({
   };
 
   const handleRemoveMember = async () => {
-    if (!memberToRemove) return false;
+    if (!memberToRemove?.id) return false;
     
     // Prevent deleting the last owner
     if (memberToRemove.role === 'OWNER') {
@@ -446,8 +446,7 @@ export default function MembersTable({
       const result = await removeMemberFromCampaign({
         campaignId,
         memberId: memberToRemove.id,
-        userId: memberToRemove.user_id,
-        memberIndex: memberToRemove.index
+        userId: memberToRemove.user_id
       });
 
       if (!result.success) {
