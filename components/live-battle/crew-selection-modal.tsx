@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import Modal from '@/components/ui/modal';
 import { Checkbox } from '@/components/ui/checkbox';
 import { CounterButton } from '@/components/ui/counter';
@@ -168,15 +168,12 @@ export default function CrewSelectionModal({
   const [randomCount, setRandomCount] = useState(0);
   const [randomlySelected, setRandomlySelected] = useState<Set<string>>(new Set());
   const [rolling, setRolling] = useState(false);
-  const queryClient = useQueryClient();
-  const gangLogsQueryKey = ['logs', `/api/gangs/${gangId}/logs`] as const;
   const logCrewRollMutation = useMutation({
     mutationFn: async (params: CreateGangLogParams) => {
       const result = await createGangLog(params);
       if (!result.success) throw new Error(result.error || 'Failed to log crew roll');
       return result;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: gangLogsQueryKey }),
     onError: () => undefined,
   });
 
