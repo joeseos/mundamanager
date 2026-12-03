@@ -606,7 +606,7 @@ export function SkillsList({
     onSkillsUpdate(updatedSkills);
   };
 
-  // Transform skills object into array for table display
+  // Transform skills object into array for table display, newest first
   const skillsArray = Object.entries(localSkills).map(([name, data]) => {
     const typedData = data as any;
     return {
@@ -625,7 +625,7 @@ export function SkillsList({
       hatred_target_name: typedData.hatred_target_name,
       hatred_target_colour: typedData.hatred_target_colour
     };
-  });
+  }).sort((a, b) => new Date(b.acquired_at).getTime() - new Date(a.acquired_at).getTime());
 
   const hasAnyCost = skillsArray.some(s => s.credits_increase > 0);
 
