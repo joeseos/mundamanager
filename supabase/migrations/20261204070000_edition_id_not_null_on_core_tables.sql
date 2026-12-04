@@ -1,14 +1,6 @@
 -- Every catalog row belongs to an edition. edition_id has been nullable on the
 -- core tables since editions were added; every write path now sets it.
-
--- Equipment effects saved from the admin equipment page were written without
--- edition_id. They take the edition of the equipment they belong to.
-UPDATE public.fighter_effect_types fet
-SET edition_id = e.edition_id,
-    updated_at = now()
-FROM public.equipment e
-WHERE fet.edition_id IS NULL
-  AND e.id::text = fet.type_specific_data->>'equipment_id';
+-- fighter_effect_types' NULL rows are backfilled separately before this runs.
 
 ALTER TABLE public.alliances ALTER COLUMN edition_id SET NOT NULL;
 ALTER TABLE public.campaign_types ALTER COLUMN edition_id SET NOT NULL;
