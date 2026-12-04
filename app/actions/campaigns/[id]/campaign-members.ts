@@ -19,9 +19,8 @@ export interface AddGangToCampaignParams {
 
 export interface RemoveMemberParams {
   campaignId: string;
-  memberId?: string;
+  memberId: string;
   userId: string;
-  memberIndex?: number;
 }
 
 export interface RemoveGangParams {
@@ -230,29 +229,28 @@ export async function removeMemberFromCampaign(params: RemoveMemberParams) {
     const supabase = await createClient();
     
     // Authenticate user
-    await getAuthenticatedUser(supabase);
-    const { campaignId, memberId, userId, memberIndex } = params;
+    const user = await getAuthenticatedUser(supabase);
+    const { campaignId, memberId: targetMemberId, userId } = params;
 
-    let targetMemberId = memberId;
-
-    if (!targetMemberId && typeof memberIndex === 'number') {
-      const { data: memberEntries, error: fetchError } = await supabase
-        .from('campaign_members')
-        .select('id')
-        .eq('campaign_id', campaignId)
-        .eq('user_id', userId);
-
-      if (fetchError) throw fetchError;
-      
-      if (!memberEntries || memberEntries.length <= memberIndex) {
-        throw new Error(`Cannot find member at index ${memberIndex}`);
-      }
-
-      targetMemberId = memberEntries[memberIndex].id;
+    // Mirror the campaign_members DELETE policy up front: the trade and share cleanup
+    // below runs with the service role, so a denied removal must stop here.
+    const permission = await checkPermission(user.id, { campaignId });
+    if (user.id !== userId && !isArbitrator(permission)) {
+      return { success: false, error: 'You do not have permission to remove this member' };
     }
 
-    if (!targetMemberId) {
-      throw new Error('Cannot identify member to remove');
+    // The member row must belong to userId, whose shares are removed below.
+    const { data: member, error: fetchError } = await supabase
+      .from('campaign_members')
+      .select('id')
+      .eq('id', targetMemberId)
+      .eq('campaign_id', campaignId)
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (fetchError) throw fetchError;
+    if (!member) {
+      return { success: false, error: 'Member not found in this campaign' };
     }
 
     // Get gangs associated with this member for cascade cleanup
