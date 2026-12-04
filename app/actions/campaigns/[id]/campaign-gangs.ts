@@ -1,6 +1,6 @@
 'use server';
 
-import { invalidateCampaignGang, invalidateUser, invalidateGangPermissions } from '@/utils/cache-tags';
+import { invalidateCampaignGang, invalidateUser, invalidatePermission } from '@/utils/cache-tags';
 import { createClient } from "@/utils/supabase/server";
 
 import { getAuthenticatedUser } from '@/utils/auth';
@@ -80,9 +80,26 @@ export async function acceptGangInvite(params: AcceptGangInviteParams) {
 
     // Invalidate caches
     invalidateCampaignGang(campaignId, gangId);
-    // Every campaign member gains access: Arbitrators can edit it, members can read its logs
-    invalidateGangPermissions(gangId);
+    invalidatePermission(user.id, gangId);
     invalidateUser(user.id);
+
+    // Also invalidate permissions for all campaign arbitrators (OWNER/ARBITRATOR)
+    // They now have edit rights for this gang since it's ACCEPTED
+    const { data: campaignArbitrators } = await supabase
+      .from('campaign_members')
+      .select('user_id')
+      .eq('campaign_id', campaignId)
+      .in('role', ['OWNER', 'ARBITRATOR']);
+
+    if (campaignArbitrators) {
+      for (const arbitrator of campaignArbitrators) {
+        // Skip gang owner - already invalidated above
+        if (arbitrator.user_id !== user.id) {
+          invalidatePermission(arbitrator.user_id, gangId);
+          invalidateUser(arbitrator.user_id);
+        }
+      }
+    }
 
     return {
       success: true,

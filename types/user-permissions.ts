@@ -5,7 +5,7 @@ export interface UserPermissions {
   isAdmin: boolean;
   canEdit: boolean;
   canDelete: boolean;
-  canViewLogs: boolean;
+  canView: boolean;
   userId: string;
 }
 

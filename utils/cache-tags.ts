@@ -87,8 +87,6 @@ export const TAGS = {
   permission: (userId: string, gangId: string) => `check-permission-${userId}-${gangId}`,
   // All cached permission entries for one user, across every gang (busted on sign-in)
   userPermissions: (userId: string) => `user-permissions-${userId}`,
-  // All cached permission entries for one gang, across every user (busted when its campaign membership changes)
-  gangPermissions: (gangId: string) => `gang-permissions-${gangId}`,
 
   // Live battles keep their own namespace: live battles mutate frequently
   // and must not thrash the gang bundles.
@@ -288,12 +286,7 @@ export const invalidatePermission = (userId: string, gangId: string) => {
   bust(TAGS.permission(userId, gangId));
 };
 
-/** Every cached permission entry for a gang, across all users (it joined or left a campaign). */
-export const invalidateGangPermissions = (gangId: string) => {
-  bust(TAGS.gangPermissions(gangId));
-};
-
-/** Every cached permission entry for a user, across all gangs (fired on sign-in, or campaign membership changed). */
+/** Every cached permission entry for a user, across all gangs (fired on sign-in). */
 export const invalidateUserPermissions = (userId: string) => {
   bust(TAGS.userPermissions(userId));
 };

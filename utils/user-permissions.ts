@@ -43,7 +43,7 @@ export async function checkPermissionCached(
   // Settled outside the cache so an owner keeps canEdit even if the query or cache is broken.
   const withOwnership = (permissions: UserPermissions): UserPermissions =>
     gangOwnerId !== null && gangOwnerId === userId
-      ? { ...permissions, isOwner: true, canEdit: true, canDelete: true, canViewLogs: true }
+      ? { ...permissions, isOwner: true, canEdit: true, canDelete: true }
       : permissions;
 
   try {
@@ -52,13 +52,11 @@ export async function checkPermissionCached(
       // revalidate: false makes it permanent.
       async (uid: string, gid: string, ownerId: string | null) =>
         deriveGangPermissions(uid, ownerId, await queryPermission(uid, null, gid)),
-      // v2: entries cached before canViewLogs existed lack it, and revalidate: false keeps them forever.
-      [`check-permission-v2-${userId}-${gangId}`],
+      [`check-permission-${userId}-${gangId}`],
       {
         tags: [
           TAGS.permission(userId, gangId),
           TAGS.userPermissions(userId),
-          TAGS.gangPermissions(gangId),
         ],
         revalidate: false,
       }
@@ -89,8 +87,7 @@ export function deriveGangPermissions(
     isAdmin: result.is_admin,
     canEdit: hasAuthority,
     canDelete: hasAuthority,
-    // Any campaign member can follow how the other gangs in the campaign develop.
-    canViewLogs: hasAuthority || !!result.campaign_role,
+    canView: true,
     userId,
   };
 }
@@ -118,7 +115,7 @@ export function deriveCampaignPermissions(
     isAdmin,
     canEdit: hasArbitratorPermissions,
     canDelete: hasOwnerPermissions,
-    canViewLogs: hasMemberPermissions,
+    canView: true,
     userId,
     isArbitrator: isArb,
     isMember,
@@ -141,7 +138,7 @@ function getDefaultCampaignPermissions(userId: string): CampaignPermissions {
     isAdmin: false,
     canEdit: false,
     canDelete: false,
-    canViewLogs: false,
+    canView: true,
     userId,
     isArbitrator: false,
     isMember: false,

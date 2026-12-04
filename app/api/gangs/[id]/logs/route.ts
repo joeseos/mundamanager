@@ -1,7 +1,6 @@
 import { createClient } from "@/utils/supabase/server";
 import { NextResponse } from "next/server";
 import { getUserIdFromClaims } from "@/utils/auth";
-import { checkPermissionCached } from "@/utils/user-permissions";
 
 export async function GET(request: Request, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
@@ -22,31 +21,6 @@ export async function GET(request: Request, props: { params: Promise<{ id: strin
     }
 
     console.log('User authenticated:', userId);
-
-    const { data: gangData, error: gangError } = await supabase
-      .from('gangs')
-      .select('user_id, hidden')
-      .eq('id', params.id)
-      .single();
-
-    if (gangError) {
-      console.error('Gang error:', gangError);
-      return NextResponse.json(
-        { error: 'Gang not found' },
-        { status: 404 }
-      );
-    }
-
-    // Owner, admin, or any member of a campaign the gang is in; a hidden gang
-    // only for those who may open it (owner, Arbitrators, admins).
-    const permissions = await checkPermissionCached(userId, params.id, gangData.user_id);
-
-    if (!permissions.canViewLogs || (gangData.hidden && !permissions.canEdit)) {
-      return NextResponse.json(
-        { error: 'Forbidden' },
-        { status: 403 }
-      );
-    }
 
     console.log('Starting to fetch gang logs...');
 

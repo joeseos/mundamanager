@@ -1,7 +1,7 @@
 'use server';
 
 import { createClient, createServiceRoleClient } from "@/utils/supabase/server";
-import { invalidateCampaignMembers, invalidateUser, invalidateUserPermissions } from "@/utils/cache-tags";
+import { invalidateCampaignMembers, invalidateUser } from "@/utils/cache-tags";
 import { getAuthenticatedUser } from '@/utils/auth';
 import { checkCampaignArbitrator } from '@/utils/user-permissions';
 
@@ -139,8 +139,6 @@ export async function acceptJoinRequest(params: ResolveJoinRequestParams) {
     if (outcome === 'accepted') {
       invalidateCampaignMembers(campaignId);
       invalidateUser(userId);
-      // They can now read the campaign gangs' logs
-      invalidateUserPermissions(userId);
     }
 
     return { success: true };
