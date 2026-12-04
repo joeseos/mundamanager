@@ -35,7 +35,7 @@ const grantedIdsOf = (skill?: Skill) =>
   skill?.grants_equipment?.options?.map(opt => opt.equipment_id) ?? [];
 
 // Helper function to save skill effects and modifiers
-const saveSkillEffects = async (skillId: string, effects: any[], skillNameList: Skill[]) => {
+const saveSkillEffects = async (skillId: string, effects: any[], skillNameList: Skill[], editionId: string) => {
   try {
     // Get existing effects from the original skill data
     const originalSkill = skillNameList.find(s => s.id === skillId);
@@ -66,7 +66,8 @@ const saveSkillEffects = async (skillId: string, effects: any[], skillNameList: 
           body: JSON.stringify({
             effect_name: effect.effect_name,
             fighter_effect_category_id: effect.fighter_effect_category_id,
-            type_specific_data: effect.type_specific_data
+            type_specific_data: effect.type_specific_data,
+            edition_id: editionId
           })
         });
 
@@ -373,7 +374,7 @@ const handleSubmitSkill = async (operation: OperationType) => {
     }
 
     if (operation === OperationType.UPDATE && skillId) {
-      await saveSkillEffects(skillId, skillEffects, skillNameList);
+      await saveSkillEffects(skillId, skillEffects, skillNameList, editionId);
     }
 
     toast.success(`Skill ${operation === OperationType.UPDATE ? 'updated' : 'deleted'} successfully`);

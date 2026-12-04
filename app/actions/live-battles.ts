@@ -231,9 +231,7 @@ export async function createLiveBattle(params: {
     // The ruleset is derived server-side and never accepted from the client. A
     // campaign fixes it for every live battle in it; a skirmish live battle takes it from
     // the gangs that are playing, which the check above has confirmed agree.
-    // Both lookups failing leaves it null, which the app reads as "no
-    // edition-specific behaviour" — worth degrading to rather than blocking
-    // live battle creation over.
+    // live_battles.edition_id is NOT NULL, so the insert fails if both miss.
     let editionId: string | null = null;
 
     if (params.campaign_id) {
