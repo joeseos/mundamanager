@@ -660,7 +660,12 @@ export default function PostCycleActions({
       </h3>
 
       <div className="mb-4">
-        <h4 className="text-lg font-bold mb-3">Collect Income</h4>
+        <h4 className="text-lg font-bold mb-3 flex items-center justify-between">
+          Collect Income
+          {collected > 0 && (
+            <span className="text-xs font-normal text-muted-foreground">Total: {collected} credits</span>
+          )}
+        </h4>
         <div className="flex items-center space-x-2">
           <Checkbox
             id="collect-income"
