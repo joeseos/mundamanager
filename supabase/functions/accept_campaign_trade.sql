@@ -12,10 +12,12 @@
 -- RAISE-s. A plain RETURN would commit the earlier legs and leave the trade
 -- open. The handler rolls the function back and returns the outcome.
 --
+-- Captive Law Abiding → Outlaw is a table ruling only; this function does
+-- not block it.
+--
 -- Returns one of: 'ok', 'not_authorized', 'not_found', 'not_open',
 -- 'captive_unavailable', 'equipment_unavailable', 'insufficient_credits',
--- 'insufficient_reputation', 'insufficient_resources', 'alignment_blocked',
--- 'invalid'.
+-- 'insufficient_reputation', 'insufficient_resources', 'invalid'.
 CREATE OR REPLACE FUNCTION public.accept_campaign_trade(
     p_trade_id uuid
 )
@@ -55,8 +57,6 @@ DECLARE
     v_holder uuid;
     v_original uuid;
     v_fighter_name text;
-    v_captor_alignment text;
-    v_receiver_alignment text;
     v_low uuid;
     v_high uuid;
     v_equip_gang uuid;
@@ -234,14 +234,6 @@ BEGIN
             OR COALESCE(v_enslaved, false)
             OR v_holder IS DISTINCT FROM v_captor THEN
             RETURN 'captive_unavailable';
-        END IF;
-
-        SELECT alignment INTO v_captor_alignment FROM gangs WHERE id = v_captor;
-        SELECT alignment INTO v_receiver_alignment FROM gangs WHERE id = v_receiver;
-        IF v_captor_alignment = 'Law Abiding'
-            AND v_receiver_alignment = 'Outlaw'
-            AND v_receiver IS DISTINCT FROM v_original THEN
-            RETURN 'alignment_blocked';
         END IF;
     END IF;
 
