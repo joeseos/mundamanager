@@ -97,9 +97,10 @@ export function ForumThreadMenu({
 
   // Moderators publish directly, so only other authors suggest
   // Wait for the suggestion, and with it the role, so a pending suggestion or a moderator's own thread never offers it
-  const canSubmit = !!viewer && isAuthor && !isModerator && !isArticle && (submissionStatus === null || submissionStatus === 'changes_requested');
+  const canSubmit =
+    !!viewer && !viewer.ban && isAuthor && !isModerator && !isArticle && (submissionStatus === null || submissionStatus === 'changes_requested');
   // A locked thread's tags are the moderators', like its title
-  const canEditTags = isModerator || (isAuthor && !isLocked);
+  const canEditTags = isModerator || (isAuthor && !isLocked && !viewer?.ban);
   if (!canSubmit && !canEditTags) return null;
 
   // Resolves false on a failure, so the note dialog stays open. The suggestion loads apart from the page, so it reloads too.

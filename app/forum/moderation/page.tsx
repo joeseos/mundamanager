@@ -8,22 +8,25 @@ import {
   forumPostHref,
   forumThreadPath,
   getForumArticleQueue,
+  getForumBans,
   getForumReports,
 } from '@/app/lib/forum';
+import { ForumBanMemberButton, ForumLiftBanButton } from '@/components/forum/forum-bans';
 import { ForumDismissReportsButton } from '@/components/forum/forum-reports';
 
 export const metadata: Metadata = {
   title: 'Moderation - Forum - Munda Manager',
 };
 
-/** Moderators only: reported posts and article suggestions, each handled on the thread itself. */
+/** Moderators only: reported posts and article suggestions, each handled on the thread itself, and bans. */
 export default async function ForumModerationPage() {
   const claims = await createClient().then(getClaims);
   if (!claims || !isForumModeratorRole(claims.profile?.user_role)) notFound();
 
-  const [reports, suggestions] = await Promise.all([
+  const [reports, suggestions, bans] = await Promise.all([
     getForumReports(claims.userId),
     getForumArticleQueue(claims.userId),
+    getForumBans(claims.userId),
   ]);
 
   return (
@@ -87,6 +90,34 @@ export default async function ForumModerationPage() {
               ))
             ) : (
               <li className="text-sm text-muted-foreground italic">Nothing is awaiting review.</li>
+            )}
+          </ul>
+        </div>
+
+        <div className="bg-card shadow-md rounded-lg p-4">
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <h2 className="text-xl md:text-2xl font-bold">Banned members</h2>
+            <ForumBanMemberButton />
+          </div>
+          <ul className="divide-y">
+            {bans.length ? (
+              bans.map((ban) => (
+                <li key={ban.id} className="py-2 first:pt-0 last:pb-0 flex items-center gap-2 text-sm">
+                  <div className="flex-1 min-w-0">
+                    <Link href={`/user/${ban.user_id}`} prefetch={false} className="font-semibold hover:text-red-800 transition-colors">
+                      {ban.username}
+                    </Link>
+                    <p className="text-muted-foreground">
+                      {ban.expires_at ? `Until ${formatForumDate(ban.expires_at, true)} UTC` : 'Permanent'} · banned by{' '}
+                      {ban.banned_by ?? 'Unknown User'} on {formatForumDate(ban.created_at)}
+                    </p>
+                    <p className="break-words">{ban.reason}</p>
+                  </div>
+                  <ForumLiftBanButton banId={ban.id} />
+                </li>
+              ))
+            ) : (
+              <li className="text-sm text-muted-foreground italic">No one is banned.</li>
             )}
           </ul>
         </div>

@@ -76,8 +76,8 @@ function ForumLikeButton({ post }: Pick<ForumPostContentProps, 'post'>) {
     </>
   );
 
-  // Only a count until the viewer's likes load, and on their own posts
-  if (!likes || userId === post.author_id) {
+  // Only a count until the viewer's likes load, on their own posts, and while banned
+  if (!likes || userId === post.author_id || viewer?.ban) {
     return count > 0 ? (
       <span className="flex items-center h-9 px-3 text-sm text-muted-foreground" aria-label={`${count} likes`}>
         {heart}
@@ -129,7 +129,7 @@ function ForumPoll({ postId, poll, threadLocked }: { postId: string; poll: Forum
   const counts = live?.counts ?? poll.counts;
   const voters = live?.voters ?? poll.voters;
   const votes = live?.votes ?? [];
-  const canVote = live !== undefined && !closed;
+  const canVote = live !== undefined && !closed && !viewer?.ban;
 
   const vote = async (option: number) => {
     setSaving(true);
@@ -235,7 +235,9 @@ export function ForumPostContent({ post, threadTitle, threadLocked, pagePath }: 
   const router = useRouter();
   const { userId, isModerator } = useForumViewer();
   const quote = useForumQuote();
-  const { reload } = useForumThreadViewer();
+  const { data: viewer, reload } = useForumThreadViewer();
+  // Hides Report and Edit; moderators are never banned
+  const banned = !!viewer?.ban;
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [confirmingReport, setConfirmingReport] = useState(false);
@@ -291,7 +293,7 @@ export function ForumPostContent({ post, threadTitle, threadLocked, pagePath }: 
             <LuQuote className="h-4 w-4" />
           </Button>
         )}
-        {userId !== null && userId !== post.author_id && (
+        {userId !== null && userId !== post.author_id && !banned && (
           <Button
             variant="ghost"
             size="sm"
@@ -303,7 +305,7 @@ export function ForumPostContent({ post, threadTitle, threadLocked, pagePath }: 
             <LuFlag className="h-4 w-4" />
           </Button>
         )}
-        {userId !== null && (userId === post.author_id || isModerator) && (
+        {userId !== null && !banned && (userId === post.author_id || isModerator) && (
           <Button
             variant="ghost"
             size="sm"
