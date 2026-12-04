@@ -312,11 +312,13 @@ export async function removeMemberFromCampaign(params: RemoveMemberParams) {
       invalidateCampaignTradingPosts(campaignId);
     }
 
+    // Their home page campaign list
+    invalidateUser(userId);
+
     // Use granular campaign membership invalidation for each affected gang
     if (memberGangs && memberGangs.length > 0) {
       memberGangs.forEach(gang => {
         invalidateCampaignGang(campaignId, gang.gang_id);
-        invalidateUser(userId);
       });
     } else {
       // If no specific gangs, still invalidate campaign data
@@ -501,6 +503,7 @@ export async function addMemberToCampaign(params: AddMemberToCampaignParams) {
 
     // Use targeted cache invalidation for member addition
     invalidateCampaignMembers(campaignId);
+    invalidateUser(userId);
 
     return { success: true, data };
   } catch (error) {
@@ -613,7 +616,6 @@ export async function updateMemberRole(params: UpdateMemberRoleParams) {
     if (allCampaignGangs && allCampaignGangs.length > 0) {
       allCampaignGangs.forEach(gang => {
         invalidatePermission(userId, gang.gang_id);
-        invalidateUser(userId);
       });
     }
 
