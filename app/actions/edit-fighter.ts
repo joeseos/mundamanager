@@ -1143,16 +1143,17 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
   }
 }
 
+/** Writes no log line: its only caller, the Train Post-cycle Action, logs the XP itself. */
 export async function updateFighterXp(params: UpdateFighterXpParams): Promise<EditFighterResult> {
   try {
     const supabase = await createClient();
     
-    const user = await getAuthenticatedUser(supabase);
+    await getAuthenticatedUser(supabase);
 
     // Get fighter data (RLS will handle permissions)
     const { data: fighter, error: fighterError } = await supabase
       .from('fighters')
-      .select('id, gang_id, xp, fighter_name, fighter_pet_id')
+      .select('id, gang_id, xp, fighter_pet_id')
       .eq('id', params.fighter_id)
       .single();
 
@@ -1172,21 +1173,6 @@ export async function updateFighterXp(params: UpdateFighterXpParams): Promise<Ed
       .single();
 
     if (updateError) throw updateError;
-
-    // Log XP change
-    try {
-      await logFighterAction({
-        gang_id: fighter.gang_id,
-        fighter_id: params.fighter_id,
-        fighter_name: fighter.fighter_name,
-        action_type: 'fighter_xp_changed',
-        old_value: fighter.xp,
-        new_value: updatedFighter.xp,
-        user_id: user.id
-      });
-    } catch (logError) {
-      console.error('Failed to log fighter XP change:', logError);
-    }
 
     // Invalidate cache - surgical XP-only invalidation
     revalidateTag(TAGS.fighter(params.fighter_id), { expire: 0 });

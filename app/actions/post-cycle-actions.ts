@@ -305,9 +305,12 @@ async function handleTrain(ctx: HandlerContext): Promise<HandlerOutcome> {
     xp_to_add: TRAIN_XP,
   });
 
+  // updateFighterXp writes no log of its own, so this line carries the before and after.
+  const newXp = trained.data?.xp ?? 0;
+
   return {
     outcome: trained.success
-      ? `Gained ${TRAIN_XP} XP.`
+      ? `Gained ${TRAIN_XP} XP (${newXp - TRAIN_XP} → ${newXp}).`
       : `Failed to award XP: ${trained.error}`,
     creditsDelta: 0,
     changes: trained.success
