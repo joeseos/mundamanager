@@ -26,9 +26,6 @@ const TRADE_OUTCOME_MESSAGES: Record<string, string> = {
   trading_disabled: 'Campaign trading is not enabled.',
   captive_unavailable: 'That captive is not available to trade.',
   equipment_unavailable: 'That item is not available to trade.',
-  insufficient_credits: 'The paying gang does not have enough credits.',
-  insufficient_reputation: 'The paying gang does not have enough reputation.',
-  insufficient_resources: 'The paying gang does not have enough of that campaign resource.',
   invalid: 'This trade could not be completed.',
 };
 

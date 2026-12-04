@@ -52,7 +52,7 @@ export const campaignTradeStatusColors: Record<CampaignTradeStatus, string> = {
 };
 
 export const captiveAlignmentNote =
-  'Law Abiding gangs cannot trade captives to Outlaw gangs.';
+  'Law Abiding gangs cannot normally trade captives to Outlaw gangs.';
 
 export const campaignTradeKindLabels: Record<CampaignTradeKind, string> = {
   selling: 'Selling',
