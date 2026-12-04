@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { QueryCache, QueryClient } from '@tanstack/react-query'
+import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
@@ -36,25 +36,32 @@ declare module '@tanstack/react-query' {
 }
 
 export function QueryClientProviderWrapper({ children }: { children: React.ReactNode }) {
-  const [queryClient] = React.useState(
-    () =>
-      new QueryClient({
-        queryCache: new QueryCache({
-          onError: (_error, query) => {
-            if (query.meta?.errorMessage) toast.error(query.meta.errorMessage)
-          },
-        }),
-        defaultOptions: {
-          queries: {
-            // Without a default staleTime, every mounted query refetches on
-            // window focus/remount, multiplying API and Supabase load.
-            staleTime: 5 * 60 * 1000,
-            gcTime: 10 * 60 * 1000,
-            refetchOnWindowFocus: false,
-          },
+  const [queryClient] = React.useState(() => {
+    const client: QueryClient = new QueryClient({
+      queryCache: new QueryCache({
+        onError: (_error, query) => {
+          if (query.meta?.errorMessage) toast.error(query.meta.errorMessage)
         },
-      })
-  )
+      }),
+      // Most gang and fighter actions write a log row, so mark cached logs
+      // stale after any mutation; the log modal then refetches on next open.
+      mutationCache: new MutationCache({
+        onSuccess: () => {
+          void client.invalidateQueries({ queryKey: ['logs'] })
+        },
+      }),
+      defaultOptions: {
+        queries: {
+          // Without a default staleTime, every mounted query refetches on
+          // window focus/remount, multiplying API and Supabase load.
+          staleTime: 5 * 60 * 1000,
+          gcTime: 10 * 60 * 1000,
+          refetchOnWindowFocus: false,
+        },
+      },
+    })
+    return client
+  })
   const [persister] = React.useState(() => createAsyncStoragePersister({ storage: browserStorage(), key: PERSISTED_QUERY_STORAGE_KEY }))
 
   return (

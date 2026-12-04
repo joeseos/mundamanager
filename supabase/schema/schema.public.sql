@@ -2033,7 +2033,7 @@ $$;
 
 CREATE FUNCTION public.forum_poll_votes_before_insert() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public'
+    SET search_path TO 'public', 'private'
     AS $$
 DECLARE
   poll jsonb;
@@ -2050,7 +2050,7 @@ BEGIN
     RAISE EXCEPTION 'This poll has no such answer'
       USING ERRCODE = 'MM002';
   END IF;
-  IF is_locked THEN
+  IF private.forum_poll_closed(poll, is_locked) THEN
     RAISE EXCEPTION 'This poll is closed'
       USING ERRCODE = 'MM002';
   END IF;
@@ -2180,7 +2180,7 @@ $$;
 CREATE FUNCTION public.forum_posts_poll_rules() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public', 'private'
-    AS $$
+    AS $_$
 BEGIN
   IF NEW.poll IS NOT NULL AND NEW.post_number <> 1 THEN
     RAISE EXCEPTION 'Only a thread''s opening post can have a poll'
@@ -2193,26 +2193,30 @@ BEGIN
       SELECT 1 FROM jsonb_array_elements(NEW.poll->'options') o
       WHERE jsonb_typeof(o) <> 'string' OR length(o #>> '{}') NOT BETWEEN 1 AND 100
     )
+    OR (NEW.poll ? 'closes_on' AND (NEW.poll->>'closes_on') !~ '^\d{4}-\d{2}-\d{2}$')
   ) THEN
     RAISE EXCEPTION 'This poll isn''t valid'
       USING ERRCODE = 'MM002';
   END IF;
+  -- Votes compare against it as a date, so the cast refuses a day that doesn't exist
+  PERFORM (NEW.poll->>'closes_on')::date;
   IF TG_OP = 'UPDATE' AND NEW.poll IS DISTINCT FROM OLD.poll AND NOT private.is_forum_moderator() THEN
     IF (SELECT t.is_locked FROM forum_threads t WHERE t.id = OLD.thread_id) THEN
       RAISE EXCEPTION 'This thread is locked'
         USING ERRCODE = 'MM002';
     END IF;
-    IF EXISTS (SELECT 1 FROM forum_poll_votes v WHERE v.post_id = NEW.id) THEN
+    IF (NEW.poll - 'closes_on') IS DISTINCT FROM (OLD.poll - 'closes_on')
+      AND EXISTS (SELECT 1 FROM forum_poll_votes v WHERE v.post_id = NEW.id) THEN
       RAISE EXCEPTION 'The poll has votes, so it can''t be changed'
         USING ERRCODE = 'MM002';
     END IF;
   END IF;
-  IF TG_OP = 'UPDATE' AND NEW.poll IS DISTINCT FROM OLD.poll THEN
+  IF TG_OP = 'UPDATE' AND (NEW.poll - 'closes_on') IS DISTINCT FROM (OLD.poll - 'closes_on') THEN
     DELETE FROM forum_poll_votes v WHERE v.post_id = NEW.id;
   END IF;
   RETURN NEW;
 END;
-$$;
+$_$;
 
 
 --
@@ -2402,259 +2406,6 @@ BEGIN
   END IF;
 
   RETURN NEW;
-END;
-$$;
-
-
---
--- Name: get_available_skills(uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.get_available_skills(fighter_id uuid) RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public'
-    AS $$
-DECLARE
-    v_result jsonb;
-    v_fighter_subtypes jsonb;
-    v_gang_origin_id uuid;
-    v_gang_id uuid;
-    v_fighter_type_id uuid;
-    v_custom_fighter_type_id uuid;
-    v_origin_skill_type_id uuid;
-    v_edition_id uuid;
-    v_cumulative_xp boolean; -- Edition earns Advancements by rank instead of buying them
-    v_is_vehicle boolean;
-    v_is_walker boolean;
-BEGIN
-    -- Get fighter subtypes, gang origin ID, gang ID, fighter type IDs, the gang's
-    -- edition, and verify fighter exists
-    SELECT f.fighter_subtypes, g.gang_origin_id, f.gang_id, f.fighter_type_id, f.custom_fighter_type_id,
-           COALESCE(gt.edition_id, cgt.edition_id),
-           f.is_vehicle,
-           f.is_vehicle AND f.fighter_subtypes ? 'Walker'
-    INTO v_fighter_subtypes, v_gang_origin_id, v_gang_id, v_fighter_type_id, v_custom_fighter_type_id,
-         v_edition_id, v_is_vehicle, v_is_walker
-    FROM fighters f
-    JOIN gangs g ON g.id = f.gang_id
-    LEFT JOIN gang_types gt ON gt.id = g.gang_type_id
-    LEFT JOIN custom_gang_types cgt ON cgt.id = g.custom_gang_type_id
-    WHERE f.id = get_available_skills.fighter_id;
-
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'Fighter not found with ID %', get_available_skills.fighter_id;
-    END IF;
-
-    -- Resolved once here, as get_fighter_available_advancements does.
-    v_cumulative_xp := v_edition_id IS NOT NULL
-        AND v_edition_id = (SELECT id FROM editions WHERE slug = 'n26');
-
-    -- Skill Set whose name matches the gang Origin (e.g. "Trocken Mining Clan")
-    SELECT st.id
-    INTO v_origin_skill_type_id
-    FROM gang_origins go
-    JOIN skill_types st ON lower(trim(st.name)) = lower(trim(go.origin_name))
-    WHERE go.id = v_gang_origin_id;
-
-    -- Build the result as JSON using CTEs to combine standard + custom skills
-    WITH standard_skills AS (
-        SELECT
-            s.id AS skill_id,
-            s.name AS skill_name,
-            false AS is_custom,
-            s.skill_type_id,
-            st.name AS skill_type_name,
-            st.legendary_name,
-            COALESCE(
-                sao.access_level,
-                ftsa.access_level,
-                CASE
-                    WHEN s.skill_type_id = v_origin_skill_type_id THEN 'primary'
-                    ELSE NULL
-                END
-            ) AS effective_access_level,
-            NOT EXISTS (
-                SELECT 1 FROM fighter_skills fs
-                WHERE fs.fighter_id = get_available_skills.fighter_id
-                AND fs.skill_id = s.id
-            ) AS available,
-            COALESCE(skill_effect.skill_cost, 0) AS skill_cost,
-            s.usable_by
-        FROM skills s
-        JOIN skill_types st ON st.id = s.skill_type_id
-        LEFT JOIN fighter_type_skill_access ftsa ON ftsa.skill_type_id = s.skill_type_id
-            AND (
-                (v_custom_fighter_type_id IS NOT NULL AND ftsa.custom_fighter_type_id = v_custom_fighter_type_id)
-                OR (v_custom_fighter_type_id IS NULL AND ftsa.fighter_type_id = v_fighter_type_id)
-            )
-        LEFT JOIN fighter_skill_access_override sao ON sao.fighter_id = get_available_skills.fighter_id
-            AND sao.skill_type_id = s.skill_type_id
-        LEFT JOIN LATERAL (
-            SELECT COALESCE((fet.type_specific_data->>'cost')::int, 0) AS skill_cost
-            FROM fighter_effect_types fet
-            WHERE (fet.type_specific_data->>'skill_id')::uuid = s.id
-            LIMIT 1
-        ) skill_effect ON true
-        WHERE (s.gang_origin_id IS NULL OR s.gang_origin_id = v_gang_origin_id)
-        AND COALESCE(
-            sao.access_level,
-            ftsa.access_level,
-            CASE
-                WHEN s.skill_type_id = v_origin_skill_type_id THEN 'primary'
-                ELSE 'none'
-            END,
-            'none'
-        ) != 'denied'
-    ),
-    visible_custom_skills AS (
-        SELECT
-            cs.id AS skill_id,
-            cs.skill_name AS skill_name,
-            true AS is_custom,
-            COALESCE(cs.skill_type_id, cs.custom_skill_type_id) AS skill_type_id,
-            COALESCE(st.name, cst.name) AS skill_type_name,
-            COALESCE(st.legendary_name, false) AS legendary_name,
-            COALESCE(
-                sao.access_level,
-                ftsa.access_level,
-                -- Origin grants apply to standard skill_types only, not custom_skill_type_id
-                CASE
-                    WHEN cs.skill_type_id = v_origin_skill_type_id THEN 'primary'
-                    ELSE NULL
-                END
-            ) AS effective_access_level,
-            NOT EXISTS (
-                SELECT 1 FROM fighter_skills fs
-                WHERE fs.fighter_id = get_available_skills.fighter_id
-                AND fs.custom_skill_id = cs.id
-            ) AS available,
-            0 AS skill_cost,
-            NULL::text[] AS usable_by
-        FROM custom_skills cs
-        LEFT JOIN skill_types st ON st.id = cs.skill_type_id
-        LEFT JOIN custom_skill_types cst ON cst.id = cs.custom_skill_type_id
-        -- Visibility: owned by current user OR shared to fighter's gang's campaign
-        LEFT JOIN (
-            SELECT DISTINCT csh.custom_skill_id
-            FROM custom_shared csh
-            JOIN campaign_gangs cg ON cg.campaign_id = csh.campaign_id
-            WHERE cg.gang_id = v_gang_id
-        ) shared ON shared.custom_skill_id = cs.id
-        -- Access level joins: match on skill_type_id OR custom_skill_type_id
-        LEFT JOIN fighter_type_skill_access ftsa ON (
-                (ftsa.skill_type_id IS NOT NULL AND ftsa.skill_type_id = cs.skill_type_id)
-                OR (ftsa.custom_skill_type_id IS NOT NULL AND ftsa.custom_skill_type_id = cs.custom_skill_type_id)
-            )
-            AND (
-                (v_custom_fighter_type_id IS NOT NULL AND ftsa.custom_fighter_type_id = v_custom_fighter_type_id)
-                OR (v_custom_fighter_type_id IS NULL AND ftsa.fighter_type_id = v_fighter_type_id)
-            )
-        LEFT JOIN fighter_skill_access_override sao ON sao.fighter_id = get_available_skills.fighter_id
-            AND (sao.skill_type_id = cs.skill_type_id OR sao.custom_skill_type_id = cs.custom_skill_type_id)
-        WHERE (cs.user_id = auth.uid() OR shared.custom_skill_id IS NOT NULL)
-        AND COALESCE(
-            sao.access_level,
-            ftsa.access_level,
-            -- Origin grants apply to standard skill_types only, not custom_skill_type_id
-            CASE
-                WHEN cs.skill_type_id = v_origin_skill_type_id THEN 'primary'
-                ELSE 'none'
-            END,
-            'none'
-        ) != 'denied'
-    ),
-    all_skills AS (
-        SELECT * FROM standard_skills
-        UNION ALL
-        SELECT * FROM visible_custom_skills
-    )
-    SELECT jsonb_build_object(
-        'fighter_id', get_available_skills.fighter_id,
-        'fighter_subtypes', v_fighter_subtypes,
-        'skills', COALESCE(
-            jsonb_agg(
-                jsonb_build_object(
-                    'skill_id', a.skill_id,
-                    'skill_name', a.skill_name,
-                    'is_custom', a.is_custom,
-                    'skill_type_id', a.skill_type_id,
-                    'skill_type_name', a.skill_type_name,
-                    'effective_access_level', a.effective_access_level,
-                    'available', a.available,
-                    'usable_by', to_jsonb(a.usable_by),
-                    'usable', (
-                        a.usable_by IS NULL
-                        OR (NOT v_is_vehicle AND 'fighter' = ANY (a.usable_by))
-                        OR (v_is_vehicle AND 'vehicle' = ANY (a.usable_by))
-                        OR (v_is_walker AND 'walker' = ANY (a.usable_by))
-                    ),
-                    'cost', a.skill_cost,
-                    'available_acquisition_types', CASE
-                        -- Special costs for Legendary Names
-                        WHEN a.legendary_name = TRUE THEN
-                            jsonb_build_array(
-                                jsonb_build_object(
-                                    'type_id', 'selected',
-                                    'name', 'Selected',
-                                    'xp_cost', 6,
-                                    'credit_cost', 5
-                                ),
-                                jsonb_build_object(
-                                    'type_id', 'random',
-                                    'name', 'Random',
-                                    'xp_cost', 3,
-                                    'credit_cost', 5
-                                )
-                            )
-                        -- Regular skill costs. The subtype list is an N23 rule — it omits
-                        -- Gangers and Exotic Beasts, who buy at flat cost off their own
-                        -- table. A rank-based edition has no such split.
-                        WHEN v_cumulative_xp
-                          OR v_fighter_subtypes ?| array['Leader', 'Champion', 'Juve', 'Specialist', 'Crew', 'Prospect', 'Brute', 'Exotic Beast Specialist']
-                        THEN jsonb_build_array(
-                            jsonb_build_object(
-                                'type_id', 'primary_selected',
-                                'name', 'Selected Primary',
-                                'xp_cost', 9,
-                                'credit_cost', 20
-                            ),
-                            jsonb_build_object(
-                                'type_id', 'primary_random',
-                                'name', 'Random Primary',
-                                'xp_cost', 6,
-                                'credit_cost', 20
-                            ),
-                            jsonb_build_object(
-                                'type_id', 'secondary_selected',
-                                'name', 'Selected Secondary',
-                                'xp_cost', 12,
-                                'credit_cost', 35
-                            ),
-                            jsonb_build_object(
-                                'type_id', 'secondary_random',
-                                'name', 'Random Secondary',
-                                'xp_cost', 9,
-                                'credit_cost', 35
-                            ),
-                            jsonb_build_object(
-                                'type_id', 'any_random',
-                                'name', 'Random Any',
-                                'xp_cost', 15,
-                                'credit_cost', 50
-                            )
-                        )
-                        ELSE '[]'::jsonb
-                    END
-                )
-                ORDER BY a.skill_type_name, a.skill_name
-            ),
-            '[]'::jsonb
-        )
-    )
-    INTO v_result
-    FROM all_skills a;
-
-    RETURN v_result;
 END;
 $$;
 
@@ -7279,9 +7030,11 @@ CREATE TABLE public.forum_imported_authors (
 
 CREATE TABLE public.forum_poll_votes (
     post_id uuid NOT NULL,
-    user_id uuid NOT NULL,
+    user_id uuid,
     option smallint NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    imported_author_id uuid,
+    CONSTRAINT forum_poll_votes_one_voter CHECK ((num_nonnulls(user_id, imported_author_id) = 1))
 );
 
 
@@ -7354,7 +7107,7 @@ CREATE TABLE public.forum_posts (
     imported_author_id uuid,
     poll jsonb,
     CONSTRAINT forum_posts_content_length CHECK ((char_length(content) <= 50000)),
-    CONSTRAINT forum_posts_poll_check CHECK (((poll IS NULL) OR ((jsonb_typeof((poll -> 'question'::text)) = 'string'::text) AND (jsonb_typeof((poll -> 'options'::text)) = 'array'::text) AND ((jsonb_array_length((poll -> 'options'::text)) >= 2) AND (jsonb_array_length((poll -> 'options'::text)) <= 10)) AND (jsonb_typeof((poll -> 'multiple'::text)) = 'boolean'::text))))
+    CONSTRAINT forum_posts_poll_check CHECK (((poll IS NULL) OR ((jsonb_typeof((poll -> 'question'::text)) = 'string'::text) AND (jsonb_typeof((poll -> 'options'::text)) = 'array'::text) AND ((jsonb_array_length((poll -> 'options'::text)) >= 2) AND (jsonb_array_length((poll -> 'options'::text)) <= 25)) AND (jsonb_typeof((poll -> 'multiple'::text)) = 'boolean'::text))))
 );
 
 
@@ -8973,14 +8726,6 @@ ALTER TABLE ONLY public.forum_imported_authors
 
 
 --
--- Name: forum_poll_votes forum_poll_votes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.forum_poll_votes
-    ADD CONSTRAINT forum_poll_votes_pkey PRIMARY KEY (post_id, user_id, option);
-
-
---
 -- Name: forum_post_likes forum_post_likes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10519,10 +10264,24 @@ CREATE INDEX forum_article_submissions_reviewed_by_idx ON public.forum_article_s
 
 
 --
+-- Name: forum_poll_votes_imported_author_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX forum_poll_votes_imported_author_key ON public.forum_poll_votes USING btree (imported_author_id, post_id, option);
+
+
+--
 -- Name: forum_poll_votes_user_idx; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX forum_poll_votes_user_idx ON public.forum_poll_votes USING btree (user_id);
+
+
+--
+-- Name: forum_poll_votes_user_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX forum_poll_votes_user_key ON public.forum_poll_votes USING btree (post_id, user_id, option);
 
 
 --
@@ -13421,6 +13180,14 @@ ALTER TABLE ONLY public.forum_article_submissions
 
 ALTER TABLE ONLY public.forum_imported_authors
     ADD CONSTRAINT forum_imported_authors_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: forum_poll_votes forum_poll_votes_imported_author_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.forum_poll_votes
+    ADD CONSTRAINT forum_poll_votes_imported_author_id_fkey FOREIGN KEY (imported_author_id) REFERENCES public.forum_imported_authors(id) ON DELETE CASCADE;
 
 
 --
@@ -16851,7 +16618,7 @@ CREATE POLICY "Users can start threads" ON public.forum_threads FOR INSERT TO au
 CREATE POLICY "Users can take back their poll votes" ON public.forum_poll_votes FOR DELETE TO authenticated USING (((user_id = ( SELECT auth.uid() AS uid)) AND (NOT (EXISTS ( SELECT 1
    FROM (public.forum_posts p
      JOIN public.forum_threads t ON ((t.id = p.thread_id)))
-  WHERE ((p.id = forum_poll_votes.post_id) AND t.is_locked))))));
+  WHERE ((p.id = forum_poll_votes.post_id) AND private.forum_poll_closed(p.poll, t.is_locked)))))));
 
 
 --
