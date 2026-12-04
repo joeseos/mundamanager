@@ -19,7 +19,7 @@ import CampaignTradePaymentFields, {
   type CampaignTradePaymentResource,
   type CampaignTradePaymentValue,
 } from '@/components/campaigns/[id]/campaign-trade-payment-fields'
-import { canMakeOffer, isPaymentKind, type CampaignTrade } from '@/types/campaign-trade'
+import { canMakeOffer, captiveAlignmentNote, isPaymentKind, type CampaignTrade } from '@/types/campaign-trade'
 import type { CampaignResource } from '@/utils/campaigns/resources'
 import type { TradeableStashItem } from '@/utils/campaign-trade-stash'
 
@@ -414,6 +414,7 @@ export default function CampaignTradeModal({
                 }}
                 placeholder={loadingCaptives ? 'Loading captives...' : 'Select captive'}
               />
+              <p className="text-sm text-amber-600">{captiveAlignmentNote}</p>
             </div>
           )}
 
@@ -474,6 +475,12 @@ export default function CampaignTradeModal({
               onChange={(event) => setNote(event.target.value)}
             />
           </div>
+
+          {mode === 'bid' && (
+            <p className="text-sm text-amber-600">
+              This offer is not paid yet. Credits, resources, and items only move if the offer is accepted.
+            </p>
+          )}
         </div>
       }
     />

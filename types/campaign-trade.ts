@@ -51,6 +51,9 @@ export const campaignTradeStatusColors: Record<CampaignTradeStatus, string> = {
   cancelled: 'bg-muted text-muted-foreground',
 };
 
+export const captiveAlignmentNote =
+  'Law Abiding gangs cannot trade captives to Outlaw gangs.';
+
 export const campaignTradeKindLabels: Record<CampaignTradeKind, string> = {
   selling: 'Selling',
   'looking-for': 'Looking for',

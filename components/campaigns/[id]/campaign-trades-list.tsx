@@ -27,6 +27,7 @@ import {
   canMakeOffer,
   campaignTradeStatusColors,
   campaignTradeStatusLabels,
+  captiveAlignmentNote,
   isPaymentKind,
   type CampaignTrade,
   type CampaignTradeItem,
@@ -102,6 +103,54 @@ function confirmCopy(action: PendingTradeAction, trade: CampaignTrade): string {
 
 function cancelTitle(trade: CampaignTrade): string {
   return campaignTradeShape(trade) === 'bid' ? 'Cancel offer' : 'Cancel listing'
+}
+
+function paymentSignature(items: CampaignTradeItem[]): string {
+  return items
+    .filter((item) => isPaymentKind(item.kind) && (item.amount ?? 0) > 0)
+    .map((item) => {
+      if (item.kind === 'credits') return `credits:${item.amount}`
+      if (item.kind === 'reputation') return `reputation:${item.amount}`
+      return `resource:${item.campaign_type_resource_id ?? ''}:${item.campaign_resource_id ?? ''}:${item.amount}`
+    })
+    .sort()
+    .join('|')
+}
+
+function hasItemKind(
+  trade: CampaignTrade | undefined,
+  kind: CampaignTradeItem['kind']
+): boolean {
+  return trade?.items.some((item) => item.kind === kind) ?? false
+}
+
+function listingHasGoods(listing: CampaignTrade): boolean {
+  return listing.items.some((item) => !isPaymentKind(item.kind))
+}
+
+function acceptNoticeLines(
+  trade: CampaignTrade,
+  listing: CampaignTrade | undefined,
+  declinesOtherOffers: boolean
+): string[] {
+  const lines = ['Accepting moves the listed goods and price automatically.']
+  if (declinesOtherOffers) {
+    lines.push('Other open offers on this trade will be declined.')
+  }
+  if (hasItemKind(trade, 'custom') || hasItemKind(listing, 'custom')) {
+    lines.push('Custom terms are recorded only; you settle them at the table.')
+  }
+  if (hasItemKind(trade, 'captive') || hasItemKind(listing, 'captive')) {
+    lines.push(captiveAlignmentNote)
+  }
+  if (
+    listing
+    && listingHasGoods(listing)
+    && paymentSignature(trade.items) !== paymentSignature(listing.items)
+  ) {
+    lines.push("This offer's price differs from the listing.")
+  }
+  return lines
 }
 
 const nestedOfferStatusTextColors: Record<CampaignTradeStatus, string> = {
@@ -594,9 +643,25 @@ export default function CampaignTradesList({
             return true
           }}
           content={
-            <p>
-              {confirmCopy(pending.action, pending.trade)}
-            </p>
+            pending.action === 'accept' ? (
+              <p>
+                {confirmCopy(pending.action, pending.trade)}
+                <span className="mt-2 block space-y-1 text-amber-600">
+                  {acceptNoticeLines(
+                    pending.trade,
+                    trades.find((trade) => trade.id === pending.trade.parent_trade_id),
+                    campaignTradeShape(pending.trade) === 'bid'
+                      || trades.some((trade) => (
+                        trade.parent_trade_id === pending.trade.id && trade.status === 'open'
+                      ))
+                  ).map((line) => (
+                    <span key={line} className="block">{line}</span>
+                  ))}
+                </span>
+              </p>
+            ) : (
+              <p>{confirmCopy(pending.action, pending.trade)}</p>
+            )
           }
         />
       )}

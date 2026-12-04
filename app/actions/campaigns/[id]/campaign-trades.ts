@@ -26,16 +26,49 @@ const TRADE_OUTCOME_MESSAGES: Record<string, string> = {
   trading_disabled: 'Campaign trading is not enabled.',
   captive_unavailable: 'That captive is not available to trade.',
   equipment_unavailable: 'That item is not available to trade.',
-  insufficient_credits: 'Insufficient credits.',
-  insufficient_reputation: 'That gang does not have enough reputation.',
-  insufficient_resources: 'That gang does not have enough of that campaign resource.',
-  alignment_blocked: 'Law Abiding gangs cannot trade captives to Outlaw gangs.',
+  insufficient_credits: 'The paying gang does not have enough credits.',
+  insufficient_reputation: 'The paying gang does not have enough reputation.',
+  insufficient_resources: 'The paying gang does not have enough of that campaign resource.',
   invalid: 'This trade could not be completed.',
 };
 
 function mapOutcome(outcome: string | null): string | null {
   if (outcome === 'ok') return null;
   return TRADE_OUTCOME_MESSAGES[outcome ?? ''] ?? 'Something went wrong.';
+}
+
+function isInsufficientOutcome(
+  outcome: string | null
+): outcome is 'insufficient_credits' | 'insufficient_reputation' | 'insufficient_resources' {
+  return (
+    outcome === 'insufficient_credits'
+    || outcome === 'insufficient_reputation'
+    || outcome === 'insufficient_resources'
+  );
+}
+
+function insufficientBalanceMessage(
+  outcome: 'insufficient_credits' | 'insufficient_reputation' | 'insufficient_resources',
+  payerIsAcceptor: boolean
+): string {
+  const who = payerIsAcceptor ? 'Your gang' : 'The paying gang';
+  if (outcome === 'insufficient_credits') return `${who} does not have enough credits.`;
+  if (outcome === 'insufficient_reputation') return `${who} does not have enough reputation.`;
+  return `${who} does not have enough of that campaign resource.`;
+}
+
+async function acceptPayerIsAcceptor(
+  supabase: UserClient,
+  trade: { parent_trade_id: string | null }
+): Promise<boolean> {
+  if (!trade.parent_trade_id) return true;
+  const { data: listingItems, error } = await supabase
+    .from('campaign_trade_items')
+    .select('kind')
+    .eq('trade_id', trade.parent_trade_id);
+  if (error) return false;
+  const listingHasGoods = (listingItems ?? []).some((item) => !isPaymentKind(item.kind));
+  return !listingHasGoods;
 }
 
 function fail(code: keyof typeof TRADE_OUTCOME_MESSAGES): { success: false; error: string } {
@@ -993,6 +1026,10 @@ export async function acceptCampaignTrade(tradeId: string) {
     });
 
     if (error) throw error;
+    if (isInsufficientOutcome(outcome)) {
+      const payerIsAcceptor = await acceptPayerIsAcceptor(supabase, trade);
+      return { success: false, error: insufficientBalanceMessage(outcome, payerIsAcceptor) };
+    }
     const message = mapOutcome(outcome);
     if (message) return { success: false, error: message };
 
