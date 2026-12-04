@@ -14,7 +14,9 @@ import { updateGangFinancials } from '@/utils/gang-rating-and-wealth';
 import type { FighterEffect } from '@/types/fighter-effect';
 import type { GangTacticsCard } from '@/types/tactics-card';
 import { addFighterInjury, clearRigGlitchesDowntime, deleteFighterInjury } from './fighter-injury';
-import { editFighterStatus, updateFighterDetails, updateFighterXp } from './edit-fighter';
+import { editFighterStatus, updateFighterDetails } from './edit-fighter';
+import { invalidateFighter } from '@/utils/cache-tags';
+import { invalidateBeastOwnerCache } from '@/utils/exotic-beasts';
 import { addGangTacticsCards } from './gang-tactics-cards';
 import { applySelfUpgradesToEquipment } from './equipment';
 import { repairVehicleDamage } from './remove-vehicle-damage';
@@ -299,21 +301,39 @@ async function handleFitBionics(
   };
 }
 
+/**
+ * Adds the XP here rather than through an exported server action, so XP never
+ * changes unlogged: the Train log line carries the before and after.
+ */
 async function handleTrain(ctx: HandlerContext): Promise<HandlerOutcome> {
-  const trained = await updateFighterXp({
-    fighter_id: ctx.performer.id,
-    xp_to_add: TRAIN_XP,
-  });
+  const { supabase, gangId, performer } = ctx;
+  const { data: fighter, error: readError } = await supabase
+    .from('fighters')
+    .select('xp, fighter_pet_id')
+    .eq('id', performer.id)
+    .single();
+  if (readError) {
+    return { outcome: `Failed to award XP: ${readError.message}`, creditsDelta: 0, failed: true };
+  }
+
+  const { error: updateError } = await supabase
+    .from('fighters')
+    .update({ xp: fighter.xp + TRAIN_XP, updated_at: new Date().toISOString() })
+    .eq('id', performer.id)
+    // Errors when RLS lets nothing through, instead of reporting XP that never landed.
+    .select('id')
+    .single();
+  if (updateError) {
+    return { outcome: `Failed to award XP: ${updateError.message}`, creditsDelta: 0, failed: true };
+  }
+
+  invalidateFighter(performer.id, gangId);
+  await invalidateBeastOwnerCache(performer.id, gangId, supabase, fighter.fighter_pet_id ?? null);
 
   return {
-    outcome: trained.success
-      ? `Gained ${TRAIN_XP} XP.`
-      : `Failed to award XP: ${trained.error}`,
+    outcome: `Gained ${TRAIN_XP} XP (${fighter.xp} → ${fighter.xp + TRAIN_XP}).`,
     creditsDelta: 0,
-    changes: trained.success
-      ? [{ fighterId: ctx.performer.id, xpDelta: TRAIN_XP }]
-      : undefined,
-    failed: !trained.success,
+    changes: [{ fighterId: performer.id, xpDelta: TRAIN_XP }],
   };
 }
 

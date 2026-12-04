@@ -72,11 +72,6 @@ interface EditFighterStatusParams {
   captured_by_gang_id?: string | null;
 }
 
-export interface UpdateFighterXpParams {
-  fighter_id: string;
-  xp_to_add: number;
-}
-
 export interface UpdateFighterDetailsParams {
   fighter_id: string;
   fighter_name?: string;
@@ -1136,73 +1131,6 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
 
   } catch (error) {
     console.error('Error in editFighterStatus server action:', error);
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'An unknown error occurred'
-    };
-  }
-}
-
-export async function updateFighterXp(params: UpdateFighterXpParams): Promise<EditFighterResult> {
-  try {
-    const supabase = await createClient();
-    
-    const user = await getAuthenticatedUser(supabase);
-
-    // Get fighter data (RLS will handle permissions)
-    const { data: fighter, error: fighterError } = await supabase
-      .from('fighters')
-      .select('id, gang_id, xp, fighter_name, fighter_pet_id')
-      .eq('id', params.fighter_id)
-      .single();
-
-    if (fighterError || !fighter) {
-      throw new Error('Fighter not found');
-    }
-
-    // Update XP
-    const { data: updatedFighter, error: updateError } = await supabase
-      .from('fighters')
-      .update({ 
-        xp: fighter.xp + params.xp_to_add,
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', params.fighter_id)
-      .select('id, xp')
-      .single();
-
-    if (updateError) throw updateError;
-
-    // Log XP change
-    try {
-      await logFighterAction({
-        gang_id: fighter.gang_id,
-        fighter_id: params.fighter_id,
-        fighter_name: fighter.fighter_name,
-        action_type: 'fighter_xp_changed',
-        old_value: fighter.xp,
-        new_value: updatedFighter.xp,
-        user_id: user.id
-      });
-    } catch (logError) {
-      console.error('Failed to log fighter XP change:', logError);
-    }
-
-    // Invalidate cache - surgical XP-only invalidation
-    revalidateTag(TAGS.fighter(params.fighter_id), { expire: 0 });
-    invalidateGang(fighter.gang_id);
-    await invalidateBeastOwnerCache(params.fighter_id, fighter.gang_id, supabase, fighter.fighter_pet_id ?? null);
-
-    return {
-      success: true,
-      data: { 
-        fighter: updatedFighter,
-        xp: updatedFighter.xp,
-        total_xp: updatedFighter.xp
-      }
-    };
-  } catch (error) {
-    console.error('Error updating fighter XP:', error);
     return {
       success: false,
       error: error instanceof Error ? error.message : 'An unknown error occurred'
