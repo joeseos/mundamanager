@@ -288,7 +288,8 @@ export async function POST(request: Request) {
           effect_name: body.effect_name,
           fighter_effect_category_id: body.fighter_effect_category_id || null,
           type_specific_data: typeSpecificData,
-          sort_order: body.sort_order ?? null
+          sort_order: body.sort_order ?? null,
+          edition_id: body.edition_id
         })
         .select()
         .single();

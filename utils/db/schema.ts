@@ -160,7 +160,7 @@ export const fighterGangLegacy = pgTable('fighter_gang_legacy', {
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
   name: text('name'),
   fighter_type_id: uuid('fighter_type_id'),
-  edition_id: uuid('edition_id'),
+  edition_id: uuid('edition_id').notNull(),
 });
 
 export const fighterTypes = pgTable('fighter_types', {
@@ -195,7 +195,7 @@ export const fighterTypes = pgTable('fighter_types', {
   is_spyrer: boolean('is_spyrer').default(false),
   delegation_cost: numeric('delegation_cost', { mode: 'number' }),
   is_dramatis_personae: boolean('is_dramatis_personae').default(false).notNull(),
-  edition_id: uuid('edition_id'),
+  edition_id: uuid('edition_id').notNull(),
   save: numeric('save', { mode: 'number' }),
   fighter_subtypes: json('fighter_subtypes').default(sql`'[]'::jsonb`).notNull(),
   starting_xp: numeric('starting_xp', { mode: 'number' }),
@@ -380,7 +380,7 @@ export const equipment = pgTable('equipment', {
   is_editable: boolean('is_editable').default(false),
   grants_equipment: json('grants_equipment'),
   is_consumable: boolean('is_consumable').default(false),
-  edition_id: uuid('edition_id'),
+  edition_id: uuid('edition_id').notNull(),
   trade_points: text('trade_points').default(sql`'0'::text`).notNull(),
   stash_only: boolean('stash_only').default(false).notNull(),
 });
@@ -477,7 +477,7 @@ export const skillTypes = pgTable('skill_types', {
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
   name: text('name').notNull(),
   legendary_name: boolean('legendary_name').default(false).notNull(),
-  edition_id: uuid('edition_id'),
+  edition_id: uuid('edition_id').notNull(),
 });
 
 export const skills = pgTable('skills', {
@@ -535,7 +535,7 @@ export const fighterEffectTypes = pgTable('fighter_effect_types', {
   fighter_effect_category_id: uuid('fighter_effect_category_id'),
   type_specific_data: json('type_specific_data'),
   sort_order: numeric('sort_order', { mode: 'number' }),
-  edition_id: uuid('edition_id'),
+  edition_id: uuid('edition_id').notNull(),
 });
 
 export const fighterEffectTypeModifiers = pgTable('fighter_effect_type_modifiers', {
@@ -618,7 +618,7 @@ export const alliances = pgTable('alliances', {
   strong_alliance: uuid('strong_alliance'),
   id: uuid('id').defaultRandom().primaryKey(),
   alliance_crew_name: text('alliance_crew_name'),
-  edition_id: uuid('edition_id'),
+  edition_id: uuid('edition_id').notNull(),
   tithe_cost: numeric('tithe_cost', { mode: 'number' }),
 });
 
@@ -628,7 +628,7 @@ export const gangAffiliation = pgTable('gang_affiliation', {
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
   name: text('name'),
   fighter_type_id: uuid('fighter_type_id'),
-  edition_id: uuid('edition_id'),
+  edition_id: uuid('edition_id').notNull(),
 });
 
 export const gangOriginCategories = pgTable('gang_origin_categories', {
@@ -644,7 +644,7 @@ export const gangOrigins = pgTable('gang_origins', {
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
   origin_name: text('origin_name'),
   gang_origin_category_id: uuid('gang_origin_category_id'),
-  edition_id: uuid('edition_id'),
+  edition_id: uuid('edition_id').notNull(),
 });
 
 export const gangTypes = pgTable('gang_types', {
@@ -656,7 +656,7 @@ export const gangTypes = pgTable('gang_types', {
   trading_post_type_id: uuid('trading_post_type_id'),
   affiliation: boolean('affiliation').default(false),
   gang_origin_category_id: uuid('gang_origin_category_id'),
-  edition_id: uuid('edition_id'),
+  edition_id: uuid('edition_id').notNull(),
   parent_gang_type_id: uuid('parent_gang_type_id'),
   parent_gang_type_name: text('parent_gang_type_name'),
 });
@@ -705,7 +705,7 @@ export const campaignTypes = pgTable('campaign_types', {
   description: text('description'),
   image_url: text('image_url'),
   trading_posts: json('trading_posts').$type<string[]>(),
-  edition_id: uuid('edition_id'),
+  edition_id: uuid('edition_id').notNull(),
   phases: json('phases').$type<string[]>(),
 });
 
@@ -798,7 +798,7 @@ export const tradingPostTypes = pgTable('trading_post_types', {
   trading_post_name: text('trading_post_name'),
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
-  edition_id: uuid('edition_id'),
+  edition_id: uuid('edition_id').notNull(),
 });
 
 export const customTradingPosts = pgTable('custom_trading_posts', {
@@ -808,7 +808,7 @@ export const customTradingPosts = pgTable('custom_trading_posts', {
   user_id: uuid('user_id').notNull(),
   custom_trading_post_name: text('custom_trading_post_name').notNull(),
   description: text('description'),
-  edition_id: uuid('edition_id'),
+  edition_id: uuid('edition_id').notNull(),
 });
 
 export const campaignAllegiances = pgTable('campaign_allegiances', {
@@ -878,7 +878,7 @@ export const gangSubtypeTypes = pgTable('gang_subtype_types', {
   subtype: text('subtype'),
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
-  edition_id: uuid('edition_id'),
+  edition_id: uuid('edition_id').notNull(),
 });
 
 export const profiles = pgTable('profiles', {
@@ -953,7 +953,7 @@ export const liveBattles = pgTable('live_battles', {
   campaign_battle_id: uuid('campaign_battle_id'),
   round: integer('round').default(1).notNull(),
   claimed_territory: text('claimed_territory'),
-  edition_id: uuid('edition_id'),
+  edition_id: uuid('edition_id').notNull(),
   deployment_id: uuid('deployment_id'),
   objective_id: uuid('objective_id'),
   crew_selection_id: uuid('crew_selection_id'),
@@ -998,7 +998,7 @@ export const territories = pgTable('territories', {
   territory_name: text('territory_name').notNull(),
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
   playing_card: text('playing_card'),
-  edition_id: uuid('edition_id'),
+  edition_id: uuid('edition_id').notNull(),
   credits: numeric('credits', { mode: 'number' }),
   controlled_gang_type_id: uuid('controlled_gang_type_id'),
   controlled_credits: numeric('controlled_credits', { mode: 'number' }),
@@ -1011,7 +1011,7 @@ export const scenarios = pgTable('scenarios', {
   campaign_type_id: uuid('campaign_type_id'),
   scenario_tags: text('scenario_tags'),
   scenario_number: numeric('scenario_number', { mode: 'number' }),
-  edition_id: uuid('edition_id'),
+  edition_id: uuid('edition_id').notNull(),
 });
 
 export const campaignBattles = pgTable('campaign_battles', {
@@ -1111,7 +1111,7 @@ export const customCollections = pgTable('custom_collections', {
   name: text('name').notNull(),
   description: text('description'),
   items: json('items').$type<CollectionItem[]>().default(sql`'[]'::jsonb`).notNull(),
-  edition_id: uuid('edition_id'),
+  edition_id: uuid('edition_id').notNull(),
 });
 
 export const forumCategories = pgTable('forum_categories', {

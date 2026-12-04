@@ -1097,7 +1097,8 @@ export async function PATCH(request: Request) {
                 effect_name: effect.effect_name,
                 fighter_effect_category_id: effect.fighter_effect_category_id,
                 type_specific_data: effect.type_specific_data || { equipment_id: id },
-                sort_order: effect.sort_order ?? null
+                sort_order: effect.sort_order ?? null,
+                edition_id
               })
               .select()
               .single();
@@ -1134,7 +1135,8 @@ export async function PATCH(request: Request) {
                 effect_name: effect.effect_name,
                 fighter_effect_category_id: effect.fighter_effect_category_id,
                 type_specific_data: effect.type_specific_data || { equipment_id: id },
-                sort_order: effect.sort_order ?? null
+                sort_order: effect.sort_order ?? null,
+                edition_id
               })
               .eq('id', effect.id);
             
