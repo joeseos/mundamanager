@@ -105,7 +105,7 @@ const discounted = (cost: number, discount: number) => Math.max(cost - discount,
 
 /** I'll Use the Good Stuff: +1 to the escort roll per 50 credits, past the Doc discount. +3 already makes every roll a 4. */
 export const GOOD_STUFF_COST_PER_STEP = 50;
-export const MAX_GOOD_STUFF = 3;
+const MAX_GOOD_STUFF = 3;
 
 export const medicalEscortCost = (performer: PostCycleFighter, goodStuff = 0): number =>
   discounted(MEDICAL_ESCORT_COST, postCycleDiscount(performer, 'medical_escort')) +
@@ -568,15 +568,16 @@ export function validatePostCycleAssignment(
         issues.push(`${label} cannot take that fighter to the Doc.`);
       } else if (assignment.action === 'medical_escort' && !hasCriticalInjury(target)) {
         issues.push(`${target.fighter_name} has no Critical Injury to treat.`);
+      } else if (assignment.action === 'medical_escort') {
+        const goodStuff = assignment.goodStuff ?? 0;
+        if (!(Number.isInteger(goodStuff) && goodStuff >= 0 && goodStuff <= MAX_GOOD_STUFF)) {
+          issues.push(`Good Stuff can add +0 to +${MAX_GOOD_STUFF}.`);
+        }
       } else if (assignment.action === 'fit_bionics') {
         const removable = new Set(removableLastingInjuriesOf(target).map((e) => e.id));
         if (assignment.injuryIds.length === 0 || !assignment.injuryIds.every((id) => removable.has(id))) {
           issues.push(`Choose Lasting Injuries that ${target.fighter_name} has.`);
         }
-      }
-      const goodStuff = assignment.action === 'medical_escort' ? (assignment.goodStuff ?? 0) : 0;
-      if (!(Number.isInteger(goodStuff) && goodStuff >= 0 && goodStuff <= MAX_GOOD_STUFF)) {
-        issues.push(`Good Stuff can add +0 to +${MAX_GOOD_STUFF}.`);
       }
       break;
     }

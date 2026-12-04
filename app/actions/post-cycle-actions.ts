@@ -559,7 +559,7 @@ async function runHandler(
     case 'medical_escort': {
       const goodStuff = assignment.goodStuff ?? 0;
       const outcome = await handleMedicalEscort(ctx, goodStuff);
-      if (goodStuff > 0) outcome.outcome = `Used the Good Stuff (+${goodStuff}). ${outcome.outcome}`;
+      if (goodStuff > 0 && !outcome.failed) outcome.outcome = `Used the Good Stuff (+${goodStuff}). ${outcome.outcome}`;
       return outcome;
     }
     case 'fit_bionics':
