@@ -21,6 +21,7 @@ import {
   CONNECTED_TRADE_POINTS,
   ENHANCE_WEAPON_EQUIPMENT_ID,
   FIT_BIONICS_COST_PER_INJURY,
+  GOOD_STUFF_COST_PER_STEP,
   POST_CYCLE_ACTIONS,
   SUIT_EVOLUTION_KILL_COST,
   TRAIN_XP,
@@ -95,9 +96,14 @@ interface RowState {
   /** Enhance Weapon: the fighter's weapon and the upgrade it gets. */
   weaponId?: string;
   upgradeId?: string;
+  /** Medical Escort: the +1s bought with I'll Use the Good Stuff. */
+  goodStuff?: number;
   /** Suit Evolution: one Combobox value per pick, in order; see evolutionPick. */
   evolutions?: string[];
 }
+
+/** What each Good Stuff step buys on the D6 (1 Complications, 2-3 Stabilised, 4-6 Full Recovery). */
+const GOOD_STUFF_OPTIONS = ['no Complications', '5 in 6 Full Recovery', 'Full Recovery'] as const;
 
 /** A Suit Evolution Combobox value: CLEAR_GLITCHES, or "<item id>:<upgrade id>". */
 const CLEAR_GLITCHES = 'clear_glitches';
@@ -109,10 +115,10 @@ const evolutionPick = (value: string): SuitEvolutionPick => {
 
 /** Null while the row still lacks a pick its action needs. */
 function toAssignment(fighterId: string, row: RowState): PostCycleAssignment | null {
-  const { action, targetFighterId, injuryIds, tacticsCard, damageIds, weaponId, upgradeId, evolutions } = row;
+  const { action, targetFighterId, injuryIds, tacticsCard, damageIds, weaponId, upgradeId, evolutions, goodStuff } = row;
   switch (action) {
     case 'medical_escort':
-      return targetFighterId ? { fighterId, action, targetFighterId } : null;
+      return targetFighterId ? { fighterId, action, targetFighterId, goodStuff } : null;
     case 'fit_bionics':
       return targetFighterId && injuryIds.length > 0
         ? { fighterId, action, targetFighterId, injuryIds }
@@ -544,6 +550,14 @@ export default function PostCycleActions({
     const isDocAction = assignment.action === 'medical_escort' || assignment.action === 'fit_bionics';
     const credits =
       delta !== 0 ? `${delta > 0 ? '+' : ''}${delta} credits` : isDocAction ? '0 credits' : null;
+    if (assignment.action === 'medical_escort' && assignment.goodStuff) {
+      return (
+        <>
+          <span className="block">{credits}</span>
+          <span className="block">+{assignment.goodStuff} to roll</span>
+        </>
+      );
+    }
     if (assignment.action === 'visit_chop_shop') {
       const vehicle = fighterById.get(assignment.fighterId);
       const repaired = vehicle
@@ -791,6 +805,21 @@ export default function PostCycleActions({
                           onValueChange={(id) => setRow(fighter.id, { targetFighterId: id || undefined })}
                           placeholder="Critically Injured fighter"
                           noResultsText="No fighter has a Critical Injury"
+                          clearable
+                          disabled={!canEdit || applying}
+                        />
+                      )}
+
+                      {row?.action === 'medical_escort' && (
+                        <Combobox
+                          options={GOOD_STUFF_OPTIONS.map((hint, i) => ({
+                            value: String(i + 1),
+                            label: <span>Good Stuff +{i + 1} - {(i + 1) * GOOD_STUFF_COST_PER_STEP} credits, {hint}</span>,
+                            displayValue: `Good Stuff +${i + 1}`,
+                          }))}
+                          value={row.goodStuff ? String(row.goodStuff) : ''}
+                          onValueChange={(value) => setRow(fighter.id, { goodStuff: Number(value) || undefined })}
+                          placeholder="No Good Stuff"
                           clearable
                           disabled={!canEdit || applying}
                         />

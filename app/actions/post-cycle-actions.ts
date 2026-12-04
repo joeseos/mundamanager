@@ -153,16 +153,18 @@ async function findInjuryTypeId(
  * The D6 at the Doc. Complications kills the patient, Stabilised swaps the
  * Critical Injury for a 51-56 Lasting Injury, Full Recovery just clears it.
  */
-async function handleMedicalEscort(ctx: HandlerContext): Promise<HandlerOutcome> {
+async function handleMedicalEscort(ctx: HandlerContext, goodStuff: number): Promise<HandlerOutcome> {
   const { supabase, editionSlug } = ctx;
   const target = ctx.target!;
   // Validation only accepts a patient with a Critical Injury.
   const criticalInjury = criticalInjuriesOf(target)[0];
-  const escortCost = -medicalEscortCost(ctx.performer);
+  const escortCost = -medicalEscortCost(ctx.performer, goodStuff);
 
-  const total = rollD6();
-  const escortResult = resolveMedicalEscort(total)!;
-  const roll = { total, dice: [total] };
+  // The D6 stays in dice, so the log shows what the Good Stuff added.
+  const die = rollD6();
+  const total = die + goodStuff;
+  const escortResult = resolveMedicalEscort(Math.min(total, 6))!;
+  const roll = { total, dice: [die] };
 
   if (escortResult === 'Complications') {
     // Validation only lets a living fighter be the patient, so this toggle kills.
@@ -554,8 +556,12 @@ async function runHandler(
   assignment: PostCycleAssignment
 ): Promise<HandlerOutcome> {
   switch (assignment.action) {
-    case 'medical_escort':
-      return handleMedicalEscort(ctx);
+    case 'medical_escort': {
+      const goodStuff = assignment.goodStuff ?? 0;
+      const outcome = await handleMedicalEscort(ctx, goodStuff);
+      if (goodStuff > 0) outcome.outcome = `Used the Good Stuff (+${goodStuff}). ${outcome.outcome}`;
+      return outcome;
+    }
     case 'fit_bionics':
       return handleFitBionics(ctx, assignment.injuryIds);
     case 'train':
