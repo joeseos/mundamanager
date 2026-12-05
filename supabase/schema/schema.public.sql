@@ -5575,6 +5575,7 @@ CREATE TABLE public.campaign_trades (
     CONSTRAINT campaign_trades_bid_has_counterparty CHECK (((parent_trade_id IS NULL) OR (counterparty_gang_id IS NOT NULL))),
     CONSTRAINT campaign_trades_not_own_counterparty CHECK (((counterparty_gang_id IS NULL) OR (proposer_gang_id <> counterparty_gang_id))),
     CONSTRAINT campaign_trades_not_self CHECK ((parent_trade_id IS DISTINCT FROM id)),
+    CONSTRAINT campaign_trades_note_length CHECK (((note IS NULL) OR (char_length(note) <= 400))),
     CONSTRAINT campaign_trades_status_check CHECK ((status = ANY (ARRAY['open'::text, 'fulfilled'::text, 'declined'::text, 'cancelled'::text]))),
     CONSTRAINT campaign_trades_title_length CHECK (((char_length(btrim((title)::text)) >= 1) AND (char_length(btrim((title)::text)) <= 100)))
 );
