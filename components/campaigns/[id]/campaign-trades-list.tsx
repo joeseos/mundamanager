@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -19,7 +20,6 @@ import {
   cancelCampaignTrade,
   declineCampaignTrade,
 } from '@/app/actions/campaigns/[id]/campaign-trades'
-import CampaignTradeModal from '@/components/campaigns/[id]/campaign-trade-modal'
 import {
   campaignTradeKind,
   campaignTradeKindLabels,
@@ -35,6 +35,7 @@ import {
   type CampaignTradeStatus,
 } from '@/types/campaign-trade'
 
+const CampaignTradeModal = dynamic(() => import('@/components/campaigns/[id]/campaign-trade-modal'), { ssr: false })
 const STATUS_OPTIONS: CampaignTradeStatus[] = ['open', 'fulfilled', 'declined', 'cancelled']
 const KIND_OPTIONS: CampaignTradeKind[] = ['selling', 'looking-for', 'direct', 'return', 'bid']
 const groupsPerPage = 10

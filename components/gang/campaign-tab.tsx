@@ -22,6 +22,7 @@ import { GiHandcuffs } from "react-icons/gi";
 import type { CampaignRole } from "@/types/campaign";
 import { Button } from "@/components/ui/button";
 import type { FighterProps } from "@/types/fighter";
+import { fighterLockedInTradeNote } from "@/types/campaign-trade";
 
 function getSubtypeRank(subtypes: string[] | null | undefined, editionSlug?: string | null) {
   const rank = getFighterSubtypeSortRank(subtypes, editionSlug);
@@ -65,6 +66,8 @@ interface GangTerritoriesProps {
   capturedFighters?: FighterProps[];
   /** Set for users who can edit the gang */
   onRequestReturn?: (fighter: FighterProps) => void;
+  /** Captives in open campaign trades */
+  lockedFighterIds?: Set<string>;
 }
 
 
@@ -106,6 +109,7 @@ export default function GangTerritories({
   editionSlug = null,
   capturedFighters = [],
   onRequestReturn,
+  lockedFighterIds,
 }: GangTerritoriesProps) {
   const [selectedBattleReport, setSelectedBattleReport] = useState<GangBattleLog | null>(null);
 
@@ -571,7 +575,14 @@ export default function GangTerritories({
                       </Link>
                     </div>
                     {onRequestReturn && (
-                      <Button size="sm" variant="outline" className="shrink-0" onClick={() => onRequestReturn(fighter)}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="shrink-0"
+                        disabled={lockedFighterIds?.has(fighter.id)}
+                        title={lockedFighterIds?.has(fighter.id) ? fighterLockedInTradeNote : undefined}
+                        onClick={() => onRequestReturn(fighter)}
+                      >
                         Ransom
                       </Button>
                     )}

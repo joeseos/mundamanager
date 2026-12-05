@@ -16,6 +16,7 @@ export interface CampaignTradeItem {
   id: string;
   kind: CampaignTradeItemKind;
   giving_gang_id: string;
+  fighter_id: string | null;
   amount: number | null;
   campaign_type_resource_id: string | null;
   campaign_resource_id: string | null;
@@ -51,6 +52,18 @@ export const campaignTradeStatusColors: Record<CampaignTradeStatus, string> = {
   declined: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
   cancelled: 'bg-muted text-muted-foreground',
 };
+
+export const fighterLockedInTradeNote = 'This fighter is listed in an open campaign trade.';
+
+/** Fighters (captives) in open trades: their items stay locked until the trade resolves. */
+export function tradeLockedFighterIds(trades: CampaignTrade[]): Set<string> {
+  return new Set(
+    trades
+      .filter((trade) => trade.status === 'open')
+      .flatMap((trade) => trade.items.map((item) => item.fighter_id))
+      .filter((id): id is string => !!id)
+  );
+}
 
 export const captiveAlignmentNote =
   'Law Abiding gangs cannot normally trade captives to Outlaw gangs.';

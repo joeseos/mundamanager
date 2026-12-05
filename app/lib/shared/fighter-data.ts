@@ -12,6 +12,8 @@ import {
 import { assembleFighterView, selectGangFighterIndex } from '@/utils/gang-assembly';
 import { fighterTotalCost, vehicleCost, type VehicleCostRows } from '@/utils/fighter-cost';
 import { isUuid } from '@/utils/uuid';
+import { getCampaignTrades } from '@/app/lib/campaigns/[id]/get-campaign-data';
+import { tradeLockedFighterIds } from '@/types/campaign-trade';
 
 // =============================================================================
 // BASE DATA FUNCTIONS - Drizzle reads over the direct connection (utils/db)
@@ -244,6 +246,10 @@ export async function getFighterPageData(fighterId: string) {
 
   // Campaign data already processed and includes trading post names (from getGangCampaigns)
   const campaigns = gangCampaigns;
+  const acceptedCampaign = campaigns.find((campaign) => campaign.status === 'ACCEPTED');
+  const lockedInTrade = acceptedCampaign
+    ? tradeLockedFighterIds(await getCampaignTrades(acceptedCampaign.campaign_id, 100)).has(fighterId)
+    : false;
 
   // Custom fighter type gang info is embedded in fighterBasic via the FK join
   const customFighterTypeInfo = fighterBasic.custom_fighter_type ?? null;
@@ -274,6 +280,7 @@ export async function getFighterPageData(fighterId: string) {
       is_spyrer: fighter.is_spyrer,
       is_vehicle: isVehicle,
       edition_slug: fighterEditionSlug,
+      locked_in_trade: lockedInTrade,
       fighter_type: {
         fighter_type_id: fighter.fighter_type_id || fighterBasic.custom_fighter_type_id || '',
         fighter_type: fighter.fighter_type,

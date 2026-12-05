@@ -30,8 +30,8 @@ import type { FighterEffect } from '@/types/fighter';
 import { hasKilledStatusFlag, countsTowardRating } from '@/utils/fighter-status';
 import { hasVehicles, hasGangTacticsCards, hasPostCycleActions } from '@/types/edition';
 import CampaignTradesList from '@/components/campaigns/[id]/campaign-trades-list';
-import CampaignTradeModal, { type ReturnCaptive } from '@/components/campaigns/[id]/campaign-trade-modal';
-import type { CampaignTrade } from '@/types/campaign-trade';
+import type { ReturnCaptive } from '@/components/campaigns/[id]/campaign-trade-modal';
+import { tradeLockedFighterIds, type CampaignTrade } from '@/types/campaign-trade';
 import { Button } from '@/components/ui/button';
 
 const FighterXpModal = dynamic(
@@ -39,6 +39,7 @@ const FighterXpModal = dynamic(
   { ssr: false }
 );
 const PostCycleActions = dynamic(() => import('@/components/gang/post-cycle-actions'), { ssr: false });
+const CampaignTradeModal = dynamic(() => import('@/components/campaigns/[id]/campaign-trade-modal'), { ssr: false });
 
 interface GangPageContentProps {
   initialGangData: any; // We'll type this properly based on the processed data structure
@@ -651,6 +652,8 @@ export default function GangPageContent({
     }
   }, [isResurrectSubmitting, resurrectModalFighter]);
 
+  const lockedFighterIds = useMemo(() => tradeLockedFighterIds(campaignTrades), [campaignTrades]);
+
   const fighterCardModalsValue = useMemo(
     () => ({
       openXpModal,
@@ -658,10 +661,11 @@ export default function GangPageContent({
       openVehicleDamageModal,
       rescueFighter,
       resurrectFighter,
+      lockedFighterIds,
       openActionMenuFighterId,
       setOpenActionMenuFighterId,
     }),
-    [openXpModal, openInjuryModal, openVehicleDamageModal, rescueFighter, resurrectFighter, openActionMenuFighterId, setOpenActionMenuFighterId]
+    [openXpModal, openInjuryModal, openVehicleDamageModal, rescueFighter, resurrectFighter, lockedFighterIds, openActionMenuFighterId, setOpenActionMenuFighterId]
   );
 
   const gangCampaigns = gangData.processedData.campaigns || [];
@@ -798,6 +802,7 @@ export default function GangPageContent({
             gangId={gangId}
             campaigns={gangData.processedData.campaigns || []}
             editionSlug={gangData.processedData.edition_slug}
+            lockedFighterIds={lockedFighterIds}
             capturedFighters={gangData.processedData.fighters.filter(
               (fighter) => fighter.captured && fighter.captured_by_gang_id && !fighter.killed && !fighter.enslaved
             )}

@@ -1,5 +1,6 @@
 'use server'
 
+import { fighterLockedInTradeNote } from '@/types/campaign-trade';
 import { TAGS, invalidateGang, invalidateFighter, invalidateGangOverview, invalidateGangCampaignMembership, invalidateGangFinancials, invalidateCampaignResources } from '@/utils/cache-tags';
 import { createClient } from "@/utils/supabase/server";
 
@@ -204,7 +205,6 @@ interface EditFighterResult {
   };
 }
 
-const FIGHTER_LOCKED_IN_TRADE = 'This fighter is listed in an open campaign trade.';
 
 async function fighterLockedInTrade(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -254,7 +254,7 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
     }
 
     if (await fighterLockedInTrade(supabase, params.fighter_id)) {
-      return { success: false, error: FIGHTER_LOCKED_IN_TRADE };
+      return { success: false, error: fighterLockedInTradeNote };
     }
 
     // Get gang information
