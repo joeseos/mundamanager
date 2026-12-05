@@ -59,7 +59,7 @@ export const campaignTradeKindLabels: Record<CampaignTradeKind, string> = {
   selling: 'Selling',
   'looking-for': 'Looking for',
   direct: 'Selling: direct',
-  return: 'Captive return',
+  return: 'Ransom offer',
   bid: 'Offer',
 };
 

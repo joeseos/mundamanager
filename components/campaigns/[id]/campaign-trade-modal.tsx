@@ -135,7 +135,7 @@ export default function CampaignTradeModal({
     mode === 'bid' && listing
       ? listing.title
       : mode === 'return' && returnCaptive
-        ? `Return: ${returnCaptive.fighterName}`
+        ? defaultRansomTitle(returnCaptive.fighterName)
         : ''
   )
   const [note, setNote] = useState('')
@@ -271,19 +271,19 @@ export default function CampaignTradeModal({
     : mode === 'looking-for'
       ? 'Looking for goods and services'
       : mode === 'return'
-        ? 'Request Return'
+        ? 'Ransom'
         : 'Make an offer'
   const helper = mode === 'sell'
     ? 'Offer equipment, a captive, or custom terms to a specific gang, or leave Counterparty as Everyone for others to make an offer.'
     : mode === 'looking-for'
       ? "Describe what you want and what you'll pay. Other gangs make an offer with the goods or service."
       : mode === 'return' && returnCaptive
-        ? `Ask ${returnCaptive.captorGangName} to return ${returnCaptive.fighterName}. The payment moves when they accept.`
+        ? `Offer ${returnCaptive.captorGangName} a ransom to release ${returnCaptive.fighterName}. Nothing is paid until they accept.`
         : undefined
   const confirmText = mode === 'bid'
     ? 'Make an offer'
     : mode === 'return'
-      ? 'Send request'
+      ? 'Send offer'
       : 'Post listing'
   const titleField = (
     <div className="space-y-1">
@@ -359,7 +359,7 @@ export default function CampaignTradeModal({
           toast.error(result.error ?? 'Failed to post trade')
           return false
         }
-        toast.success(mode === 'bid' ? 'Offer placed' : mode === 'return' ? 'Return requested' : 'Listing posted')
+        toast.success(mode === 'bid' ? 'Offer placed' : mode === 'return' ? 'Ransom offered' : 'Listing posted')
         await queryClient.invalidateQueries({ queryKey: ['campaign-trades', campaignId] })
         await queryClient.invalidateQueries({ queryKey: ['gang-captives'] })
         await queryClient.invalidateQueries({ queryKey: ['gang-tradeable-stash'] })
