@@ -205,7 +205,6 @@ interface EditFighterResult {
   };
 }
 
-
 async function fighterLockedInTrade(
   supabase: Awaited<ReturnType<typeof createClient>>,
   fighterId: string
