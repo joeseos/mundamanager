@@ -246,7 +246,7 @@ export async function getFighterPageData(fighterId: string) {
 
   // Campaign data already processed and includes trading post names (from getGangCampaigns)
   const campaigns = gangCampaigns;
-  // Only captives are traded, so only a captured fighter can be locked
+  // A trade can only include a fighter as a captive, so only captured fighters can be locked
   const acceptedCampaign = fighter.captured && campaigns.find((campaign) => campaign.status === 'ACCEPTED');
   const lockedInTrade = acceptedCampaign
     ? tradeLockedFighterIds(await getCampaignTrades(acceptedCampaign.campaign_id, 100)).has(fighterId)
