@@ -521,12 +521,15 @@ export default function GangTerritories({
           <h3 className="text-xl md:text-2xl font-bold mb-4">
             Captured Fighters
           </h3>
-          {captives.length === 0 ? (
+          {captives.length === 0 && capturedFighters.length === 0 && (
             <p className="text-muted-foreground italic text-sm">
-              No fighters are currently held captive by this gang.
+              No fighters are currently held captive.
             </p>
-          ) : (
+          )}
+          <div className="space-y-3">
+          {captives.length > 0 && (
             <div className="border rounded-lg p-3 bg-muted/30">
+              <p className="text-sm font-medium mb-2">Held by this gang</p>
               <ul className="flex flex-wrap items-center gap-1.5">
                 <GiHandcuffs className="h-4 w-4 shrink-0 text-red-500" />
                 {captives.map((c) => (
@@ -550,7 +553,7 @@ export default function GangTerritories({
             </div>
           )}
           {capturedFighters.length > 0 && (
-            <div className="mt-3 border rounded-lg p-3 bg-muted/30">
+            <div className="border rounded-lg p-3 bg-muted/30">
               <p className="text-sm font-medium mb-2">Held by other gangs</p>
               <ul className="space-y-2">
                 {capturedFighters.map((fighter) => (
@@ -573,6 +576,7 @@ export default function GangTerritories({
               </ul>
             </div>
           )}
+          </div>
         </div>
       )}
 
