@@ -10,11 +10,12 @@ export type CampaignTradeItemKind =
 
 export type CampaignTradeShape = 'direct' | 'listing' | 'bid';
 
-export type CampaignTradeKind = 'selling' | 'looking-for' | 'direct' | 'bid';
+export type CampaignTradeKind = 'selling' | 'looking-for' | 'direct' | 'return' | 'bid';
 
 export interface CampaignTradeItem {
   id: string;
   kind: CampaignTradeItemKind;
+  giving_gang_id: string;
   amount: number | null;
   campaign_type_resource_id: string | null;
   campaign_resource_id: string | null;
@@ -58,6 +59,7 @@ export const campaignTradeKindLabels: Record<CampaignTradeKind, string> = {
   selling: 'Selling',
   'looking-for': 'Looking for',
   direct: 'Selling: direct',
+  return: 'Captive return',
   bid: 'Offer',
 };
 
@@ -85,7 +87,13 @@ export function canMakeOffer(
 export function campaignTradeKind(trade: CampaignTrade): CampaignTradeKind {
   const shape = campaignTradeShape(trade);
   if (shape === 'bid') return 'bid';
-  if (shape === 'direct') return 'direct';
+  if (shape === 'direct') {
+    // A captive's owner asking for it back: the counterparty (captor) gives the goods
+    const returnRequest = trade.items.some(
+      (item) => !isPaymentKind(item.kind) && item.giving_gang_id === trade.counterparty_gang_id
+    );
+    return returnRequest ? 'return' : 'direct';
+  }
   const hasGoods = trade.items.some((item) => !isPaymentKind(item.kind));
   return hasGoods ? 'selling' : 'looking-for';
 }

@@ -192,6 +192,7 @@ export interface GangFighter {
   captured: boolean;
   free_skill: boolean;
   image_url?: string;
+  captured_by_gang_id?: string | null;
   captured_by_gang_name?: string;
   owner_id?: string;
   owner_name?: string;

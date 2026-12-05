@@ -56,9 +56,16 @@ function insufficientBalanceMessage(
 
 async function acceptPayerIsAcceptor(
   supabase: UserClient,
-  trade: { parent_trade_id: string | null }
+  trade: {
+    parent_trade_id: string | null;
+    counterparty_gang_id: string | null;
+    campaign_trade_items?: Array<{ kind: string; giving_gang_id: string }> | null;
+  }
 ): Promise<boolean> {
-  if (!trade.parent_trade_id) return true;
+  if (!trade.parent_trade_id) {
+    const credits = trade.campaign_trade_items?.find((item) => item.kind === 'credits');
+    return credits?.giving_gang_id === trade.counterparty_gang_id;
+  }
   const { data: listingItems, error } = await supabase
     .from('campaign_trade_items')
     .select('kind')
@@ -567,12 +574,14 @@ async function lockedItemExists(
 
 async function loadCaptiveGoods(
   supabase: UserClient,
-  fighterId: string,
-  givingGangId: string
-): Promise<{ error: string } | { fighterId: string; description: string }> {
+  fighterId: string
+): Promise<
+  | { error: string }
+  | { fighterId: string; description: string; ownerGangId: string; captorGangId: string }
+> {
   const { data, error } = await supabase
     .from('fighters')
-    .select('id, fighter_name, captured, captured_by_gang_id')
+    .select('id, fighter_name, gang_id, captured, captured_by_gang_id, killed, enslaved')
     .eq('id', fighterId)
     .maybeSingle();
   if (error) throw error;
@@ -580,7 +589,9 @@ async function loadCaptiveGoods(
   if (
     !data
     || data.captured !== true
-    || data.captured_by_gang_id !== givingGangId
+    || data.killed
+    || data.enslaved
+    || !data.captured_by_gang_id
     || name.length < 1
   ) {
     return { error: TRADE_OUTCOME_MESSAGES.captive_unavailable };
@@ -588,7 +599,12 @@ async function loadCaptiveGoods(
   if (await lockedItemExists(supabase, 'fighter_id', fighterId)) {
     return { error: TRADE_OUTCOME_MESSAGES.captive_unavailable };
   }
-  return { fighterId, description: name };
+  return {
+    fighterId,
+    description: name,
+    ownerGangId: data.gang_id,
+    captorGangId: data.captured_by_gang_id,
+  };
 }
 
 async function loadEquipmentGoods(
@@ -662,7 +678,6 @@ export async function createCampaignTrade(params: CreateCampaignTradeParams) {
     if (counterpartyGangId && counterpartyGangId === proposerGangId) return fail('invalid');
 
     if (!(await canActForGang(user.id, proposerGangId))) return fail('not_authorized');
-    if (!(await tradingEnabled(supabase, campaignId))) return fail('trading_disabled');
     if (!(await isAcceptedCampaignGang(supabase, campaignId, proposerGangId))) return fail('invalid');
 
     const payments = normalizeTradePayments(params.creditsAmount, params.reputationAmount, params.resources);
@@ -677,6 +692,23 @@ export async function createCampaignTrade(params: CreateCampaignTradeParams) {
     if (goodsKind === 'equipment' && (!fighterEquipmentId || goodsCount !== 1)) return fail('invalid');
     if (goodsKind === 'custom' && (!custom.customDescription || goodsCount !== 1)) return fail('invalid');
     if (!goodsKind && goodsCount !== 0) return fail('invalid');
+
+    // The captor sells a captive, or (RAW) its owner asks the captor to return it
+    const captive = goodsKind === 'captive' && fighterId
+      ? await loadCaptiveGoods(supabase, fighterId)
+      : null;
+    if (captive && 'error' in captive) return { success: false, error: captive.error };
+    const isReturnRequest = !!captive && captive.ownerGangId === proposerGangId;
+    if (captive) {
+      const captor = isReturnRequest ? counterpartyGangId : proposerGangId;
+      if (captive.captorGangId !== captor || (isReturnRequest && parentTradeId)) {
+        return fail('captive_unavailable');
+      }
+    }
+    // Returning a captive is a core rule, so it works with campaign trading off
+    if (!isReturnRequest && !(await tradingEnabled(supabase, campaignId))) {
+      return fail('trading_disabled');
+    }
 
     let listingHasGoods = false;
     let resolvedCounterparty = counterpartyGangId;
@@ -697,10 +729,15 @@ export async function createCampaignTrade(params: CreateCampaignTradeParams) {
 
       const { data: listingItems, error: listingItemsError } = await supabase
         .from('campaign_trade_items')
-        .select('kind')
+        .select('kind, giving_gang_id')
         .eq('trade_id', listing.id);
       if (listingItemsError) throw listingItemsError;
-      listingHasGoods = (listingItems ?? []).some((item) => !isPaymentKind(item.kind));
+      const listingGoods = (listingItems ?? []).filter((item) => !isPaymentKind(item.kind));
+      // A return request takes no offers
+      if (listingGoods.some((item) => item.giving_gang_id !== listing.proposer_gang_id)) {
+        return fail('invalid');
+      }
+      listingHasGoods = listingGoods.length > 0;
 
       if (listingHasGoods) {
         if (goodsKind) return fail('invalid');
@@ -724,11 +761,9 @@ export async function createCampaignTrade(params: CreateCampaignTradeParams) {
     }
 
     const goodsRows: Omit<TradeItemInsert, 'trade_id'>[] = [];
-    if (goodsKind === 'captive' && fighterId) {
-      const captive = await loadCaptiveGoods(supabase, fighterId, proposerGangId);
-      if ('error' in captive) return { success: false, error: captive.error };
+    if (captive) {
       goodsRows.push({
-        giving_gang_id: proposerGangId,
+        giving_gang_id: captive.captorGangId,
         kind: 'captive',
         fighter_id: captive.fighterId,
         description: captive.description,
@@ -756,7 +791,9 @@ export async function createCampaignTrade(params: CreateCampaignTradeParams) {
       });
     }
 
-    const payGiver = followKind === 'proposed_direct' ? resolvedCounterparty : proposerGangId;
+    const payGiver = followKind === 'proposed_direct' && !isReturnRequest
+      ? resolvedCounterparty
+      : proposerGangId;
     if (!payGiver) return fail('invalid');
 
     const paymentRows: Omit<TradeItemInsert, 'trade_id'>[] = [{
@@ -999,7 +1036,7 @@ export async function acceptCampaignTrade(tradeId: string) {
         parent_trade_id,
         title,
         status,
-        campaign_trade_items ( fighter_id, fighters ( gang_id ) )
+        campaign_trade_items ( kind, giving_gang_id, fighter_id, fighters ( gang_id ) )
       `)
       .eq('id', tradeId)
       .maybeSingle();

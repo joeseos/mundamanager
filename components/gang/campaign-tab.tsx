@@ -20,6 +20,8 @@ import { IoHome } from "react-icons/io5";
 import { MdLocalPolice, MdOutlineLocalPolice } from "react-icons/md";
 import { GiHandcuffs } from "react-icons/gi";
 import type { CampaignRole } from "@/types/campaign";
+import { Button } from "@/components/ui/button";
+import type { FighterProps } from "@/types/fighter";
 
 function getSubtypeRank(subtypes: string[] | null | undefined, editionSlug?: string | null) {
   const rank = getFighterSubtypeSortRank(subtypes, editionSlug);
@@ -59,6 +61,10 @@ interface GangTerritoriesProps {
   gangId: string;
   campaigns: Campaign[];
   editionSlug?: string | null;
+  /** This gang's fighters held by another gang */
+  capturedFighters?: FighterProps[];
+  /** Set for users who can edit the gang */
+  onRequestReturn?: (fighter: FighterProps) => void;
 }
 
 
@@ -94,7 +100,13 @@ const formatDate = (dateString: string | null) => {
   return formatLocalDate(date);
 };
 
-export default function GangTerritories({ gangId, campaigns = [], editionSlug = null }: GangTerritoriesProps) {
+export default function GangTerritories({
+  gangId,
+  campaigns = [],
+  editionSlug = null,
+  capturedFighters = [],
+  onRequestReturn,
+}: GangTerritoriesProps) {
   const [selectedBattleReport, setSelectedBattleReport] = useState<GangBattleLog | null>(null);
 
   // Process and combine territories from all campaigns
@@ -532,6 +544,29 @@ export default function GangTerritories({ gangId, campaigns = [], editionSlug = 
                         <span className="ml-1 text-muted-foreground">({c.originalGangName})</span>
                       </Badge>
                     </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {capturedFighters.length > 0 && (
+            <div className="mt-3 border rounded-lg p-3 bg-muted/30">
+              <p className="text-sm font-medium mb-2">Held by other gangs</p>
+              <ul className="space-y-2">
+                {capturedFighters.map((fighter) => (
+                  <li key={fighter.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <Link href={`/fighter/${fighter.id}`} prefetch={false} className="inline-flex">
+                      <Badge variant="outline" className="hover:bg-muted font-normal">
+                        {fighter.fighter_name}
+                        <span className="ml-1 text-muted-foreground">— {fighter.fighter_type}</span>
+                        <span className="ml-1 text-muted-foreground">({fighter.captured_by_gang_name})</span>
+                      </Badge>
+                    </Link>
+                    {onRequestReturn && (
+                      <Button size="sm" variant="outline" onClick={() => onRequestReturn(fighter)}>
+                        Request Return
+                      </Button>
+                    )}
                   </li>
                 ))}
               </ul>

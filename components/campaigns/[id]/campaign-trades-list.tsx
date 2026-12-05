@@ -36,7 +36,7 @@ import {
 } from '@/types/campaign-trade'
 
 const STATUS_OPTIONS: CampaignTradeStatus[] = ['open', 'fulfilled', 'declined', 'cancelled']
-const KIND_OPTIONS: CampaignTradeKind[] = ['selling', 'looking-for', 'direct', 'bid']
+const KIND_OPTIONS: CampaignTradeKind[] = ['selling', 'looking-for', 'direct', 'return', 'bid']
 const groupsPerPage = 10
 
 function formatDate(dateString: string | null) {
@@ -416,6 +416,7 @@ export default function CampaignTradesList({
                 const showCancel = trade.status === 'open' && canActFor(trade.proposer_gang_id)
                 const showCounterparty = trade.status === 'open' && canActFor(trade.counterparty_gang_id)
                 const showPlaceBid = allowTrading
+                  && kind !== 'return'
                   && trade.status === 'open'
                   && actorGangIds.some((gangId) => canMakeOffer(trade, gangId))
                 const priceItems = trade.items.filter((item) => isPaymentKind(item.kind))

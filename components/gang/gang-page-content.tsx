@@ -30,7 +30,7 @@ import type { FighterEffect } from '@/types/fighter';
 import { hasKilledStatusFlag, countsTowardRating } from '@/utils/fighter-status';
 import { hasVehicles, hasGangTacticsCards, hasPostCycleActions } from '@/types/edition';
 import CampaignTradesList from '@/components/campaigns/[id]/campaign-trades-list';
-import CampaignTradeModal from '@/components/campaigns/[id]/campaign-trade-modal';
+import CampaignTradeModal, { type ReturnCaptive } from '@/components/campaigns/[id]/campaign-trade-modal';
 import type { CampaignTrade } from '@/types/campaign-trade';
 import { Button } from '@/components/ui/button';
 
@@ -105,7 +105,8 @@ export default function GangPageContent({
   userPermissions,
   campaignTrades = [],
 }: GangPageContentProps) {
-  const [tradeModalMode, setTradeModalMode] = useState<'sell' | 'looking-for' | null>(null);
+  const [tradeModalMode, setTradeModalMode] = useState<'sell' | 'looking-for' | 'return' | null>(null);
+  const [returnCaptive, setReturnCaptive] = useState<ReturnCaptive | undefined>(undefined);
   const [gangData, setGangData] = useState<GangDataState>({
     processedData: initialGangData,
     stash: initialGangData.stash || []
@@ -797,6 +798,19 @@ export default function GangPageContent({
             gangId={gangId}
             campaigns={gangData.processedData.campaigns || []}
             editionSlug={gangData.processedData.edition_slug}
+            capturedFighters={gangData.processedData.fighters.filter(
+              (fighter) => fighter.captured && fighter.captured_by_gang_id && !fighter.killed && !fighter.enslaved
+            )}
+            onRequestReturn={campaignIdForTrades && userPermissions.canEdit ? (fighter) => {
+              if (!fighter.captured_by_gang_id) return;
+              setReturnCaptive({
+                fighterId: fighter.id,
+                fighterName: fighter.fighter_name,
+                captorGangId: fighter.captured_by_gang_id,
+                captorGangName: fighter.captured_by_gang_name ?? 'the captors',
+              });
+              setTradeModalMode('return');
+            } : undefined}
           />
           {hasPostCycleActions(gangData.processedData.edition_slug) && gangCampaigns.length > 0 && (
             <PostCycleActions
@@ -1154,6 +1168,8 @@ export default function GangPageContent({
         <CampaignTradeModal
           campaignId={campaignIdForTrades}
           mode={tradeModalMode}
+          returnCaptive={returnCaptive}
+          editionSlug={gangData.processedData.edition_slug}
           userId={userId}
           actorGangId={gangId}
           onClose={() => setTradeModalMode(null)}

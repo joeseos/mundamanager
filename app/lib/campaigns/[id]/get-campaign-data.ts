@@ -544,6 +544,7 @@ async function _getCampaignTrades(campaignId: string, limit: number): Promise<Ca
         columns: {
           id: true,
           kind: true,
+          giving_gang_id: true,
           amount: true,
           campaign_type_resource_id: true,
           campaign_resource_id: true,
@@ -571,6 +572,7 @@ async function _getCampaignTrades(campaignId: string, limit: number): Promise<Ca
     items: trade.items.map((item): CampaignTradeItem => ({
       id: item.id,
       kind: item.kind as CampaignTradeItemKind,
+      giving_gang_id: item.giving_gang_id,
       amount: item.amount,
       campaign_type_resource_id: item.campaign_type_resource_id,
       campaign_resource_id: item.campaign_resource_id,
@@ -590,7 +592,7 @@ export const getCampaignTrades = async (campaignId: string, limit = 100) => {
     async () => {
       return _getCampaignTrades(campaignId, limit);
     },
-    [`campaign-trades-v3-${campaignId}-${limit}`],
+    [`campaign-trades-v4-${campaignId}-${limit}`],
     {
       tags: [
         TAGS.campaignTrades(campaignId),
