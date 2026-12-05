@@ -558,13 +558,17 @@ export default function GangTerritories({
               <ul className="space-y-2">
                 {capturedFighters.map((fighter) => (
                   <li key={fighter.id} className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <Link href={`/fighter/${fighter.id}`} prefetch={false} className="text-sm hover:text-muted-foreground">
-                        {fighter.fighter_name}
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <GiHandcuffs className="h-4 w-4 shrink-0 text-red-500" />
+                      <Link href={`/fighter/${fighter.id}`} prefetch={false} className="inline-flex min-w-0">
+                        <Badge variant="outline" className="max-w-full hover:bg-muted font-normal">
+                          <span className="truncate">
+                            {fighter.fighter_name}
+                            <span className="ml-1 text-muted-foreground">— {fighter.fighter_type}</span>
+                            <span className="ml-1 text-muted-foreground">({fighter.captured_by_gang_name})</span>
+                          </span>
+                        </Badge>
                       </Link>
-                      <div className="text-xs text-muted-foreground">
-                        {fighter.fighter_type} · held by {fighter.captured_by_gang_name}
-                      </div>
                     </div>
                     {onRequestReturn && (
                       <Button size="sm" variant="outline" className="shrink-0" onClick={() => onRequestReturn(fighter)}>
