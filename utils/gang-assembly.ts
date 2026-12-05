@@ -668,6 +668,7 @@ function fighterAssembler(bundle: GangFightersBundle, options?: GetGangFightersL
       captured: fighter.captured || false,
       free_skill: fighter.free_skill || false,
       image_url: fighter.image_url,
+      captured_by_gang_id: fighter.captured_by_gang_id,
       captured_by_gang_name: fighter.captured_by_gang_id ? capturedByGangNameMap.get(fighter.captured_by_gang_id) : undefined,
       owner_id: ownershipInfo?.owner_id,
       owner_name: ownershipInfo?.owner_name,

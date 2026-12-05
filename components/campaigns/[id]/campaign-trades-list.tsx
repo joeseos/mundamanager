@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -19,7 +20,6 @@ import {
   cancelCampaignTrade,
   declineCampaignTrade,
 } from '@/app/actions/campaigns/[id]/campaign-trades'
-import CampaignTradeModal from '@/components/campaigns/[id]/campaign-trade-modal'
 import {
   campaignTradeKind,
   campaignTradeKindLabels,
@@ -35,8 +35,9 @@ import {
   type CampaignTradeStatus,
 } from '@/types/campaign-trade'
 
+const CampaignTradeModal = dynamic(() => import('@/components/campaigns/[id]/campaign-trade-modal'), { ssr: false })
 const STATUS_OPTIONS: CampaignTradeStatus[] = ['open', 'fulfilled', 'declined', 'cancelled']
-const KIND_OPTIONS: CampaignTradeKind[] = ['selling', 'looking-for', 'direct', 'bid']
+const KIND_OPTIONS: CampaignTradeKind[] = ['selling', 'looking-for', 'direct', 'return', 'bid']
 const groupsPerPage = 10
 
 function formatDate(dateString: string | null) {
@@ -416,6 +417,7 @@ export default function CampaignTradesList({
                 const showCancel = trade.status === 'open' && canActFor(trade.proposer_gang_id)
                 const showCounterparty = trade.status === 'open' && canActFor(trade.counterparty_gang_id)
                 const showPlaceBid = allowTrading
+                  && kind !== 'return'
                   && trade.status === 'open'
                   && actorGangIds.some((gangId) => canMakeOffer(trade, gangId))
                 const priceItems = trade.items.filter((item) => isPaymentKind(item.kind))

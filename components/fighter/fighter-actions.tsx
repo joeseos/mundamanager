@@ -17,6 +17,7 @@ import { Combobox } from '@/components/ui/combobox';
 import { buildGangComboboxOption } from '@/utils/gang-combobox-option';
 import { useOtherCampaignGangs } from '@/utils/campaign-gang-fighter-options';
 import { beastSubtypeName, hasGuilderSales, hasSpyrerRecovery } from '@/types/edition';
+import { fighterLockedInTradeNote } from '@/types/campaign-trade';
 
 const CopyFighterModal = dynamic(() => import('@/components/fighter/copy-fighter-modal'), { ssr: false });
 
@@ -62,6 +63,8 @@ interface FighterActionsProps {
   fighterId: string;
   editionSlug: string | null;
   userPermissions: UserPermissions;
+  /** A captive in an open campaign trade: status changes wait until the trade resolves */
+  lockedInTrade?: boolean;
   onFighterUpdate?: () => void;
   onStatusMutate?: (optimistic: Partial<Fighter>, gangCreditsDelta?: number, action?: 'kill' | 'retire' | 'sell' | 'release' | 'rescue' | 'starve' | 'recover' | 'capture' | 'delete') => any;
   onStatusError?: (snapshot: any) => void;
@@ -85,6 +88,7 @@ export function FighterActions({
   fighterId,
   editionSlug,
   userPermissions,
+  lockedInTrade = false,
   onFighterUpdate,
   onStatusMutate,
   onStatusError,
@@ -258,8 +262,8 @@ export function FighterActions({
             variant="default"
             className="flex-1 bg-neutral-900 text-white hover:bg-gray-800"
             onClick={() => handleModalToggle('kill', true)}
-            disabled={!userPermissions.canEdit || isStatusIncompatible(fighter, 'kill')}
-            title={isStatusIncompatible(fighter, 'kill') ? 'Cannot kill: fighter is retired, enslaved, captured, or in recovery' : undefined}
+            disabled={!userPermissions.canEdit || lockedInTrade || isStatusIncompatible(fighter, 'kill')}
+            title={lockedInTrade ? fighterLockedInTradeNote : isStatusIncompatible(fighter, 'kill') ? 'Cannot kill: fighter is retired, enslaved, captured, or in recovery' : undefined}
           >
             {fighter?.killed ? 'Resurrect Fighter' : 'Kill Fighter'}
           </Button>
@@ -267,8 +271,8 @@ export function FighterActions({
             variant={fighter?.retired ? 'success' : 'default'}
             className="flex-1"
             onClick={() => handleModalToggle('retire', true)}
-            disabled={!userPermissions.canEdit || isStatusIncompatible(fighter, 'retire')}
-            title={isStatusIncompatible(fighter, 'retire') ? 'Cannot retire: fighter is killed, enslaved, captured, or in recovery' : undefined}
+            disabled={!userPermissions.canEdit || lockedInTrade || isStatusIncompatible(fighter, 'retire')}
+            title={lockedInTrade ? fighterLockedInTradeNote : isStatusIncompatible(fighter, 'retire') ? 'Cannot retire: fighter is killed, enslaved, captured, or in recovery' : undefined}
           >
             {fighter?.retired ? 'Unretire Fighter' : 'Retire Fighter'}
           </Button>
@@ -277,8 +281,8 @@ export function FighterActions({
               variant={fighter?.enslaved ? 'success' : 'default'}
               className="flex-1"
               onClick={() => handleModalToggle('enslave', true)}
-              disabled={!userPermissions.canEdit || isStatusIncompatible(fighter, 'enslave')}
-              title={isStatusIncompatible(fighter, 'enslave') ? 'Cannot sell to guilders: fighter is killed, retired, captured, or in recovery' : undefined}
+              disabled={!userPermissions.canEdit || lockedInTrade || isStatusIncompatible(fighter, 'enslave')}
+              title={lockedInTrade ? fighterLockedInTradeNote : isStatusIncompatible(fighter, 'enslave') ? 'Cannot sell to guilders: fighter is killed, retired, captured, or in recovery' : undefined}
             >
               {fighter?.enslaved ? 'Release from Guilders' : 'Sell to Guilders'}
             </Button>
@@ -288,7 +292,8 @@ export function FighterActions({
               variant={fighter?.starved ? 'success' : 'default'}
               className="flex-1"
               onClick={() => handleModalToggle('starve', true)}
-              disabled={!userPermissions.canEdit}
+              disabled={!userPermissions.canEdit || lockedInTrade}
+              title={lockedInTrade ? fighterLockedInTradeNote : undefined}
             >
               {fighter?.starved ? 'Feed Fighter' : 'Starve Fighter'}
             </Button>
@@ -298,8 +303,8 @@ export function FighterActions({
               variant={fighter?.recovery ? 'success' : 'default'}
               className="flex-1"
               onClick={() => handleModalToggle('recovery', true)}
-              disabled={!userPermissions.canEdit || isStatusIncompatible(fighter, 'recovery')}
-              title={isStatusIncompatible(fighter, 'recovery') ? 'Cannot send to recovery: fighter is killed, enslaved, retired, or captured' : undefined}
+              disabled={!userPermissions.canEdit || lockedInTrade || isStatusIncompatible(fighter, 'recovery')}
+              title={lockedInTrade ? fighterLockedInTradeNote : isStatusIncompatible(fighter, 'recovery') ? 'Cannot send to recovery: fighter is killed, enslaved, retired, or captured' : undefined}
             >
               {fighter?.recovery ? 'Recover Fighter' : 'Send to Recovery'}
             </Button>
@@ -309,8 +314,8 @@ export function FighterActions({
               variant={fighter?.captured ? 'success' : 'default'}
               className="flex-1"
               onClick={() => handleModalToggle('captured', true)}
-              disabled={!userPermissions.canEdit || isStatusIncompatible(fighter, 'capture')}
-              title={isStatusIncompatible(fighter, 'capture') ? 'Cannot capture: fighter is killed, retired, enslaved, or in recovery' : undefined}
+              disabled={!userPermissions.canEdit || lockedInTrade || isStatusIncompatible(fighter, 'capture')}
+              title={lockedInTrade ? fighterLockedInTradeNote : isStatusIncompatible(fighter, 'capture') ? 'Cannot capture: fighter is killed, retired, enslaved, or in recovery' : undefined}
             >
               {fighter?.captured ? 'Rescue Fighter' : 'Capture Fighter'}
             </Button>
@@ -346,7 +351,8 @@ export function FighterActions({
               variant="destructive"
               className="flex-1"
               onClick={() => handleModalToggle('delete', true)}
-              disabled={!userPermissions.canEdit}
+              disabled={!userPermissions.canEdit || lockedInTrade}
+              title={lockedInTrade ? fighterLockedInTradeNote : undefined}
             >
               Delete Fighter
             </Button>

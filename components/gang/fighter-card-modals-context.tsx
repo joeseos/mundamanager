@@ -19,6 +19,8 @@ interface FighterCardModalsContextValue {
   openVehicleDamageModal: (fighterId: string, options?: OpenVehicleDamageModalOptions) => void;
   rescueFighter: (fighterId: string) => void;
   resurrectFighter: (fighterId: string) => void;
+  /** Captives in open campaign trades: no status changes until the trade resolves */
+  lockedFighterIds: Set<string>;
   /** ID of the fighter whose action menu is open, or null if none. Only one menu is open at a time. */
   openActionMenuFighterId: string | null;
   setOpenActionMenuFighterId: (fighterId: string | null) => void;

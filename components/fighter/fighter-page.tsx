@@ -1359,6 +1359,7 @@ export default function FighterPage({
             fighterId={fighterId}
             editionSlug={editionSlug}
             userPermissions={userPermissions}
+            lockedInTrade={!!initialFighterData.fighter?.locked_in_trade}
             onFighterUpdate={() => {}}
             onStatusMutate={(optimistic, gangCreditsDelta, action) => {
               const snapshot = structuredClone(fighterData);

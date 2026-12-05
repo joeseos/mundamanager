@@ -10,11 +10,13 @@ export type CampaignTradeItemKind =
 
 export type CampaignTradeShape = 'direct' | 'listing' | 'bid';
 
-export type CampaignTradeKind = 'selling' | 'looking-for' | 'direct' | 'bid';
+export type CampaignTradeKind = 'selling' | 'looking-for' | 'direct' | 'return' | 'bid';
 
 export interface CampaignTradeItem {
   id: string;
   kind: CampaignTradeItemKind;
+  giving_gang_id: string;
+  fighter_id: string | null;
   amount: number | null;
   campaign_type_resource_id: string | null;
   campaign_resource_id: string | null;
@@ -51,6 +53,18 @@ export const campaignTradeStatusColors: Record<CampaignTradeStatus, string> = {
   cancelled: 'bg-muted text-muted-foreground',
 };
 
+export const fighterLockedInTradeNote = 'This fighter is listed in an open campaign trade.';
+
+/** Fighters (captives) in open trades: their items stay locked until the trade resolves. */
+export function tradeLockedFighterIds(trades: CampaignTrade[]): Set<string> {
+  return new Set(
+    trades
+      .filter((trade) => trade.status === 'open')
+      .flatMap((trade) => trade.items.map((item) => item.fighter_id))
+      .filter((id): id is string => !!id)
+  );
+}
+
 /** Same cap as custom item descriptions (DESCRIPTION_MAX_LENGTH) */
 export const TRADE_NOTE_MAX_LENGTH = 400;
 
@@ -61,6 +75,7 @@ export const campaignTradeKindLabels: Record<CampaignTradeKind, string> = {
   selling: 'Selling',
   'looking-for': 'Looking for',
   direct: 'Selling: direct',
+  return: 'Ransom offer',
   bid: 'Offer',
 };
 
@@ -88,7 +103,13 @@ export function canMakeOffer(
 export function campaignTradeKind(trade: CampaignTrade): CampaignTradeKind {
   const shape = campaignTradeShape(trade);
   if (shape === 'bid') return 'bid';
-  if (shape === 'direct') return 'direct';
+  if (shape === 'direct') {
+    // A captive's owner asking for it back: the counterparty (captor) gives the goods
+    const returnRequest = trade.items.some(
+      (item) => !isPaymentKind(item.kind) && item.giving_gang_id === trade.counterparty_gang_id
+    );
+    return returnRequest ? 'return' : 'direct';
+  }
   const hasGoods = trade.items.some((item) => !isPaymentKind(item.kind));
   return hasGoods ? 'selling' : 'looking-for';
 }

@@ -30,8 +30,8 @@ import type { FighterEffect } from '@/types/fighter';
 import { hasKilledStatusFlag, countsTowardRating } from '@/utils/fighter-status';
 import { hasVehicles, hasGangTacticsCards, hasPostCycleActions } from '@/types/edition';
 import CampaignTradesList from '@/components/campaigns/[id]/campaign-trades-list';
-import CampaignTradeModal from '@/components/campaigns/[id]/campaign-trade-modal';
-import type { CampaignTrade } from '@/types/campaign-trade';
+import type { ReturnCaptive } from '@/components/campaigns/[id]/campaign-trade-modal';
+import { tradeLockedFighterIds, type CampaignTrade } from '@/types/campaign-trade';
 import { Button } from '@/components/ui/button';
 
 const FighterXpModal = dynamic(
@@ -39,6 +39,7 @@ const FighterXpModal = dynamic(
   { ssr: false }
 );
 const PostCycleActions = dynamic(() => import('@/components/gang/post-cycle-actions'), { ssr: false });
+const CampaignTradeModal = dynamic(() => import('@/components/campaigns/[id]/campaign-trade-modal'), { ssr: false });
 
 interface GangPageContentProps {
   initialGangData: any; // We'll type this properly based on the processed data structure
@@ -105,7 +106,8 @@ export default function GangPageContent({
   userPermissions,
   campaignTrades = [],
 }: GangPageContentProps) {
-  const [tradeModalMode, setTradeModalMode] = useState<'sell' | 'looking-for' | null>(null);
+  const [tradeModalMode, setTradeModalMode] = useState<'sell' | 'looking-for' | 'return' | null>(null);
+  const [returnCaptive, setReturnCaptive] = useState<ReturnCaptive | undefined>(undefined);
   const [gangData, setGangData] = useState<GangDataState>({
     processedData: initialGangData,
     stash: initialGangData.stash || []
@@ -650,6 +652,8 @@ export default function GangPageContent({
     }
   }, [isResurrectSubmitting, resurrectModalFighter]);
 
+  const lockedFighterIds = useMemo(() => tradeLockedFighterIds(campaignTrades), [campaignTrades]);
+
   const fighterCardModalsValue = useMemo(
     () => ({
       openXpModal,
@@ -657,10 +661,11 @@ export default function GangPageContent({
       openVehicleDamageModal,
       rescueFighter,
       resurrectFighter,
+      lockedFighterIds,
       openActionMenuFighterId,
       setOpenActionMenuFighterId,
     }),
-    [openXpModal, openInjuryModal, openVehicleDamageModal, rescueFighter, resurrectFighter, openActionMenuFighterId, setOpenActionMenuFighterId]
+    [openXpModal, openInjuryModal, openVehicleDamageModal, rescueFighter, resurrectFighter, lockedFighterIds, openActionMenuFighterId, setOpenActionMenuFighterId]
   );
 
   const gangCampaigns = gangData.processedData.campaigns || [];
@@ -797,6 +802,20 @@ export default function GangPageContent({
             gangId={gangId}
             campaigns={gangData.processedData.campaigns || []}
             editionSlug={gangData.processedData.edition_slug}
+            lockedFighterIds={lockedFighterIds}
+            capturedFighters={gangData.processedData.fighters.filter(
+              (fighter) => fighter.captured && fighter.captured_by_gang_id && !fighter.killed && !fighter.enslaved
+            )}
+            onRequestReturn={campaignIdForTrades && userPermissions.canEdit ? (fighter) => {
+              if (!fighter.captured_by_gang_id) return;
+              setReturnCaptive({
+                fighterId: fighter.id,
+                fighterName: fighter.fighter_name,
+                captorGangId: fighter.captured_by_gang_id,
+                captorGangName: fighter.captured_by_gang_name ?? 'the captors',
+              });
+              setTradeModalMode('return');
+            } : undefined}
           />
           {hasPostCycleActions(gangData.processedData.edition_slug) && gangCampaigns.length > 0 && (
             <PostCycleActions
@@ -1154,6 +1173,8 @@ export default function GangPageContent({
         <CampaignTradeModal
           campaignId={campaignIdForTrades}
           mode={tradeModalMode}
+          returnCaptive={returnCaptive}
+          editionSlug={gangData.processedData.edition_slug}
           userId={userId}
           actorGangId={gangId}
           onClose={() => setTradeModalMode(null)}
