@@ -86,6 +86,10 @@ function toPaymentCatalog(resources: CampaignResource[]): CampaignTradePaymentRe
   }))
 }
 
+function selectCaptives(json: { captives?: RansomCaptive[] }) {
+  return json.captives ?? []
+}
+
 export default function CampaignTradeModal({
   campaignId,
   mode,
@@ -130,9 +134,10 @@ export default function CampaignTradeModal({
     queryFn: async () => {
       const response = await fetch(`/api/campaigns/${campaignId}/resources`)
       if (!response.ok) throw new Error('Failed to fetch resources')
-      const resources = await response.json() as CampaignResource[]
-      return toPaymentCatalog(resources)
+      return response.json() as Promise<CampaignResource[]>
     },
+    // Same key as the resources panel, which caches the raw rows
+    select: toPaymentCatalog,
     staleTime: 0,
     meta: { errorMessage: 'Failed to load resources' },
   })
@@ -159,9 +164,10 @@ export default function CampaignTradeModal({
     queryFn: async () => {
       const response = await fetch(`/api/gangs/${actingGangId}/captives`)
       if (!response.ok) throw new Error('Failed to load captives')
-      const json = await response.json() as { captives?: RansomCaptive[] }
-      return json.captives ?? []
+      return response.json() as Promise<{ captives?: RansomCaptive[] }>
     },
+    // Same key as the gang page's Campaign tab, which caches the whole response
+    select: selectCaptives,
     enabled: showGoods && !!actingGangId,
     staleTime: 0,
     meta: { errorMessage: 'Failed to load captives' },
