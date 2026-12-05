@@ -25,6 +25,7 @@ const TRADE_OUTCOME_MESSAGES: Record<string, string> = {
   not_open: 'This trade is no longer open.',
   trading_disabled: 'Campaign trading is not enabled.',
   captive_unavailable: 'That captive is not available to trade.',
+  captor_not_in_campaign: "The captive's captors are not in this campaign.",
   equipment_unavailable: 'That item is not available to trade.',
   invalid: 'This trade could not be completed.',
 };
@@ -703,6 +704,9 @@ export async function createCampaignTrade(params: CreateCampaignTradeParams) {
       const captor = isReturnRequest ? counterpartyGangId : proposerGangId;
       if (captive.captorGangId !== captor || (isReturnRequest && parentTradeId)) {
         return fail('captive_unavailable');
+      }
+      if (isReturnRequest && !(await isAcceptedCampaignGang(supabase, campaignId, captive.captorGangId))) {
+        return fail('captor_not_in_campaign');
       }
     }
     // Returning a captive is a core rule, so it works with campaign trading off
