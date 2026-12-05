@@ -138,8 +138,6 @@ DECLARE
     v_holder uuid;
     v_original uuid;
     v_fighter_name text;
-    v_captor_alignment text;
-    v_receiver_alignment text;
     v_low uuid;
     v_high uuid;
     v_equip_gang uuid;
@@ -317,14 +315,6 @@ BEGIN
             OR COALESCE(v_enslaved, false)
             OR v_holder IS DISTINCT FROM v_captor THEN
             RETURN 'captive_unavailable';
-        END IF;
-
-        SELECT alignment INTO v_captor_alignment FROM gangs WHERE id = v_captor;
-        SELECT alignment INTO v_receiver_alignment FROM gangs WHERE id = v_receiver;
-        IF v_captor_alignment = 'Law Abiding'
-            AND v_receiver_alignment = 'Outlaw'
-            AND v_receiver IS DISTINCT FROM v_original THEN
-            RETURN 'alignment_blocked';
         END IF;
     END IF;
 
@@ -2022,6 +2012,61 @@ BEGIN
     RAISE EXCEPTION 'Only the author can resubmit, and only moderators can answer a submission'
       USING ERRCODE = 'MM002';
   END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: forum_ban_guard(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.forum_ban_guard() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'private'
+    AS $$
+BEGIN
+  IF private.is_forum_banned() THEN
+    RAISE EXCEPTION 'You are banned from the forum' USING ERRCODE = 'MM002';
+  END IF;
+  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END;
+$$;
+
+
+--
+-- Name: forum_bans_before_write(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.forum_bans_before_write() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'private'
+    AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    NEW.lifted_at := now();
+    NEW.lifted_by := auth.uid();
+    NEW.updated_at := now();
+    RETURN NEW;
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM profiles p WHERE p.id = NEW.user_id AND p.user_role IN ('admin', 'moderator')) THEN
+    RAISE EXCEPTION 'Moderators and admins can''t be banned' USING ERRCODE = 'MM002';
+  END IF;
+
+  NEW.banned_by := auth.uid();
+  NEW.created_at := now();
+  NEW.updated_at := NULL;
+  NEW.lifted_at := NULL;
+  NEW.lifted_by := NULL;
+
+  -- The new ban replaces the member's current one
+  UPDATE forum_bans b
+  SET lifted_at = now()
+  WHERE b.user_id = NEW.user_id
+    AND b.lifted_at IS NULL
+    AND (b.expires_at IS NULL OR b.expires_at > now());
+
   RETURN NEW;
 END;
 $$;
@@ -4890,7 +4935,7 @@ CREATE TABLE public.alliances (
     strong_alliance uuid,
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     alliance_crew_name text,
-    edition_id uuid,
+    edition_id uuid NOT NULL,
     tithe_cost numeric
 );
 
@@ -5023,7 +5068,7 @@ CREATE TABLE public.live_battles (
     campaign_battle_id uuid,
     round integer DEFAULT 1 NOT NULL,
     claimed_territory text,
-    edition_id uuid,
+    edition_id uuid NOT NULL,
     deployment_id uuid,
     objective_id uuid,
     crew_selection_id uuid,
@@ -5621,7 +5666,7 @@ CREATE TABLE public.campaign_types (
     description text,
     image_url text,
     trading_posts jsonb,
-    edition_id uuid,
+    edition_id uuid NOT NULL,
     phases jsonb
 );
 
@@ -5780,7 +5825,7 @@ CREATE TABLE public.custom_collections (
     name text NOT NULL,
     description text,
     items jsonb DEFAULT '[]'::jsonb NOT NULL,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -6061,7 +6106,7 @@ CREATE TABLE public.custom_trading_posts (
     user_id uuid NOT NULL,
     custom_trading_post_name text NOT NULL,
     description text,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -6147,7 +6192,7 @@ CREATE TABLE public.equipment (
     is_editable boolean DEFAULT false,
     grants_equipment jsonb,
     is_consumable boolean DEFAULT false,
-    edition_id uuid,
+    edition_id uuid NOT NULL,
     trade_points text DEFAULT '0'::text NOT NULL,
     stash_only boolean DEFAULT false NOT NULL
 );
@@ -6214,7 +6259,7 @@ CREATE TABLE public.equipment_categories (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     category_name text,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -6325,7 +6370,7 @@ CREATE TABLE public.fighter_effect_types (
     fighter_effect_category_id uuid,
     type_specific_data jsonb,
     sort_order numeric,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -6434,7 +6479,7 @@ CREATE TABLE public.fighter_gang_legacy (
     updated_at timestamp with time zone,
     name text,
     fighter_type_id uuid,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -6583,7 +6628,7 @@ CREATE TABLE public.fighter_subtypes (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     subtype_name text,
     standard_subtype boolean DEFAULT false,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -6805,7 +6850,7 @@ CREATE TABLE public.fighter_types (
     is_spyrer boolean DEFAULT false,
     delegation_cost numeric,
     is_dramatis_personae boolean DEFAULT false NOT NULL,
-    edition_id uuid,
+    edition_id uuid NOT NULL,
     save numeric,
     fighter_subtypes jsonb DEFAULT '[]'::jsonb NOT NULL,
     starting_xp numeric,
@@ -6968,6 +7013,45 @@ COMMENT ON TABLE public.forum_article_submissions IS 'Threads their authors sugg
 --
 
 COMMENT ON COLUMN public.forum_article_submissions.review_note IS 'What the moderator told the author: the changes asked for, or why it was declined.';
+
+
+--
+-- Name: forum_bans; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.forum_bans (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    reason text NOT NULL,
+    expires_at timestamp with time zone,
+    banned_by uuid,
+    lifted_at timestamp with time zone,
+    lifted_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone,
+    CONSTRAINT forum_bans_reason_length CHECK (((char_length(btrim(reason)) >= 1) AND (char_length(btrim(reason)) <= 500)))
+);
+
+
+--
+-- Name: TABLE forum_bans; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.forum_bans IS 'Members banned from writing in the forum, one row per ban, kept after it ends. The member and moderators can see it.';
+
+
+--
+-- Name: COLUMN forum_bans.expires_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.forum_bans.expires_at IS 'When the ban ends; NULL for a permanent ban.';
+
+
+--
+-- Name: COLUMN forum_bans.lifted_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.forum_bans.lifted_at IS 'When a moderator ended the ban early, or replaced it with a new one.';
 
 
 --
@@ -7245,7 +7329,7 @@ CREATE TABLE public.gang_affiliation (
     updated_at timestamp with time zone,
     name text,
     fighter_type_id uuid,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -7287,7 +7371,7 @@ CREATE TABLE public.gang_origins (
     updated_at timestamp with time zone,
     origin_name text,
     gang_origin_category_id uuid,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -7427,7 +7511,7 @@ CREATE TABLE public.gang_subtype_types (
     subtype text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -7472,7 +7556,7 @@ CREATE TABLE public.gang_types (
     trading_post_type_id uuid,
     affiliation boolean DEFAULT false,
     gang_origin_category_id uuid,
-    edition_id uuid,
+    edition_id uuid NOT NULL,
     parent_gang_type_id uuid,
     parent_gang_type_name text,
     CONSTRAINT gang_types_parent_not_self_check CHECK ((parent_gang_type_id IS DISTINCT FROM id)),
@@ -7757,7 +7841,7 @@ CREATE TABLE public.scenarios (
     campaign_type_id uuid,
     scenario_tags text,
     scenario_number numeric,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -7786,7 +7870,7 @@ CREATE TABLE public.skill_types (
     updated_at timestamp with time zone,
     name text NOT NULL,
     legendary_name boolean DEFAULT false NOT NULL,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -7871,7 +7955,7 @@ CREATE TABLE public.territories (
     territory_name text NOT NULL,
     updated_at timestamp with time zone,
     playing_card text,
-    edition_id uuid,
+    edition_id uuid NOT NULL,
     credits numeric,
     controlled_gang_type_id uuid,
     controlled_credits numeric
@@ -7900,7 +7984,7 @@ CREATE TABLE public.trading_post_types (
     trading_post_name text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -7970,7 +8054,7 @@ CREATE TABLE public.vehicle_types (
     gang_type_id uuid,
     cost numeric,
     hardpoints jsonb,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -8691,6 +8775,14 @@ ALTER TABLE ONLY public.fighters
 
 ALTER TABLE ONLY public.forum_article_submissions
     ADD CONSTRAINT forum_article_submissions_pkey PRIMARY KEY (thread_id);
+
+
+--
+-- Name: forum_bans forum_bans_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.forum_bans
+    ADD CONSTRAINT forum_bans_pkey PRIMARY KEY (id);
 
 
 --
@@ -10264,6 +10356,27 @@ CREATE INDEX forum_article_submissions_reviewed_by_idx ON public.forum_article_s
 
 
 --
+-- Name: forum_bans_banned_by_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX forum_bans_banned_by_idx ON public.forum_bans USING btree (banned_by);
+
+
+--
+-- Name: forum_bans_lifted_by_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX forum_bans_lifted_by_idx ON public.forum_bans USING btree (lifted_by);
+
+
+--
+-- Name: forum_bans_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX forum_bans_user_idx ON public.forum_bans USING btree (user_id, created_at DESC);
+
+
+--
 -- Name: forum_poll_votes_imported_author_key; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -11407,6 +11520,62 @@ CREATE TRIGGER enforce_gang_fighter_limit BEFORE INSERT OR UPDATE OF gang_id ON 
 --
 
 CREATE TRIGGER forum_article_submissions_before_write BEFORE INSERT OR UPDATE ON public.forum_article_submissions FOR EACH ROW EXECUTE FUNCTION public.forum_article_submissions_before_write();
+
+
+--
+-- Name: forum_article_submissions forum_ban_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER forum_ban_guard BEFORE INSERT OR UPDATE ON public.forum_article_submissions FOR EACH ROW EXECUTE FUNCTION public.forum_ban_guard();
+
+
+--
+-- Name: forum_poll_votes forum_ban_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER forum_ban_guard BEFORE INSERT ON public.forum_poll_votes FOR EACH ROW EXECUTE FUNCTION public.forum_ban_guard();
+
+
+--
+-- Name: forum_post_likes forum_ban_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER forum_ban_guard BEFORE INSERT ON public.forum_post_likes FOR EACH ROW EXECUTE FUNCTION public.forum_ban_guard();
+
+
+--
+-- Name: forum_posts forum_ban_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER forum_ban_guard BEFORE INSERT OR UPDATE OF content, poll ON public.forum_posts FOR EACH ROW EXECUTE FUNCTION public.forum_ban_guard();
+
+
+--
+-- Name: forum_reports forum_ban_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER forum_ban_guard BEFORE INSERT ON public.forum_reports FOR EACH ROW EXECUTE FUNCTION public.forum_ban_guard();
+
+
+--
+-- Name: forum_thread_tags forum_ban_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER forum_ban_guard BEFORE INSERT OR DELETE ON public.forum_thread_tags FOR EACH ROW EXECUTE FUNCTION public.forum_ban_guard();
+
+
+--
+-- Name: forum_threads forum_ban_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER forum_ban_guard BEFORE INSERT OR UPDATE OF title ON public.forum_threads FOR EACH ROW EXECUTE FUNCTION public.forum_ban_guard();
+
+
+--
+-- Name: forum_bans forum_bans_before_write; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER forum_bans_before_write BEFORE INSERT OR UPDATE OF lifted_at ON public.forum_bans FOR EACH ROW EXECUTE FUNCTION public.forum_bans_before_write();
 
 
 --
@@ -13175,6 +13344,30 @@ ALTER TABLE ONLY public.forum_article_submissions
 
 
 --
+-- Name: forum_bans forum_bans_banned_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.forum_bans
+    ADD CONSTRAINT forum_bans_banned_by_fkey FOREIGN KEY (banned_by) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: forum_bans forum_bans_lifted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.forum_bans
+    ADD CONSTRAINT forum_bans_lifted_by_fkey FOREIGN KEY (lifted_by) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: forum_bans forum_bans_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.forum_bans
+    ADD CONSTRAINT forum_bans_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
+
+
+--
 -- Name: forum_imported_authors forum_imported_authors_profile_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -14555,6 +14748,13 @@ CREATE POLICY "Allow authenticated users to view fighters" ON public.fighters FO
 
 
 --
+-- Name: gang_logs Allow authenticated users to view gang logs; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Allow authenticated users to view gang logs" ON public.gang_logs FOR SELECT TO authenticated USING (true);
+
+
+--
 -- Name: gang_portraits Allow authenticated users to view gang portraits; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -15181,6 +15381,13 @@ CREATE POLICY "Gang owners, admins, or arbitrators can create fighters" ON publi
 
 
 --
+-- Name: forum_bans Members and moderators can view bans; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Members and moderators can view bans" ON public.forum_bans FOR SELECT TO authenticated USING (((user_id = ( SELECT auth.uid() AS uid)) OR ( SELECT private.is_forum_moderator() AS is_forum_moderator)));
+
+
+--
 -- Name: campaign_trade_items Members, arbs or admin can view trade items; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -15202,6 +15409,13 @@ CREATE POLICY "Members, arbs or admin can view trades" ON public.campaign_trades
 
 
 --
+-- Name: forum_bans Moderators can ban members; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Moderators can ban members" ON public.forum_bans FOR INSERT TO authenticated WITH CHECK (( SELECT private.is_forum_moderator() AS is_forum_moderator));
+
+
+--
 -- Name: forum_threads Moderators can delete threads; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -15220,6 +15434,13 @@ CREATE POLICY "Moderators can dismiss reports" ON public.forum_reports FOR DELET
 --
 
 CREATE POLICY "Moderators can edit and remove posts" ON public.forum_posts FOR UPDATE TO authenticated USING (( SELECT private.is_forum_moderator() AS is_forum_moderator)) WITH CHECK (( SELECT private.is_forum_moderator() AS is_forum_moderator));
+
+
+--
+-- Name: forum_bans Moderators can lift bans; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Moderators can lift bans" ON public.forum_bans FOR UPDATE TO authenticated USING (( SELECT private.is_forum_moderator() AS is_forum_moderator)) WITH CHECK (( SELECT private.is_forum_moderator() AS is_forum_moderator));
 
 
 --
@@ -16707,15 +16928,6 @@ CREATE POLICY "Users can update their reads" ON public.forum_thread_reads FOR UP
 
 
 --
--- Name: gang_logs Users can view logs for their gangs or campaigns they moderate; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY "Users can view logs for their gangs or campaigns they moderate" ON public.gang_logs FOR SELECT TO authenticated USING ((( SELECT private.is_admin() AS is_admin) OR (gang_id IN ( SELECT g.id
-   FROM public.gangs g
-  WHERE (g.user_id = ( SELECT auth.uid() AS uid)))) OR private.is_gang_arb(gang_id)));
-
-
---
 -- Name: friends Users can view their own friendships; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -17550,6 +17762,19 @@ ALTER TABLE public.fighters ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.forum_article_submissions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: forum_bans; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.forum_bans ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: forum_bans forum_bans_admin_delete_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY forum_bans_admin_delete_policy ON public.forum_bans FOR DELETE TO authenticated USING (( SELECT private.is_admin() AS is_admin));
+
 
 --
 -- Name: forum_categories; Type: ROW SECURITY; Schema: public; Owner: -
