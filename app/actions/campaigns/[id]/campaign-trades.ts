@@ -16,7 +16,7 @@ import {
   invalidateGangStash,
 } from '@/utils/cache-tags';
 import { isTradeableStashEquipment } from '@/utils/campaign-trade-stash';
-import { canMakeOffer, isPaymentKind } from '@/types/campaign-trade';
+import { canMakeOffer, isPaymentKind, TRADE_NOTE_MAX_LENGTH } from '@/types/campaign-trade';
 import { createGangLog } from '@/app/actions/logs/gang-logs';
 
 const TRADE_OUTCOME_MESSAGES: Record<string, string> = {
@@ -28,6 +28,7 @@ const TRADE_OUTCOME_MESSAGES: Record<string, string> = {
   captor_not_in_campaign: "The captive's captors are not in this campaign.",
   equipment_unavailable: 'That item is not available to trade.',
   invalid: 'This trade could not be completed.',
+  note_too_long: `Description must be ${TRADE_NOTE_MAX_LENGTH} characters or fewer.`,
 };
 
 function mapOutcome(outcome: string | null): string | null {
@@ -672,6 +673,7 @@ export async function createCampaignTrade(params: CreateCampaignTradeParams) {
     if (!isUuid(campaignId) || !isUuid(proposerGangId) || title.length < 1 || title.length > 100) {
       return fail('invalid');
     }
+    if (note && note.length > TRADE_NOTE_MAX_LENGTH) return fail('note_too_long');
     if (parentTradeId && !isUuid(parentTradeId)) return fail('invalid');
     if (counterpartyGangId && !isUuid(counterpartyGangId)) return fail('invalid');
     if (fighterId && !isUuid(fighterId)) return fail('invalid');

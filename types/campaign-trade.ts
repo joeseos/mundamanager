@@ -65,6 +65,9 @@ export function tradeLockedFighterIds(trades: CampaignTrade[]): Set<string> {
   );
 }
 
+/** Same cap as custom item descriptions (DESCRIPTION_MAX_LENGTH) */
+export const TRADE_NOTE_MAX_LENGTH = 400;
+
 export const captiveAlignmentNote =
   'Law Abiding gangs cannot normally trade captives to Outlaw gangs.';
 

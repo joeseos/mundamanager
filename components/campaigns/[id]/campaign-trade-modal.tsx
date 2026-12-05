@@ -21,7 +21,13 @@ import CampaignTradePaymentFields, {
   type CampaignTradePaymentResource,
   type CampaignTradePaymentValue,
 } from '@/components/campaigns/[id]/campaign-trade-payment-fields'
-import { canMakeOffer, captiveAlignmentNote, isPaymentKind, type CampaignTrade } from '@/types/campaign-trade'
+import {
+  canMakeOffer,
+  captiveAlignmentNote,
+  isPaymentKind,
+  TRADE_NOTE_MAX_LENGTH,
+  type CampaignTrade,
+} from '@/types/campaign-trade'
 import type { CampaignResource } from '@/utils/campaigns/resources'
 import type { TradeableStashItem } from '@/utils/campaign-trade-stash'
 
@@ -256,7 +262,8 @@ export default function CampaignTradeModal({
     applyKindDefaults(nextKind)
   }
 
-  const confirmDisabled = !actingGangId || !title.trim() || (mode === 'return' && !returnCaptive) || (
+  const noteOverLimit = note.length > TRADE_NOTE_MAX_LENGTH
+  const confirmDisabled = !actingGangId || !title.trim() || noteOverLimit || (mode === 'return' && !returnCaptive) || (
     !showGoods
       ? false
       : kind === 'ransom'
@@ -528,7 +535,12 @@ export default function CampaignTradeModal({
           {mode !== 'bid' && titleField}
 
           <div className="space-y-1">
-            <Label htmlFor="trade-note" className="text-xs">{mode === 'bid' ? 'Note' : 'Description'}</Label>
+            <Label htmlFor="trade-note" className="flex justify-between items-center text-xs">
+              <span>{mode === 'bid' ? 'Note' : 'Description'}</span>
+              <span className={noteOverLimit ? 'text-red-500' : 'text-muted-foreground'}>
+                {note.length}/{TRADE_NOTE_MAX_LENGTH} characters
+              </span>
+            </Label>
             <Textarea
               id="trade-note"
               value={note}
