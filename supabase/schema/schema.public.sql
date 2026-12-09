@@ -9650,6 +9650,13 @@ CREATE INDEX custom_equipment_edition_id_idx ON public.custom_equipment USING bt
 
 
 --
+-- Name: custom_equipment_equipment_category_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX custom_equipment_equipment_category_id_idx ON public.custom_equipment USING btree (equipment_category_id);
+
+
+--
 -- Name: custom_equipment_equipment_name_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9689,6 +9696,13 @@ CREATE INDEX custom_fighter_types_edition_id_idx ON public.custom_fighter_types 
 --
 
 CREATE INDEX custom_fighter_types_free_skill_idx ON public.custom_fighter_types USING btree (free_skill);
+
+
+--
+-- Name: custom_fighter_types_is_vehicle_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX custom_fighter_types_is_vehicle_idx ON public.custom_fighter_types USING btree (is_vehicle);
 
 
 --
@@ -9871,6 +9885,13 @@ CREATE INDEX equipment_equipment_name_idx ON public.equipment USING btree (equip
 --
 
 CREATE INDEX equipment_is_editable_idx ON public.equipment USING btree (is_editable);
+
+
+--
+-- Name: exotic_beasts_equipment_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX exotic_beasts_equipment_id_idx ON public.exotic_beasts USING btree (equipment_id);
 
 
 --
