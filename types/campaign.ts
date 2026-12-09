@@ -120,7 +120,7 @@ export interface Battle {
   status?: BattleStatus;
   /** Gang that issued the challenge. Not the attacker: that is a scenario role. */
   challenger_gang_id?: string | null;
-  /** Gang the challenge was issued to. Null on a slot with no opponent yet. */
+  /** First gang the challenge was issued to; a challenge can name several. Null on a slot with no opponent yet. */
   challenged_gang_id?: string | null;
   /** Place in its challenge round's order, from 1. Null outside a round. */
   challenge_order?: number | null;

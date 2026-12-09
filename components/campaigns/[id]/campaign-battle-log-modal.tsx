@@ -15,7 +15,7 @@ import { createBattleLog, updateBattleLog, BattleLogParams } from "@/app/actions
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Battle, BattleParticipant, BattleStatus, CampaignGang, Territory as BaseTerritory, Scenario, ScenarioTableWithEntries, customPartNames, neededScenarioPart, participantSideJob } from '@/types/campaign';
 import { battleStatusLabels, battleStatusOf, challengeAnswerStatuses, isPlayedBattle } from '@/types/campaign';
-import { getClaimerGangId, getWinnerIds } from '@/utils/battle-winners';
+import { getClaimerGangId, getWinnerIds, parseParticipants } from '@/utils/battle-winners';
 import { useWinnerSelection } from '@/hooks/use-winner-selection';
 import { hasScenarioTables, sameEditionForDisplay } from '@/types/edition';
 import { ScenarioPartsPicker } from '@/components/scenario-parts-picker';
@@ -42,7 +42,7 @@ interface CampaignBattleLogModalProps {
   battles: Battle[];
   battleToEdit?: Battle | null;
   userRole?: 'OWNER' | 'ARBITRATOR' | 'MEMBER';
-  /** The challenged gang's owner (or an arbitrator) may accept or decline. */
+  /** An owner of a challenged gang (or an arbitrator) may accept or decline. */
   canRespondToChallenge?: boolean;
   /** The campaign edition's scenario tables: an N26 battle is made from them. */
   scenarioTables?: ScenarioTableWithEntries[];
@@ -150,9 +150,16 @@ const CampaignBattleLogModal = ({
   const showResultFields = !isNewChallenge && (!isUnplayedChallenge || battlePlayed);
   const [challengeResponse, setChallengeResponse] = useState<BattleStatus>('played');
   // A new opponent has not answered yet, so the server re-issues the challenge.
+  const opponentIds = new Set(
+    selectedGangs.map((g) => g.gangId).filter((id) => id !== battleToEdit?.challenger_gang_id)
+  );
+  const existingOpponentIds = new Set(
+    parseParticipants(battleToEdit?.participants)
+      .map((p) => p.gang_id)
+      .filter((id) => id && id !== battleToEdit?.challenger_gang_id)
+  );
   const opponentUnchanged =
-    selectedGangs.find((g) => g.gangId !== battleToEdit?.challenger_gang_id)?.gangId ===
-    battleToEdit?.challenged_gang_id;
+    opponentIds.size === existingOpponentIds.size && [...opponentIds].every((id) => existingOpponentIds.has(id));
   const showChallengeResponse =
     canRespondToChallenge &&
     !battlePlayed &&
@@ -668,8 +675,8 @@ const CampaignBattleLogModal = ({
       return false;
     }
 
-    if (isNewChallenge && selectedGangs.length !== 2) {
-      toast.error("A challenge needs exactly two gangs");
+    if (isNewChallenge && selectedGangs.length < 2) {
+      toast.error("A challenge needs at least two gangs");
       return false;
     }
 
@@ -838,7 +845,7 @@ const CampaignBattleLogModal = ({
     // Check if cycle is valid (either empty or a positive number)
     const cycleValid = !cycle || (!isNaN(parseInt(cycle, 10)) && parseInt(cycle, 10) > 0);
 
-    const challengeGangsValid = !isNewChallenge || selectedGangs.length === 2;
+    const challengeGangsValid = !isNewChallenge || selectedGangs.length >= 2;
 
     return scenarioValid && customScenarioValid && anyGangSelected && rolesValid && winnerValid && claimerValid && cycleValid && challengeGangsValid;
   }, [

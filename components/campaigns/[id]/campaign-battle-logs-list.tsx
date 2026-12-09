@@ -1368,7 +1368,9 @@ export default function CampaignBattleLogsList(props: CampaignBattleLogsListProp
           battles={battles}
           battleToEdit={selectedBattle}
           userRole={isAdmin ? 'ARBITRATOR' : 'MEMBER'}
-          canRespondToChallenge={isAdmin || ownsGang(selectedBattle?.challenged_gang_id)}
+          canRespondToChallenge={isAdmin || parseParticipants(selectedBattle?.participants).some(
+            (p) => p.gang_id !== selectedBattle?.challenger_gang_id && ownsGang(p.gang_id)
+          )}
           newChallenge={addingChallenge}
           defaultCycle={currentCycle}
         />

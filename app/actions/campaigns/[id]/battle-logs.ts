@@ -7,7 +7,7 @@ import { cache } from 'react';
 import { logBattleResult, logTerritoryClaimed, logTerritoryLost } from "../../logs/gang-campaign-logs";
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { getWinnerIds, getClaimerGangId, enrichWinners } from '@/utils/battle-winners';
+import { getWinnerIds, getClaimerGangId, enrichWinners, parseParticipants } from '@/utils/battle-winners';
 import { normaliseParticipants, territoryClaimerFor, getAttackerDefenderIds } from '@/utils/battle-participants';
 import { getAuthenticatedUser } from '@/utils/auth';
 import { checkCampaignArbitrator } from '@/utils/user-permissions';
@@ -65,7 +65,7 @@ export interface BattleLogParams {
   crew_selection_name?: string | null;
   /**
    * 'played' files a challenge's battle report; challenge_issued / accepted /
-   * declined are the challenged gang's answer, which only its owner or an
+   * declined are the challenged gangs' answer, which only their owners or an
    * arbitrator may change.
    */
   status?: BattleStatus;
@@ -232,8 +232,8 @@ export async function createBattleLog(campaignId: string, params: BattleLogParam
         : territoryClaimerFor(newTerritoryId, territory_claimed_by_gang_id, getClaimerGangId({ participants: rawParticipants }))
     );
 
-    // The first gang issues the challenge to the second. Answering it on the
-    // challenged gang's behalf is guarded the same way as in updateBattleLog.
+    // The first gang issues the challenge to every other gang. Answering it on the
+    // challenged gangs' behalf is guarded the same way as in updateBattleLog.
     let challengerGangId: string | null = null;
     let challengedGangId: string | null = null;
     if (isChallenge) {
@@ -241,19 +241,21 @@ export async function createBattleLog(campaignId: string, params: BattleLogParam
         return { success: false as const, error: 'A challenge must be issued, accepted or declined' };
       }
       const gangIds = Array.from(new Set(participants.map((p) => p.gang_id)));
-      if (gangIds.length !== 2) {
-        return { success: false as const, error: 'A challenge needs exactly two gangs' };
+      if (gangIds.length < 2) {
+        return { success: false as const, error: 'A challenge needs at least two gangs' };
       }
-      [challengerGangId, challengedGangId] = gangIds;
+      challengerGangId = gangIds[0];
+      const opponentIds = gangIds.slice(1);
+      challengedGangId = opponentIds[0];
       const user = await getAuthenticatedUser(supabase);
-      if (!(await ownsGangOrArbitrates(supabase, user.id, campaignId, challengerGangId))) {
+      if (!(await ownsGangOrArbitrates(supabase, user.id, campaignId, [challengerGangId]))) {
         return { success: false as const, error: 'Only the challenging gang can issue this challenge' };
       }
       if (
         status !== 'challenge_issued' &&
-        !(await ownsGangOrArbitrates(supabase, user.id, campaignId, challengedGangId))
+        !(await ownsGangOrArbitrates(supabase, user.id, campaignId, opponentIds))
       ) {
-        return { success: false as const, error: 'Only the challenged gang can answer this challenge' };
+        return { success: false as const, error: 'Only a challenged gang can answer this challenge' };
       }
     }
 
@@ -450,21 +452,26 @@ export async function updateBattleLog(campaignId: string, battleId: string, para
     }
     const scenarioLabel = scenarioParts.label;
 
-    // A challenge names its opponent through this same form. A new opponent has
-    // not answered yet, so naming one (re)issues the challenge.
+    // A challenge names its opponents through this same form. A new opponent has
+    // not answered yet, so changing them (re)issues the challenge.
     const existingStatus = existingBattle.status as BattleStatus;
-    const isOpenChallenge = !!existingBattle.challenger_gang_id && existingStatus !== 'played';
-    // The opponent is derived relative to the challenger, so the challenger must stay in.
-    if (isOpenChallenge && !participants.some((p) => p.gang_id === existingBattle.challenger_gang_id)) {
+    const challengerGangId = existingBattle.challenger_gang_id;
+    const isOpenChallenge = !!challengerGangId && existingStatus !== 'played';
+    // The opponents are derived relative to the challenger, so the challenger must stay in.
+    if (isOpenChallenge && !participants.some((p) => p.gang_id === challengerGangId)) {
       return { success: false as const, error: 'The challenging gang cannot be removed from its challenge' };
     }
-    const challengedGangId = isOpenChallenge
-      ? participants.find((p) => p.gang_id !== existingBattle.challenger_gang_id)?.gang_id ?? null
-      : existingBattle.challenged_gang_id;
-    const opponentChanged = isOpenChallenge && challengedGangId !== existingBattle.challenged_gang_id;
-    // Otherwise the challenged gang could hand its challenge on to a third gang.
-    if (opponentChanged && !(await ownsGangOrArbitrates(supabase, user.id, campaignId, existingBattle.challenger_gang_id))) {
-      return { success: false as const, error: 'Only the challenging gang can change the opponent' };
+    const opponentsOf = (gangIds: string[]) =>
+      Array.from(new Set(gangIds.filter((id) => id && id !== challengerGangId)));
+    const existingOpponentIds = opponentsOf(parseParticipants(existingBattle.participants as any).map((p) => p.gang_id));
+    const opponentIds = opponentsOf(participants.map((p) => p.gang_id));
+    const challengedGangId = isOpenChallenge ? opponentIds[0] ?? null : existingBattle.challenged_gang_id;
+    const opponentChanged =
+      isOpenChallenge &&
+      (opponentIds.length !== existingOpponentIds.length || opponentIds.some((id) => !existingOpponentIds.includes(id)));
+    // Otherwise a challenged gang could hand its challenge on to another gang.
+    if (opponentChanged && !(await ownsGangOrArbitrates(supabase, user.id, campaignId, [challengerGangId]))) {
+      return { success: false as const, error: 'Only the challenging gang can change the opponents' };
     }
 
     let nextStatus = params.status;
@@ -498,8 +505,8 @@ export async function updateBattleLog(campaignId: string, battleId: string, para
       if (!challengeAnswerStatuses.includes(existingStatus) || !challengeAnswerStatuses.includes(nextStatus!)) {
         return { success: false as const, error: 'This challenge cannot be answered' };
       }
-      if (!(await ownsGangOrArbitrates(supabase, user.id, campaignId, existingBattle.challenged_gang_id))) {
-        return { success: false as const, error: 'Only the challenged gang can answer this challenge' };
+      if (!(await ownsGangOrArbitrates(supabase, user.id, campaignId, existingOpponentIds))) {
+        return { success: false as const, error: 'Only a challenged gang can answer this challenge' };
       }
     }
 
@@ -560,8 +567,7 @@ export async function updateBattleLog(campaignId: string, battleId: string, para
     if (nextStatus) {
       updatePayload.status = nextStatus;
     }
-    // Kept in step with the participants: it backs the answer permission check,
-    // which wants an indexed lookup.
+    // Kept in step with the participants as the first opponent.
     if (isOpenChallenge) {
       updatePayload.challenged_gang_id = challengedGangId;
     }
@@ -638,7 +644,7 @@ export async function updateBattleLog(campaignId: string, battleId: string, para
           supabase
             .from('gangs')
             .select('id, name, user_id')
-            .in('id', [existingBattle.challenger_gang_id, challengedGangId]),
+            .in('id', [challengerGangId, ...opponentIds]),
           challengeIssued && newTerritoryId
             ? supabase.from('campaign_territories').select('territory_name').eq('id', newTerritoryId).maybeSingle()
             : Promise.resolve({ data: null }),
@@ -646,29 +652,44 @@ export async function updateBattleLog(campaignId: string, battleId: string, para
             ? supabase.from('profiles').select('username').eq('id', user.id).maybeSingle()
             : Promise.resolve({ data: null }),
         ]);
-        const challenger = challengeGangs?.find((g) => g.id === existingBattle.challenger_gang_id);
-        const challenged = challengeGangs?.find((g) => g.id === challengedGangId);
-        const receiverId = challengeIssued ? challenged?.user_id : challenger?.user_id;
+        const challenger = challengeGangs?.find((g) => g.id === challengerGangId);
+        const opponents = (challengeGangs ?? []).filter((g) => opponentIds.includes(g.id));
         const campaignName = campaign?.campaign_name ?? 'Unknown';
 
-        if (challenger && challenged && receiverId && receiverId !== user.id) {
+        // Issuing tells every challenged gang; an answer tells every other gang in the challenge.
+        let notifications: { receiver_id: string; text: string }[] = [];
+        if (challenger && challengeIssued) {
           const details = [
             scenarioLabel ? `Scenario: **${scenarioLabel}**` : null,
             stakedTerritory?.territory_name ? `Territory: **${stakedTerritory.territory_name}**` : null,
           ].filter(Boolean);
-          const text = challengeIssued
-            ? `**${senderProfile?.username || 'Someone'}** has challenged your gang **${challenged.name}** with **${challenger.name}** in the campaign **${campaignName}**.` +
+          notifications = opponents.map((challenged) => ({
+            receiver_id: challenged.user_id,
+            text:
+              `**${senderProfile?.username || 'Someone'}** has challenged your gang **${challenged.name}** with **${challenger.name}** in the campaign **${campaignName}**.` +
               (details.length ? `\n\n${details.join('\n')}` : '') +
-              `\n\nOpen the challenge in the campaign's battle logs to accept or decline it.`
-            : `**${challenged.name}** has ${nextStatus === 'challenge_accepted' ? 'accepted' : 'declined'} the challenge from **${challenger.name}** in the campaign **${campaignName}**.`;
-          const { error: notifyError } = await supabase.from('notifications').insert({
-            receiver_id: receiverId,
+              `\n\nOpen the challenge in the campaign's battle logs to accept or decline it.`,
+          }));
+        } else if (challenger) {
+          // An arbitrator may answer for a gang they don't own.
+          const answering = opponents.find((g) => g.user_id === user.id) ?? opponents[0];
+          const text = `**${answering?.name ?? 'A challenged gang'}** has ${nextStatus === 'challenge_accepted' ? 'accepted' : 'declined'} the challenge from **${challenger.name}** in the campaign **${campaignName}**.`;
+          notifications = [challenger, ...opponents]
+            .filter((g) => g.id !== answering?.id)
+            .map((g) => ({ receiver_id: g.user_id, text }));
+        }
+        const rows = notifications
+          .filter((n, i) => n.receiver_id && n.receiver_id !== user.id &&
+            notifications.findIndex((m) => m.receiver_id === n.receiver_id) === i)
+          .map((n) => ({
+            ...n,
             sender_id: user.id,
             type: challengeIssued ? 'campaign_challenge' : 'info',
-            text,
             link: `/campaigns/${campaignId}?tab=battles`,
             dismissed: false,
-          });
+          }));
+        if (rows.length) {
+          const { error: notifyError } = await supabase.from('notifications').insert(rows);
           if (notifyError) console.error('Error sending challenge notification:', notifyError);
         }
       } catch (notifyError) {
@@ -855,23 +876,23 @@ export const getBattleData = cache(async function fetchBattleData(campaignId: st
   }
 }); 
 /**
- * Does the caller own this gang, or run the campaign?
+ * Does the caller own one of these gangs, or run the campaign?
  * Challenge actions are narrower than the RLS policy, which admits any gang
- * owner named in `participants`, so each one re-checks the specific gang.
+ * owner named in `participants`, so each one re-checks the specific gangs.
  */
 async function ownsGangOrArbitrates(
   supabase: SupabaseClient,
   userId: string,
   campaignId: string,
-  gangId: string | null
+  gangIds: (string | null)[]
 ): Promise<boolean> {
-  if (gangId) {
-    const { data: gang } = await supabase
+  const ids = gangIds.filter((id): id is string => !!id);
+  if (ids.length) {
+    const { data: gangs } = await supabase
       .from('gangs')
       .select('user_id')
-      .eq('id', gangId)
-      .maybeSingle();
-    if (gang?.user_id === userId) return true;
+      .in('id', ids);
+    if (gangs?.some((g) => g.user_id === userId)) return true;
   }
   return checkCampaignArbitrator(userId, campaignId);
 }
