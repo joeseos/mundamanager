@@ -21,6 +21,10 @@ const withoutDash = (name: string | null) => (name ?? '').replace(/^\s*-\s*/, ''
 /** Ammo shows as a row under its target weapon, which the fighter card reads from the "- " prefix. */
 const ammoName = (name: string | null) => (withoutDash(name) ? `- ${withoutDash(name)}` : '');
 
+/** Profiles with the target weapon removed: the first becomes the weapon's main profile, the rest stay rows under it. */
+export const withoutTargetWeapon = (profiles: CustomWeaponProfile[]): CustomWeaponProfile[] =>
+  profiles.map((p, i) => ({ ...p, weapon_group_id: null, profile_name: i === 0 ? withoutDash(p.profile_name) : p.profile_name }));
+
 export interface AvailableWeapon {
   id: string;
   name: string;
@@ -189,9 +193,7 @@ export function CustomWeaponProfiles({ profiles, onProfilesChange, disabled = fa
   const handleClearTargetWeapon = () => {
     setStoredTargetWeaponId(null);
     if (profiles.length > 0) {
-      // Without a target the first profile is the weapon's main profile and the rest stay rows under it
-      const updated = profiles.map((p, i) => ({ ...p, weapon_group_id: null, profile_name: i === 0 ? withoutDash(p.profile_name) : p.profile_name }));
-      onProfilesChange(updated);
+      onProfilesChange(withoutTargetWeapon(profiles));
     }
   };
 
