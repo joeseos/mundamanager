@@ -54,6 +54,8 @@ const toProfileInput = (profile: any): CustomWeaponProfile => ({
   ...profile,
   lethality: profile.lethality ?? '',
   traits: profile.traits ?? '',
+  // Saving stores a weapon's own id when it has no target weapon; the form only holds a real target
+  weapon_group_id: profile.weapon_group_id === profile.custom_equipment_id ? null : profile.weapon_group_id,
 });
 
 export function CustomiseEquipment({ className, initialEquipment = [], readOnly = false, userId, userCampaigns = [], editionSlug }: CustomiseEquipmentProps) {
