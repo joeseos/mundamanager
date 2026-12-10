@@ -316,6 +316,8 @@ export async function getFighterPageData(fighterId: string) {
     },
     gang: {
       id: gangBasic.id,
+      user_id: gangBasic.user_id,
+      name: gangBasic.name,
       credits: gangBasic.credits,
       reputation: gangBasic.reputation,
       trade_points: gangBasic.trade_points,

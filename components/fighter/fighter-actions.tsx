@@ -53,7 +53,9 @@ interface Fighter {
 
 interface Gang {
   id: string;
+  user_id?: string;
   gang_name?: string;
+  gang_type?: string | null;
   credits?: number;
 }
 
@@ -325,7 +327,8 @@ export function FighterActions({
             variant="default"
             className="flex-1"
             onClick={() => handleModalToggle('copy', true)}
-            disabled={!userPermissions.canEdit}
+            // copyFighter allows only the owner or an admin, not an arbitrator
+            disabled={!userPermissions.isOwner && !userPermissions.isAdmin}
           >
             Copy Fighter
           </Button>
@@ -586,6 +589,9 @@ export function FighterActions({
           fighterId={fighter.id}
           currentName={fighter.fighter_name}
           currentGangId={gang.id}
+          currentGangName={gang.gang_name}
+          currentGangType={gang.gang_type}
+          gangOwnerId={gang.user_id}
           onClose={() => handleModalToggle('copy', false)}
           onSuccess={() => onFighterUpdate?.()}
           fighterBaseCost={fighter.base_copy_cost ?? fighter.base_credits ?? 0}
