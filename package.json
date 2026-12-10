@@ -35,6 +35,7 @@
     "@tiptap/extension-link": "^3.32.2",
     "@tiptap/extension-mention": "^3.32.2",
     "@tiptap/extension-placeholder": "^3.32.2",
+    "@tiptap/extension-table": "^3.32.2",
     "@tiptap/extension-text-align": "^3.32.2",
     "@tiptap/extension-text-style": "^3.32.2",
     "@tiptap/pm": "^3.32.2",

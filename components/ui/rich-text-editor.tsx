@@ -8,6 +8,7 @@ import { Color } from '@tiptap/extension-color';
 import TextAlign from '@tiptap/extension-text-align';
 import Placeholder from '@tiptap/extension-placeholder';
 import Image from '@tiptap/extension-image';
+import { TableKit } from '@tiptap/extension-table';
 import { UserMention } from '@/components/ui/rich-text-mention';
 import { ForumPollBlock, findPoll } from '@/components/ui/rich-text-poll';
 
@@ -75,7 +76,8 @@ import {
   LuList,
   LuListOrdered,
   LuStrikethrough,
-  LuChartBar
+  LuChartBar,
+  LuTable
 } from "react-icons/lu";
 import { BiSolidQuoteRight } from "react-icons/bi";
 import { HiMiniBold } from "react-icons/hi2";
@@ -106,6 +108,7 @@ export interface RichTextEditorProps {
   enableImages?: boolean; // When false, hide all image upload/hotlink UI
   enableMentions?: boolean; // When true, typing @ suggests users to mention
   enablePolls?: boolean; // When true, the toolbar can add one forum poll
+  enableTables?: boolean; // When true, the toolbar can add and edit tables
   stickyWithinScrollContainer?: boolean; // When true, sticky toolbar follows nearest scrollable parent
   // Matches the notification sanitizer: headings 1–3, no code, no horizontal rule.
   notificationFormatting?: boolean;
@@ -141,6 +144,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
     enableImages,
     enableMentions = false,
     enablePolls = false,
+    enableTables = false,
     stickyWithinScrollContainer = false,
     notificationFormatting = false,
   }: RichTextEditorProps,
@@ -153,11 +157,13 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
   const [imageUrl, setImageUrl] = useState('');
   const [imageWidth, setImageWidth] = useState(''); // '' = original size
   const [isEditingImage, setIsEditingImage] = useState(false);
+  const [showTableMenu, setShowTableMenu] = useState(false);
   const [isToolbarFloating, setIsToolbarFloating] = useState(false);
   const [, forceUpdate] = useState({});
   const colorPickerRef = useRef<HTMLDivElement>(null);
   const linkInputRef = useRef<HTMLDivElement>(null);
   const imageInputRef = useRef<HTMLDivElement>(null);
+  const tableMenuRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   
@@ -237,6 +243,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       }),
       ...(enableMentions ? [UserMention] : []),
       ...(enablePolls ? [ForumPollBlock] : []),
+      ...(enableTables ? [TableKit] : []),
     ],
     content,
     onUpdate: ({ editor }) => {
@@ -287,6 +294,9 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         setShowImageInput(false);
         setIsEditingImage(false);
         setImageUrl('');
+      }
+      if (tableMenuRef.current && !tableMenuRef.current.contains(event.target as Node)) {
+        setShowTableMenu(false);
       }
     };
 
@@ -494,6 +504,19 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
   }
 
   const hasPoll = enablePolls && findPoll(editor.state.doc) !== null;
+  const inTable = enableTables && editor.isActive('table');
+
+  // Each runs on the cell the cursor is in
+  const tableActions = [
+    { label: 'Row above', run: () => editor.chain().focus().addRowBefore().run() },
+    { label: 'Row below', run: () => editor.chain().focus().addRowAfter().run() },
+    { label: 'Delete row', run: () => editor.chain().focus().deleteRow().run() },
+    { label: 'Column left', run: () => editor.chain().focus().addColumnBefore().run() },
+    { label: 'Column right', run: () => editor.chain().focus().addColumnAfter().run() },
+    { label: 'Delete column', run: () => editor.chain().focus().deleteColumn().run() },
+    { label: 'Header row', run: () => editor.chain().focus().toggleHeaderRow().run() },
+    { label: 'Delete table', run: () => editor.chain().focus().deleteTable().run(), destructive: true },
+  ];
 
   const MenuButton = ({ 
     onClick, 
@@ -760,6 +783,44 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
             )
           )}
         </div>
+
+        {/* Tables: the button adds one, or edits the one the cursor is in */}
+        {enableTables && (
+          <div className="flex items-center" ref={tableMenuRef}>
+            <div className="w-px h-6 bg-gray-300 mx-1" />
+            <MenuButton
+              onClick={() => {
+                if (inTable) setShowTableMenu((prev) => !prev);
+                else editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+              }}
+              isActive={inTable}
+              className={inTable ? 'border border-blue-500 text-blue-500 dark:border-blue-400 dark:text-blue-300 bg-blue-50 dark:bg-blue-900/60' : undefined}
+              title={inTable ? 'Edit Table' : 'Add Table'}
+            >
+              <LuTable className="h-4 w-4" />
+            </MenuButton>
+
+            {showTableMenu && inTable && (
+              <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 bg-card border rounded-md shadow-xl p-2 z-50 w-[300px] max-w-[calc(100vw-2rem)] grid grid-cols-3 gap-1">
+                {tableActions.map((action) => (
+                  <Button
+                    type="button"
+                    key={action.label}
+                    size="sm"
+                    variant={action.destructive ? 'destructive' : 'outline'}
+                    className="px-1 text-xs"
+                    onClick={() => {
+                      action.run();
+                      if (action.destructive) setShowTableMenu(false);
+                    }}
+                  >
+                    {action.label}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* One poll per post: the button adds it, and removes it again */}
         {enablePolls && (
