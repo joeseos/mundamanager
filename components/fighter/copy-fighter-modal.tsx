@@ -56,7 +56,7 @@ export default function CopyFighterModal({
   const [targetGangId, setTargetGangId] = useState(currentGangId);
   const router = useRouter();
 
-  const { data: ownerGangs } = useQuery({
+  const { data: ownerGangs, isLoading: loadingGangs } = useQuery({
     queryKey: ['user-gangs', gangOwnerId],
     queryFn: async () => {
       const response = await fetch(`/api/users/${gangOwnerId}/gangs`);
@@ -168,19 +168,19 @@ export default function CopyFighterModal({
           />
         </div>
 
-        {targetGangs.length > 1 && (
-          <div className="space-y-2">
-            <label htmlFor="copyTargetGang" className="block text-sm font-medium text-muted-foreground">
-              Gang
-            </label>
-            <Combobox
-              id="copyTargetGang"
-              options={targetGangs.map(g => ({ value: g.id, label: [g.name, g.gang_type].filter(Boolean).join(' \u2022 ') }))}
-              value={targetGangId}
-              onValueChange={value => setTargetGangId(value || currentGangId)}
-            />
-          </div>
-        )}
+        <div className="space-y-2">
+          <label htmlFor="copyTargetGang" className="block text-sm font-medium text-muted-foreground">
+            Gang
+          </label>
+          <Combobox
+            id="copyTargetGang"
+            options={targetGangs.map(g => ({ value: g.id, label: [g.name, g.gang_type].filter(Boolean).join(' \u2022 ') }))}
+            value={targetGangId}
+            onValueChange={value => setTargetGangId(value || currentGangId)}
+            placeholder={loadingGangs ? 'Loading gangs...' : 'Select gang'}
+            disabled={loadingGangs}
+          />
+        </div>
 
         <div className="space-y-3 pt-2 border-t">
           <div className="text-xs font-semibold text-muted-foreground mb-2">Copy Type</div>
