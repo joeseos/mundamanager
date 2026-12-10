@@ -525,9 +525,7 @@ export function FighterActions({
                   <label className="block text-sm font-medium text-muted-foreground mb-1">
                     Captured by
                   </label>
-                  {isFetchingGangs ? (
-                    <p className="text-sm text-muted-foreground">Loading gangs...</p>
-                  ) : campaignGangs.length > 0 ? (
+                  {isFetchingGangs || campaignGangs.length > 0 ? (
                     <Combobox
                       options={campaignGangs
                         .slice()
@@ -542,6 +540,7 @@ export function FighterActions({
                       value={selectedCapturingGangId}
                       onValueChange={setSelectedCapturingGangId}
                       placeholder="Select capturing gang..."
+                      disabled={isFetchingGangs}
                       clearable
                     />
                   ) : (
