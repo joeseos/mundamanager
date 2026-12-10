@@ -10,10 +10,9 @@ import { Combobox } from '@/components/ui/combobox';
 import { copyFighter } from '@/app/actions/copy-fighter';
 import { toast } from 'sonner';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
-import { buildGangComboboxOption } from '@/utils/gang-combobox-option';
 import type { Gang } from '@/app/lib/get-user-gangs';
 
-type OwnerGang = Pick<Gang, 'id' | 'name' | 'credits' | 'gang_colour' | 'edition_slug'>;
+type OwnerGang = Pick<Gang, 'id' | 'name' | 'credits' | 'gang_type' | 'edition_slug'>;
 
 interface VehicleInfo {
   id: string;
@@ -176,7 +175,7 @@ export default function CopyFighterModal({
             </label>
             <Combobox
               id="copyTargetGang"
-              options={targetGangs.map(g => buildGangComboboxOption({ id: g.id, name: g.name ?? '', gang_colour: g.gang_colour }))}
+              options={targetGangs.map(g => ({ value: g.id, label: [g.name, g.gang_type].filter(Boolean).join(' \u2022 ') }))}
               value={targetGangId}
               onValueChange={value => setTargetGangId(value || currentGangId)}
             />
