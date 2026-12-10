@@ -327,7 +327,8 @@ export function FighterActions({
             variant="default"
             className="flex-1"
             onClick={() => handleModalToggle('copy', true)}
-            disabled={!userPermissions.canEdit}
+            // copyFighter allows only the owner or an admin, not an arbitrator
+            disabled={!userPermissions.isOwner && !userPermissions.isAdmin}
           >
             Copy Fighter
           </Button>
