@@ -149,6 +149,7 @@ interface Fighter {
 
 interface Gang {
   id: string;
+  user_id?: string;
   credits: number;
   reputation?: number;
   trade_points?: number;
@@ -364,6 +365,7 @@ const transformFighterData = (fighterData: any, gangFighters: any[]): FighterPag
     vehicleEquipment: transformedVehicleEquipment,
     gang: {
       id: fighterData.gang.id,
+      user_id: fighterData.gang.user_id,
       credits: fighterData.gang.credits,
       reputation: fighterData.gang.reputation,
       trade_points: fighterData.gang.trade_points,
@@ -1355,7 +1357,7 @@ export default function FighterPage({
                 }))
               }))
             }}
-            gang={{ id: fighterData.gang?.id || '', gang_name: fighterData.gang?.gang_affiliation_name || '', credits: fighterData.gang?.credits }}
+            gang={{ id: fighterData.gang?.id || '', user_id: fighterData.gang?.user_id, gang_name: fighterData.gang?.gang_affiliation_name || '', credits: fighterData.gang?.credits }}
             fighterId={fighterId}
             editionSlug={editionSlug}
             userPermissions={userPermissions}

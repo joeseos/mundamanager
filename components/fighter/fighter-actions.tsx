@@ -53,6 +53,7 @@ interface Fighter {
 
 interface Gang {
   id: string;
+  user_id?: string;
   gang_name?: string;
   credits?: number;
 }
@@ -586,6 +587,7 @@ export function FighterActions({
           fighterId={fighter.id}
           currentName={fighter.fighter_name}
           currentGangId={gang.id}
+          gangOwnerId={gang.user_id}
           onClose={() => handleModalToggle('copy', false)}
           onSuccess={() => onFighterUpdate?.()}
           fighterBaseCost={fighter.base_copy_cost ?? fighter.base_credits ?? 0}

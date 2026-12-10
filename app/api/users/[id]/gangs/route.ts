@@ -17,5 +17,5 @@ export async function GET(_request: Request, props: { params: Promise<{ id: stri
   }
 
   const gangs = await getUserGangs(id);
-  return NextResponse.json(gangs.map(({ id, name, rating, edition_slug }) => ({ id, name, rating, edition_slug })));
+  return NextResponse.json(gangs.map(({ id, name, rating, credits, gang_colour, edition_slug }) => ({ id, name, rating, credits, gang_colour, edition_slug })));
 }
