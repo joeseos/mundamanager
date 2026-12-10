@@ -109,7 +109,6 @@ export const LOG_TYPE_LABELS: Record<string, string> = {
   'crew_roll': 'Crew roll',
   'trading_post_roll': 'Trading Post roll',
   'gang_deleted': 'Gang deleted',
-  'name_change': 'Name changed',
   'name_changed': 'Name changed',
   'gang_type_changed': 'Gang type changed',
 

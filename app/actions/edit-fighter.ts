@@ -1655,8 +1655,21 @@ export async function updateFighterDetails(params: UpdateFighterDetailsParams): 
       }
     }
 
+    const renamed = updatedFighter.fighter_name !== fighter.fighter_name;
+
     // Log relevant fighter changes
     try {
+      if (renamed) {
+        await logFighterAction({
+          gang_id: fighter.gang_id,
+          fighter_id: params.fighter_id,
+          fighter_name: updatedFighter.fighter_name,
+          action_type: 'name_changed',
+          old_value: fighter.fighter_name,
+          user_id: user.id
+        });
+      }
+
       if (params.kills !== undefined && previousKills !== updatedFighter.kills) {
         await logFighterAction({
           gang_id: fighter.gang_id,
@@ -1763,8 +1776,7 @@ export async function updateFighterDetails(params: UpdateFighterDetailsParams): 
     await invalidateBeastOwnerCache(params.fighter_id, fighter.gang_id, supabase, fighter.fighter_pet_id ?? null);
 
     // If fighter name changed, invalidate ownership info for any beasts owned by this fighter
-    if (params.fighter_name !== undefined && params.fighter_name.trimEnd() !== fighter.fighter_name) {
-      // Only query if the name actually changed
+    if (renamed) {
       const { data: ownedBeasts } = await supabase
         .from('fighter_exotic_beasts')
         .select('id')

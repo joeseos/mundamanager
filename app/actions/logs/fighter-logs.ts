@@ -12,7 +12,7 @@ export interface FighterLogParams {
   action_type: 'fighter_added' | 'fighter_removed' | 'fighter_killed' | 'fighter_resurrected' | 'fighter_retired' | 'fighter_unretired' | 'fighter_enslaved' |
               'fighter_xp_changed' | 'fighter_total_xp_changed' | 'fighter_starting_xp_changed' | 'fighter_OOA_changed' | 'fighter_kills_changed' | 'fighter_kill_count_changed' | 'fighter_cost_adjusted' |
               'fighter_rescued' | 'fighter_starved' | 'fighter_fed' | 'fighter_captured' | 'fighter_released' | 'fighter_copied' |
-              'fighter_promoted' | 'rig_glitches_cleared_downtime';
+              'fighter_promoted' | 'rig_glitches_cleared_downtime' | 'name_changed';
   user_id?: string;
   old_value?: number | string;
   new_value?: number | string;
@@ -140,6 +140,9 @@ export async function logFighterAction(params: FighterLogParams): Promise<GangLo
         description = `Fighter "${params.fighter_name}" OOA count has been set to ${newOoa}\nOOA: ${oldOoa} → ${newOoa}`;
         break;
       }
+      case 'name_changed':
+        description = `Fighter name changed from "${params.old_value}" to "${params.fighter_name}".`;
+        break;
       case 'fighter_kill_count_changed':
         description = `Fighter "${params.fighter_name}" kill count changed from ${params.old_value || 0} to ${params.new_value || 0}`;
         break;
