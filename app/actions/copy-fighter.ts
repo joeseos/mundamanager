@@ -7,7 +7,7 @@ import {createClient} from "@/utils/supabase/server";
 import {checkAdmin, getAuthenticatedUser} from "@/utils/auth";
 import { syncFighter } from '@/utils/syncVenatorSkillOverrides';
 import { isVenatorGang } from '@/utils/venatorSkillAccess';
-import { gangEditionSlug } from '@/types/edition';
+import { editionsConflict, gangEditionSlug } from '@/types/edition';
 
 import {updateGangFinancials} from '@/utils/gang-rating-and-wealth';
 import {logFighterAction} from '@/app/actions/logs/fighter-logs';
@@ -364,7 +364,7 @@ export async function copyFighter(params: CopyFighterParams): Promise<CopyFighte
       return { success: false, error: 'Can only copy fighters to a gang with the same owner' };
     }
 
-    if (gangEditionSlug(sourceGang) !== gangEditionSlug(gang)) {
+    if (editionsConflict(gangEditionSlug(sourceGang), gangEditionSlug(gang))) {
       return { success: false, error: 'Can only copy fighters to a gang of the same edition' };
     }
 

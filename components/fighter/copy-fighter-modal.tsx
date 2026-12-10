@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import Modal from '@/components/ui/modal';
 import { Input } from '@/components/ui/input';
@@ -11,6 +10,7 @@ import { copyFighter } from '@/app/actions/copy-fighter';
 import { toast } from 'sonner';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import type { Gang } from '@/app/lib/get-user-gangs';
+import { sameEditionForDisplay } from '@/types/edition';
 
 type OwnerGang = Pick<Gang, 'id' | 'name' | 'credits' | 'gang_type' | 'edition_slug'>;
 
@@ -61,7 +61,6 @@ export default function CopyFighterModal({
   const [copyAsExperienced, setCopyAsExperienced] = useState(false);
   const [copyVehicles, setCopyVehicles] = useState(true);
   const [targetGangId, setTargetGangId] = useState(currentGangId);
-  const router = useRouter();
 
   const { data: ownerGangs, isLoading: loadingGangs } = useQuery({
     queryKey: ['user-gangs', gangOwnerId],
@@ -72,15 +71,14 @@ export default function CopyFighterModal({
     },
     enabled: !!gangOwnerId,
     meta: { errorMessage: 'Failed to load gangs' },
-    // Credits shown for the other gangs; refetch on every modal open
+    // Fresh credits for the other gangs on every open
     staleTime: 0,
   });
 
-  // Fighter types and equipment are per edition, so only the current gang's edition qualifies
   const targetGangs = useMemo(() => {
     const editionSlug = ownerGangs?.find(g => g.id === currentGangId)?.edition_slug;
     return (ownerGangs ?? [])
-      .filter(g => g.edition_slug === editionSlug)
+      .filter(g => sameEditionForDisplay(g.edition_slug, editionSlug))
       .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
   }, [ownerGangs, currentGangId]);
   const targetGang = targetGangs.find(g => g.id === targetGangId);
@@ -131,10 +129,7 @@ export default function CopyFighterModal({
     toast.success('Fighter copied', {
       description: result.data?.copied_vehicles
         ? `${result.data?.fighter_name} was successfully copied${copiedTo} with ${result.data.copied_vehicles} vehicle(s).`
-        : `${result.data?.fighter_name} was successfully copied${copiedTo}.`,
-      ...(copiedTo && {
-        action: { label: 'View', onClick: () => router.push(`/fighter/${result.data!.fighter_id}`) }
-      })
+        : `${result.data?.fighter_name} was successfully copied${copiedTo}.`
     });
 
     onClose();
@@ -181,10 +176,10 @@ export default function CopyFighterModal({
           </label>
           <Combobox
             id="copyTargetGang"
-            options={loadingGangs
-              // Shown until the owner's gangs load, so the field never starts empty
-              ? [{ value: currentGangId, label: gangLabel(currentGangName, currentGangType) }]
-              : targetGangs.map(g => ({ value: g.id, label: gangLabel(g.name, g.gang_type) }))}
+            // The current gang alone until the owner's gangs load (or if they fail to)
+            options={targetGangs.length > 0
+              ? targetGangs.map(g => ({ value: g.id, label: gangLabel(g.name, g.gang_type) }))
+              : [{ value: currentGangId, label: gangLabel(currentGangName, currentGangType) }]}
             value={targetGangId}
             onValueChange={value => setTargetGangId(value || currentGangId)}
             placeholder="Select gang"
