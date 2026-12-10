@@ -14,6 +14,9 @@ import type { Gang } from '@/app/lib/get-user-gangs';
 
 type OwnerGang = Pick<Gang, 'id' | 'name' | 'credits' | 'gang_type' | 'edition_slug'>;
 
+const gangLabel = (name?: string | null, gangType?: string | null) =>
+  [name, gangType].filter(Boolean).join(' \u2022 ');
+
 interface VehicleInfo {
   id: string;
   vehicle_name: string;
@@ -24,6 +27,8 @@ interface CopyFighterModalProps {
   fighterId: string;
   currentName: string;
   currentGangId: string;
+  currentGangName?: string;
+  currentGangType?: string | null;
   /** Owner of the fighter's gang: the copy can go to any of their gangs of the same edition */
   gangOwnerId?: string;
   onClose: () => void;
@@ -39,6 +44,8 @@ export default function CopyFighterModal({
   fighterId,
   currentName,
   currentGangId,
+  currentGangName,
+  currentGangType,
   gangOwnerId,
   onClose,
   onSuccess,
@@ -174,10 +181,13 @@ export default function CopyFighterModal({
           </label>
           <Combobox
             id="copyTargetGang"
-            options={targetGangs.map(g => ({ value: g.id, label: [g.name, g.gang_type].filter(Boolean).join(' \u2022 ') }))}
+            options={loadingGangs
+              // Shown until the owner's gangs load, so the field never starts empty
+              ? [{ value: currentGangId, label: gangLabel(currentGangName, currentGangType) }]
+              : targetGangs.map(g => ({ value: g.id, label: gangLabel(g.name, g.gang_type) }))}
             value={targetGangId}
             onValueChange={value => setTargetGangId(value || currentGangId)}
-            placeholder={loadingGangs ? 'Loading gangs...' : 'Select gang'}
+            placeholder="Select gang"
             disabled={loadingGangs}
           />
         </div>

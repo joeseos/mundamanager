@@ -55,6 +55,7 @@ interface Gang {
   id: string;
   user_id?: string;
   gang_name?: string;
+  gang_type?: string | null;
   credits?: number;
 }
 
@@ -587,6 +588,8 @@ export function FighterActions({
           fighterId={fighter.id}
           currentName={fighter.fighter_name}
           currentGangId={gang.id}
+          currentGangName={gang.gang_name}
+          currentGangType={gang.gang_type}
           gangOwnerId={gang.user_id}
           onClose={() => handleModalToggle('copy', false)}
           onSuccess={() => onFighterUpdate?.()}
