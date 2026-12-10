@@ -13,7 +13,7 @@ export function sanitizeNotificationHtml(html: string): string {
 
 // Article and forum post HTML, rendered on public pages. Forum posts can be
 // written by any signed-in user. Same allowlist as notifications, plus what the
-// full editor can produce: images, headings 4–6, code, horizontal rules, and
+// full editor can produce: images, headings 4–6, code, horizontal rules, tables, and
 // only the editor's own classes on links and images (they keep links blue on the
 // dark theme), so a post can't restyle the page with other classes. @mentions keep
 // their user id, and their link is rebuilt from it. A forum poll holds
@@ -26,12 +26,15 @@ const articleHtmlSanitizeOptions: sanitizeHtml.IOptions = {
   allowedTags: [
     ...notificationHtmlSanitizeOptions.allowedTags,
     'h4', 'h5', 'h6', 'code', 'pre', 'hr', 'img', 'figure',
+    'table', 'tbody', 'tr', 'th', 'td',
   ],
   allowedAttributes: {
     ...notificationHtmlSanitizeOptions.allowedAttributes,
     a: [...notificationHtmlSanitizeOptions.allowedAttributes.a, 'class', 'data-type', 'data-id', 'data-label'],
     img: ['src', 'alt', 'title', 'width', 'class', 'data-align'],
     figure: ['data-type', 'data-poll'],
+    th: ['colspan', 'rowspan'],
+    td: ['colspan', 'rowspan'],
   },
   // The classes RichTextEditor puts on links and images
   allowedClasses: {
