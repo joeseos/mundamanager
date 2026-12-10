@@ -809,10 +809,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
                     size="sm"
                     variant={action.destructive ? 'destructive' : 'outline'}
                     className="px-1 text-xs"
-                    onClick={() => {
-                      action.run();
-                      if (action.destructive) setShowTableMenu(false);
-                    }}
+                    onClick={action.run}
                   >
                     {action.label}
                   </Button>
