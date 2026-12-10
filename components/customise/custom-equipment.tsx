@@ -6,7 +6,7 @@ import { List, ListColumn, ListAction } from '@/components/ui/list';
 import { CustomEquipment } from '@/app/lib/customise/custom-equipment';
 import { updateCustomEquipment, deleteCustomEquipment, createCustomEquipment } from '@/app/actions/customise/custom-equipment';
 import { saveCustomWeaponProfiles, getCustomWeaponProfiles } from '@/app/actions/customise/custom-weapon-profiles';
-import { CustomWeaponProfiles, CustomWeaponProfile, AvailableWeapon } from './custom-weapon-profiles';
+import { CustomWeaponProfiles, CustomWeaponProfile, AvailableWeapon, withoutTargetWeapon } from './custom-weapon-profiles';
 import Modal from '@/components/ui/modal';
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from '@/components/ui/textarea';
@@ -54,6 +54,8 @@ const toProfileInput = (profile: any): CustomWeaponProfile => ({
   ...profile,
   lethality: profile.lethality ?? '',
   traits: profile.traits ?? '',
+  // Saving stores a weapon's own id when it has no target weapon; the form only holds a real target
+  weapon_group_id: profile.weapon_group_id === profile.custom_equipment_id ? null : profile.weapon_group_id,
 });
 
 export function CustomiseEquipment({ className, initialEquipment = [], readOnly = false, userId, userCampaigns = [], editionSlug }: CustomiseEquipmentProps) {
@@ -182,11 +184,18 @@ export function CustomiseEquipment({ className, initialEquipment = [], readOnly 
   };
 
   // Handle create form changes
+  // Only ammunition has a target weapon, and its picker hides once the category changes
+  const leavesAmmunition = (field: string, value: string | number | boolean, profiles: CustomWeaponProfile[]) =>
+    field === 'equipment_category_id' && !isAmmunition(String(value)) && profiles.some(p => p.weapon_group_id);
+
   const handleCreateFormChange = (field: string, value: string | number | boolean) => {
     setCreateForm(prev => ({
       ...prev,
       [field]: value
     }));
+    if (leavesAmmunition(field, value, createWeaponProfiles)) {
+      setCreateWeaponProfiles(withoutTargetWeapon(createWeaponProfiles));
+    }
   };
 
   /**
@@ -600,6 +609,8 @@ export function CustomiseEquipment({ className, initialEquipment = [], readOnly 
       // Clear weapon profiles when switching to wargear
       setEditWeaponProfiles([]);
       setWeaponProfilesModified(true);
+    } else if (leavesAmmunition(field, value, editWeaponProfiles)) {
+      handleEditWeaponProfilesChange(withoutTargetWeapon(editWeaponProfiles));
     }
   };
 

@@ -15,6 +15,16 @@ import { WeaponProfileInput, emptyWeaponProfile } from '@/types/equipment';
  */
 export type CustomWeaponProfile = WeaponProfileInput & { id?: string };
 
+/** An ammo profile's name without its leading "- " (spaces around the dash too). */
+const withoutDash = (name: string | null) => (name ?? '').replace(/^\s*-\s*/, '');
+
+/** Ammo shows as a row under its target weapon, which the fighter card reads from the "- " prefix. */
+const ammoName = (name: string | null) => (withoutDash(name) ? `- ${withoutDash(name)}` : '');
+
+/** Profiles with the target weapon removed: the first becomes the weapon's main profile, the rest stay rows under it. */
+export const withoutTargetWeapon = (profiles: CustomWeaponProfile[]): CustomWeaponProfile[] =>
+  profiles.map((p, i) => ({ ...p, weapon_group_id: null, profile_name: i === 0 ? withoutDash(p.profile_name) : p.profile_name }));
+
 export interface AvailableWeapon {
   id: string;
   name: string;
@@ -38,18 +48,19 @@ interface ProfileCardProps {
   isFirst: boolean;
   isLast: boolean;
   usesLethality: boolean;
+  isAmmo: boolean;
   onUpdate: (index: number, field: keyof CustomWeaponProfile, value: string | number) => void;
   onDelete: (index: number) => void;
   onMoveUp: (index: number) => void;
   onMoveDown: (index: number) => void;
 }
 
-const ProfileCard = memo(({ profile, index, isFirst, isLast, usesLethality, onUpdate, onDelete, onMoveUp, onMoveDown }: ProfileCardProps) => {
+const ProfileCard = memo(({ profile, index, isFirst, isLast, usesLethality, isAmmo, onUpdate, onDelete, onMoveUp, onMoveDown }: ProfileCardProps) => {
   return (
     <div className="border rounded-lg p-3 space-y-3">
       <div className="flex justify-between items-center">
         <h5 className="text-sm font-medium">
-          Profile {index + 1} {profile.profile_name ? `- ${profile.profile_name}` : ''}
+          Profile {index + 1} {profile.profile_name ? `- ${withoutDash(profile.profile_name)}` : ''}
         </h5>
         <div className="flex gap-2">
           <Button
@@ -90,16 +101,33 @@ const ProfileCard = memo(({ profile, index, isFirst, isLast, usesLethality, onUp
               Profile Name *
             </label>
             <InfoTooltip ariaLabel="About the profile name">
-              This name will be displayed on the fighter card next to the weapon stats. If the weapon has only one profile, it&apos;s suggested to name it the same as the weapon name. For multiple profiles, use descriptive names like &quot;- gas shells&quot; or &quot;- shatter shells&quot;.
+              {isAmmo ? (
+                <>This name will be displayed on the fighter card as a row under the target weapon.</>
+              ) : (
+                <>This name will be displayed on the fighter card next to the weapon stats. If the weapon has only one profile, it&apos;s suggested to name it the same as the weapon name. For multiple profiles, use descriptive names like &quot;- gas shells&quot; or &quot;- shatter shells&quot;.</>
+              )}
             </InfoTooltip>
           </div>
-          <input
-            type="text"
-            value={profile.profile_name || ''}
-            onChange={(e) => onUpdate(index, 'profile_name', e.target.value)}
-            className="w-full p-2 border rounded-md text-sm"
-            placeholder="e.g. Single Shot, Rapid Fire"
-          />
+          {isAmmo ? (
+            <div className="flex items-center w-full border rounded-md text-sm focus-within:ring-1 focus-within:ring-ring">
+              <span className="pl-2 text-muted-foreground select-none" aria-hidden="true">-</span>
+              <input
+                type="text"
+                value={withoutDash(profile.profile_name)}
+                onChange={(e) => onUpdate(index, 'profile_name', ammoName(e.target.value))}
+                className="w-full p-2 pl-1 rounded-md bg-transparent focus:outline-hidden"
+                placeholder="e.g. Dum Dum Rounds"
+              />
+            </div>
+          ) : (
+            <input
+              type="text"
+              value={profile.profile_name || ''}
+              onChange={(e) => onUpdate(index, 'profile_name', e.target.value)}
+              className="w-full p-2 border rounded-md text-sm"
+              placeholder="e.g. Single Shot, Rapid Fire"
+            />
+          )}
         </div>
 
         {/* Which stats the edition uses is decided once in WeaponProfileFields,
@@ -156,7 +184,7 @@ export function CustomWeaponProfiles({ profiles, onProfilesChange, disabled = fa
     if (!weaponId) return;
     setStoredTargetWeaponId(weaponId);
     if (profiles.length > 0) {
-      const updated = profiles.map(p => ({ ...p, weapon_group_id: weaponId }));
+      const updated = profiles.map(p => ({ ...p, weapon_group_id: weaponId, profile_name: ammoName(p.profile_name) }));
       onProfilesChange(updated);
     }
     setSelectedCategory('');
@@ -165,8 +193,7 @@ export function CustomWeaponProfiles({ profiles, onProfilesChange, disabled = fa
   const handleClearTargetWeapon = () => {
     setStoredTargetWeaponId(null);
     if (profiles.length > 0) {
-      const updated = profiles.map(p => ({ ...p, weapon_group_id: null }));
-      onProfilesChange(updated);
+      onProfilesChange(withoutTargetWeapon(profiles));
     }
   };
 
@@ -310,6 +337,7 @@ export function CustomWeaponProfiles({ profiles, onProfilesChange, disabled = fa
               isFirst={index === 0}
               isLast={index === profiles.length - 1}
               usesLethality={usesLethality}
+              isAmmo={!!targetWeaponId}
               onUpdate={handleUpdateProfile}
               onDelete={handleDeleteProfile}
               onMoveUp={handleMoveUp}
