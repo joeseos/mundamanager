@@ -469,7 +469,8 @@ export async function updateGang(params: UpdateGangParams): Promise<UpdateGangRe
     // fields (standings, territory owners, battle-log names) subscribe to
     // gang-overview-{id}, which updateGangFinancials and the rename path already fire.
 
-    if (updatedGang.name !== gang.name) {
+    // Saving trims the name, so an old trailing space alone is not a rename
+    if (updatedGang.name !== gang.name.trimEnd()) {
       await createGangLog({
         gang_id: params.gang_id,
         action_type: 'name_changed',

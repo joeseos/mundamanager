@@ -1655,7 +1655,8 @@ export async function updateFighterDetails(params: UpdateFighterDetailsParams): 
       }
     }
 
-    const renamed = updatedFighter.fighter_name !== fighter.fighter_name;
+    // Saving trims the name, so an old trailing space alone is not a rename
+    const renamed = updatedFighter.fighter_name !== fighter.fighter_name.trimEnd();
 
     // Log relevant fighter changes
     try {
