@@ -263,9 +263,10 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         onChange(html);
       }
     },
-    onSelectionUpdate: () => {
+    onSelectionUpdate: ({ editor }) => {
       // Force re-render when selection changes
       forceUpdate({});
+      if (!editor.isActive('table')) setShowTableMenu(false);
     },
     onFocus: () => {
       // Force re-render when editor gains focus
@@ -800,7 +801,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
               <LuTable className="h-4 w-4" />
             </MenuButton>
 
-            {showTableMenu && inTable && (
+            {showTableMenu && (
               <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 bg-card border rounded-md shadow-xl p-2 z-50 w-[300px] max-w-[calc(100vw-2rem)] grid grid-cols-3 gap-1">
                 {tableActions.map((action) => (
                   <Button

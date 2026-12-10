@@ -33,6 +33,8 @@ const articleHtmlSanitizeOptions: sanitizeHtml.IOptions = {
     a: [...notificationHtmlSanitizeOptions.allowedAttributes.a, 'class', 'data-type', 'data-id', 'data-label'],
     img: ['src', 'alt', 'title', 'width', 'class', 'data-align'],
     figure: ['data-type', 'data-poll'],
+    th: ['colspan', 'rowspan'],
+    td: ['colspan', 'rowspan'],
   },
   // The classes RichTextEditor puts on links and images
   allowedClasses: {
