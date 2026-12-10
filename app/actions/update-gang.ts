@@ -470,7 +470,7 @@ export async function updateGang(params: UpdateGangParams): Promise<UpdateGangRe
     // gang-overview-{id}, which updateGangFinancials and the rename path already fire.
 
     // Saving trims the name, so an old trailing space alone is not a rename
-    if (updatedGang.name !== gang.name.trimEnd()) {
+    if (params.name !== undefined && updatedGang.name !== gang.name.trimEnd()) {
       await createGangLog({
         gang_id: params.gang_id,
         action_type: 'name_changed',
