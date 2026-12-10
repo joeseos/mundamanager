@@ -795,7 +795,6 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
                 else editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
               }}
               isActive={inTable}
-              className={inTable ? 'border border-blue-500 text-blue-500 dark:border-blue-400 dark:text-blue-300 bg-blue-50 dark:bg-blue-900/60' : undefined}
               title={inTable ? 'Edit Table' : 'Add Table'}
             >
               <LuTable className="h-4 w-4" />
