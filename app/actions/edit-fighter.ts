@@ -3,6 +3,8 @@
 import { fighterLockedInTradeNote } from '@/types/campaign-trade';
 import { TAGS, invalidateGang, invalidateFighter, invalidateGangOverview, invalidateGangCampaignMembership, invalidateGangFinancials, invalidateCampaignResources } from '@/utils/cache-tags';
 import { createClient } from "@/utils/supabase/server";
+import { withUserWrite } from '@/utils/db/client';
+import { insertFighterInjury } from '@/utils/fighter-effect-inserts';
 
 import { revalidateTag } from 'next/cache';
 import { logFighterInjury, logFighterRecovery } from './logs/gang-fighter-logs';
@@ -837,15 +839,9 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
               throw new Error('Captured lasting injury type not found');
             }
 
-            const { error: addCapturedInjuryError } = await supabase
-              .rpc('add_fighter_injury', {
-                in_fighter_id: params.fighter_id,
-                in_injury_type_id: capturedInjuryTypeId,
-                in_user_id: user.id,
-                in_target_equipment_id: null
-              });
-
-            if (addCapturedInjuryError) throw addCapturedInjuryError;
+            await withUserWrite(user.id, (tx) =>
+              insertFighterInjury(tx, { fighterId: params.fighter_id, injuryTypeId: capturedInjuryTypeId })
+            );
 
             await logFighterInjury({
               gang_id: gangId,

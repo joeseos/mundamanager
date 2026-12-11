@@ -75,7 +75,7 @@ type GrantingEffect = {
 export type GrantedSkill = { skill_id: string; skill_name: string };
 
 /**
- * Effect-granted skills, as add_fighter_injury.sql does it. Removal is the
+ * Effect-granted skills, as insertEffectFromType does it. Removal is the
  * fighter_skills.fighter_effect_id cascade.
  *
  * Like that function this never reuses an existing row: reusing means selling
