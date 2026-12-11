@@ -459,7 +459,8 @@ export default function Gang({
   // N26: Champions, Brutes and Hangers-on must not outnumber everyone else.
   // Spyrers are the exception: a Spyre Hunters gang is a leader and Spyrer champions.
   // N23: fighters with Gang Fighter (X) must be at least as many as the other
-  // models of this gang's own type. Hired guns from another gang type are left out.
+  // models of this gang's own type. Hired guns from another gang type are left out,
+  // and so are Spyre Hunters.
   // Catalog fighter types always have a gang type. A fighter with neither id is an
   // unlinked row and is left out too.
   // Exotic Beasts and Pets are left out of both "other" counts.
@@ -501,6 +502,7 @@ export default function Gang({
         let hierarchyCount = 0;
         for (const fighter of sameGang) {
           const rules = specialRules(fighter);
+          if (rules.some((rule) => /^spyre hunter$/i.test(rule))) continue;
           const gangFighter = rules.some((rule) => /^gang fighter\s*\(/i.test(rule));
           if (gangFighter) withCount += 1;
           else if (!isCompanionSubtype(fighter.fighter_subtypes ?? [])) withoutCount += 1;
