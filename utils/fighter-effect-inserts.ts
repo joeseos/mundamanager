@@ -187,45 +187,21 @@ export async function grantedSkillNames(tx: AppTx, effects: { type_specific_data
   return skillIds.map((skillId) => ({ skill_id: skillId, skill_name: names.get(skillId) ?? '' }));
 }
 
-/**
- * Adds an equipment's effect: one it comes with, a chosen upgrade, or an upgrade
- * on another of the fighter's items (`targetEquipmentId`). `checkDuplicate`
- * refuses an effect the item already has on that target.
- */
-export async function insertEquipmentEffect(
-  tx: AppTx,
-  params: {
-    effectTypeId: string;
-    fighterId: string | null;
-    vehicleId: string | null;
-    fighterEquipmentId: string;
-    targetEquipmentId?: string | null;
-    checkDuplicate?: boolean;
-  }
-): Promise<InsertedEffect> {
-  const [effectType, [existing]] = await Promise.all([
-    readEffectType(tx, params.effectTypeId),
-    params.checkDuplicate
-      ? tx
-          .select({ id: fighterEffects.id })
-          .from(fighterEffects)
-          .where(and(
-            eq(fighterEffects.fighter_equipment_id, params.fighterEquipmentId),
-            eq(fighterEffects.fighter_effect_type_id, params.effectTypeId),
-            params.targetEquipmentId ? eq(fighterEffects.target_equipment_id, params.targetEquipmentId) : undefined,
-          ))
-          .limit(1)
-      : [],
-  ]);
-  if (existing) throw new Error('Effect already exists');
-
-  return insertEffectFromType(tx, {
-    effectType,
-    fighterId: params.fighterId,
-    vehicleId: params.vehicleId,
-    fighterEquipmentId: params.fighterEquipmentId,
-    targetEquipmentId: params.targetEquipmentId,
-  });
+/** Whether the item already has an effect of one of these types, on that target if given */
+export async function equipmentHasEffect(
+  db: AppDb | AppTx,
+  params: { fighterEquipmentId: string; effectTypeIds: string[]; targetEquipmentId?: string }
+): Promise<boolean> {
+  const [existing] = await db
+    .select({ id: fighterEffects.id })
+    .from(fighterEffects)
+    .where(and(
+      eq(fighterEffects.fighter_equipment_id, params.fighterEquipmentId),
+      inArray(fighterEffects.fighter_effect_type_id, params.effectTypeIds),
+      params.targetEquipmentId ? eq(fighterEffects.target_equipment_id, params.targetEquipmentId) : undefined,
+    ))
+    .limit(1);
+  return !!existing;
 }
 
 /**

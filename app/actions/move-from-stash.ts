@@ -15,7 +15,7 @@ import { grantedSkillNames, insertEffectsFromTypes, readEffectTypes } from '@/ut
 import { WEAPON_PROFILE_COLUMNS } from '@/app/lib/shared/gang-data';
 import type { TypeSpecificData } from '@/types/fighter-effect';
 import { syncSubtypeGrants } from '@/utils/fighter-subtype-grants';
-import { fighterCostTarget, FighterCostTarget, vehicleCostTarget } from '@/utils/fighter-status';
+import { BEAST_OWNER_STATUS, FighterCostTarget, fighterRowCostTarget, STATUS_COLUMNS, vehicleCostTarget } from '@/utils/fighter-status';
 import { invalidateBeastOwnerCache } from '@/utils/exotic-beasts';
 import { isBeastWargear } from '@/types/equipment';
 import { EQUIPMENT_LOCKED_IN_TRADE, equipmentLockedInTrade } from '@/utils/campaign-trade-locks';
@@ -52,8 +52,6 @@ export interface MoveFromStashResult {
   granted_skills?: GrantedSkill[];
   error?: string;
 }
-
-const STATUS_COLUMNS = { killed: true, retired: true, enslaved: true, captured: true } as const;
 
 export async function moveEquipmentFromStash(params: MoveFromStashParams): Promise<MoveFromStashResult> {
   const supabase = await createClient();
@@ -112,7 +110,7 @@ export async function moveEquipmentFromStash(params: MoveFromStashParams): Promi
             where: (row, { eq }) => eq(row.id, params.fighter_id!),
             with: {
               gang: { columns: { user_id: true } },
-              beast_link: { columns: {}, with: { fighters: { columns: STATUS_COLUMNS } } },
+              ...BEAST_OWNER_STATUS,
             },
           })
         : undefined,
@@ -149,8 +147,7 @@ export async function moveEquipmentFromStash(params: MoveFromStashParams): Promi
     if (params.fighter_id) {
       if (!fighter) throw new Error('Fighter not found');
       if (fighter.gang_id !== gangId) throw new Error('Fighter does not belong to the same gang');
-      // fighterCostTarget reads a beast's owner as beast_link.owner
-      costTarget = fighterCostTarget({ ...fighter, beast_link: fighter.beast_link && { owner: fighter.beast_link.fighters } });
+      costTarget = fighterRowCostTarget(fighter);
     } else {
       if (!vehicle) throw new Error('Vehicle not found');
       if (vehicle.gang_id !== gangId) throw new Error('Vehicle does not belong to the same gang');
