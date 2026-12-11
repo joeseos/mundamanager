@@ -2,6 +2,11 @@
 
 import { invalidateGang, invalidateFighter } from '@/utils/cache-tags';
 import { createClient } from '@/utils/supabase/server';
+import { eq } from 'drizzle-orm';
+import { clientErrorMessage, getAppDb, withUserWrite } from '@/utils/db/client';
+import { fighterEffectTypes, fighters, gangs, vehicles } from '@/utils/db/schema';
+import { insertEffectFromType, readEffectType } from '@/utils/fighter-effect-inserts';
+import type { FighterEffect } from '@/types/fighter-effect';
 
 import { getAuthenticatedUser } from '@/utils/auth';
 import { logVehicleAction, logRolledVehicleDamage } from './logs/vehicle-logs';
@@ -21,44 +26,31 @@ export async function verifyAndLogRolledVehicleDamage(
   params: VerifyAndLogRolledVehicleDamageParams
 ): Promise<GangLogActionResult> {
   try {
-    const supabase = await createClient();
-    await getAuthenticatedUser(supabase);
+    await getAuthenticatedUser(await createClient());
 
-    const { data: vehicle, error: vehicleError } = await supabase
-      .from('vehicles')
-      .select('id, vehicle_name, fighter_id')
-      .eq('id', params.vehicle_id)
-      .single();
+    // Every signed-in user may read these tables, so they are read with no claims
+    const db = getAppDb();
+    const [[vehicle], [damageType], [fighter]] = await Promise.all([
+      db.select({ vehicle_name: vehicles.vehicle_name }).from(vehicles).where(eq(vehicles.id, params.vehicle_id)),
+      db.select({ effect_name: fighterEffectTypes.effect_name }).from(fighterEffectTypes).where(eq(fighterEffectTypes.id, params.damage_type_id)),
+      db.select({ fighter_name: fighters.fighter_name }).from(fighters).where(eq(fighters.id, params.fighter_id)),
+    ]);
 
-    if (vehicleError || !vehicle) {
+    if (!vehicle) {
       throw new Error('Vehicle not found');
     }
 
-    const { data: damageType, error: damageError } = await supabase
-      .from('fighter_effect_types')
-      .select('id, effect_name')
-      .eq('id', params.damage_type_id)
-      .single();
-
-    if (damageError || !damageType) {
+    if (!damageType) {
       throw new Error('Damage type not found');
     }
-
-    let fighterName: string | undefined;
-    const { data: fighter } = await supabase
-      .from('fighters')
-      .select('fighter_name')
-      .eq('id', params.fighter_id)
-      .single();
-    fighterName = fighter?.fighter_name;
 
     return await logRolledVehicleDamage({
       gang_id: params.gang_id,
       vehicle_id: params.vehicle_id,
       vehicle_name: vehicle.vehicle_name || 'Unknown Vehicle',
       fighter_id: params.fighter_id,
-      fighter_name: fighterName,
-      damage_name: damageType.effect_name,
+      fighter_name: fighter?.fighter_name ?? undefined,
+      damage_name: damageType.effect_name!,
       damage_table: params.damage_table,
       dice_data: params.dice_data
     });
@@ -66,10 +58,12 @@ export async function verifyAndLogRolledVehicleDamage(
     console.error('Failed to log vehicle damage roll:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown error occurred'
+      error: clientErrorMessage(error, 'Unknown error occurred')
     };
   }
 }
+
+const VEHICLE_DAMAGE_CATEGORY_ID = 'a993261a-4172-4afb-85bf-f35e78a1189f';
 
 interface AddVehicleDamageParams {
   vehicleId: string;
@@ -81,53 +75,44 @@ interface AddVehicleDamageParams {
 
 interface AddVehicleDamageResult {
   success: boolean;
-  data?: any;
+  data?: FighterEffect;
   error?: string;
 }
 
+/** N23 vehicle damage, on the vehicle. An N26 vehicle is a fighter, so its damage goes through addFighterInjury. */
 export async function addVehicleDamage(params: AddVehicleDamageParams): Promise<AddVehicleDamageResult> {
   try {
     const supabase = await createClient();
-    
-    // Get the current user with optimized getClaims()
     const user = await getAuthenticatedUser(supabase);
 
-    // Add the vehicle damage using the RPC function
-    const { data, error } = await supabase
-      .rpc('add_vehicle_effect', {
-        in_vehicle_id: params.vehicleId,
-        in_fighter_effect_type_id: params.damageId,
-        in_user_id: user.id,
-        in_fighter_effect_category_id: 'a993261a-4172-4afb-85bf-f35e78a1189f' // VEHICLE_DAMAGE_CATEGORY_ID
-      });
+    // Every signed-in user may read these tables, so they are read with no claims.
+    // The insert runs as the user, so the RLS policies decide who may damage the vehicle.
+    const db = getAppDb();
+    const [[vehicle], [fighter]] = await Promise.all([
+      db.select({ fighter_id: vehicles.fighter_id, vehicle_name: vehicles.vehicle_name, owner_id: gangs.user_id })
+        .from(vehicles)
+        .innerJoin(gangs, eq(gangs.id, vehicles.gang_id))
+        .where(eq(vehicles.id, params.vehicleId)),
+      db.select({ fighter_name: fighters.fighter_name }).from(fighters).where(eq(fighters.id, params.fighterId)),
+    ]);
 
-    if (error) {
-      console.error('Error adding vehicle damage:', error);
-      throw new Error(error.message || 'Failed to add vehicle damage');
+    if (!vehicle) {
+      throw new Error('Vehicle not found');
     }
 
-    // Fetch effect credits_increase and update rating if vehicle is assigned
-    let financialResult: GangFinancialUpdateResult | null = null;
-    let vehicleName = 'Unknown Vehicle';
-    let fighterName: string | undefined;
-    try {
-      const [{ data: veh }, { data: eff }, { data: fighter }] = await Promise.all([
-        supabase.from('vehicles').select('fighter_id, vehicle_name').eq('id', params.vehicleId).single(),
-        supabase.from('fighter_effect_types').select('type_specific_data').eq('id', params.damageId).single(),
-        supabase.from('fighters').select('fighter_name').eq('id', params.fighterId).single()
-      ]);
-      if (veh) {
-        vehicleName = veh.vehicle_name || 'Unknown Vehicle';
-        if (veh.fighter_id) {
-          const delta = (eff?.type_specific_data?.credits_increase || 0) as number;
-          if (delta) {
-            financialResult = await updateGangRatingSimple(supabase, params.gangId, delta);
-          }
-        }
+    const damage = await withUserWrite(user.id, async (tx) => {
+      const effectType = await readEffectType(tx, params.damageId);
+      if (effectType.fighter_effect_category_id !== VEHICLE_DAMAGE_CATEGORY_ID) {
+        throw new Error('The provided fighter effect type does not belong to the specified category');
       }
-      fighterName = fighter?.fighter_name;
-    } catch (e) {
-      console.error('Failed to update rating for vehicle damage:', e);
+      return insertEffectFromType(tx, { effectType, fighterId: null, vehicleId: params.vehicleId, userId: vehicle.owner_id! });
+    });
+
+    // Damage adds to the rating only while the vehicle has crew
+    let financialResult: GangFinancialUpdateResult | null = null;
+    const delta = ((damage.type_specific_data as any)?.credits_increase || 0) as number;
+    if (vehicle.fighter_id && delta) {
+      financialResult = await updateGangRatingSimple(supabase, params.gangId, delta);
     }
 
     // Log vehicle damage action
@@ -135,9 +120,9 @@ export async function addVehicleDamage(params: AddVehicleDamageParams): Promise<
       await logVehicleAction({
         gang_id: params.gangId,
         vehicle_id: params.vehicleId,
-        vehicle_name: vehicleName, // Required: pass vehicle name
+        vehicle_name: vehicle.vehicle_name || 'Unknown Vehicle',
         fighter_id: params.fighterId,
-        fighter_name: fighterName, // Optional: pass to avoid extra fetch
+        fighter_name: fighter?.fighter_name ?? undefined, // Optional: pass to avoid extra fetch
         damage_name: params.damageName,
         action_type: 'vehicle_damage_added',
         user_id: user.id,
@@ -157,13 +142,13 @@ export async function addVehicleDamage(params: AddVehicleDamageParams): Promise<
 
     return {
       success: true,
-      data
+      data: damage
     };
   } catch (error) {
     console.error('Error in addVehicleDamage:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown error occurred'
+      error: clientErrorMessage(error, 'Failed to add vehicle damage')
     };
   }
-} 
+}

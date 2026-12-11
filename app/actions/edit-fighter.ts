@@ -3,6 +3,8 @@
 import { fighterLockedInTradeNote } from '@/types/campaign-trade';
 import { TAGS, invalidateGang, invalidateFighter, invalidateGangOverview, invalidateGangCampaignMembership, invalidateGangFinancials, invalidateCampaignResources } from '@/utils/cache-tags';
 import { createClient } from "@/utils/supabase/server";
+import { clientErrorMessage, withUserWrite } from '@/utils/db/client';
+import { insertFighterInjury, insertStatAdjustments } from '@/utils/fighter-effect-inserts';
 
 import { revalidateTag } from 'next/cache';
 import { logFighterInjury, logFighterRecovery } from './logs/gang-fighter-logs';
@@ -837,15 +839,9 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
               throw new Error('Captured lasting injury type not found');
             }
 
-            const { error: addCapturedInjuryError } = await supabase
-              .rpc('add_fighter_injury', {
-                in_fighter_id: params.fighter_id,
-                in_injury_type_id: capturedInjuryTypeId,
-                in_user_id: user.id,
-                in_target_equipment_id: null
-              });
-
-            if (addCapturedInjuryError) throw addCapturedInjuryError;
+            await withUserWrite(user.id, (tx) =>
+              insertFighterInjury(tx, { fighterId: params.fighter_id, injuryTypeId: capturedInjuryTypeId })
+            );
 
             await logFighterInjury({
               gang_id: gangId,
@@ -1132,7 +1128,7 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
     console.error('Error in editFighterStatus server action:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'An unknown error occurred'
+      error: clientErrorMessage(error, 'An unknown error occurred')
     };
   }
 }
@@ -1576,79 +1572,22 @@ export async function updateFighterDetails(params: UpdateFighterDetailsParams): 
       }
     }
 
-    // If there are stat adjustments, apply them using the existing effects system (user effects via fighter_effect_types)
+    // Stat adjustments are 'user' effects holding the typed values, owned by the fighter's owner
     if (params.stat_adjustments && Object.keys(params.stat_adjustments).length > 0) {
       try {
-        // Fetch effect types for the 'user' category (same as API route)
-        const USER_EFFECT_CATEGORY_ID = '3d582ae1-2c18-4e1a-93a9-0c7c5731a96a';
-        const { data: effectTypes, error: typesError } = await supabase
-          .from('fighter_effect_types')
-          .select(`
-            id,
-            effect_name,
-            fighter_effect_type_modifiers (
-              id,
-              stat_name,
-              default_numeric_value
-            )
-          `)
-          .eq('fighter_effect_category_id', USER_EFFECT_CATEGORY_ID);
-
-        if (typesError) throw typesError;
-
         const user = await getAuthenticatedUser(supabase);
-
-        // Helper to find matching effect type for a stat and delta sign
-        const findEffectTypeFor = (statName: string, delta: number) => {
-          return (effectTypes as any[])?.find((et: any) =>
-            et.fighter_effect_type_modifiers?.some((m: any) =>
-              m.stat_name === statName && Math.sign(m.default_numeric_value) === Math.sign(delta)
-            )
-          );
-        };
-
-        let effectsChanged = false;
-        for (const [statName, delta] of Object.entries(params.stat_adjustments)) {
-          const changeValue = Number(delta);
-          if (!changeValue || changeValue === 0) continue;
-          const effectType = findEffectTypeFor(statName, changeValue);
-          if (!effectType) continue;
-
-          // Create effect row with fighter owner's user_id
-          const { data: newEffect, error: effectError } = await supabase
-            .from('fighter_effects')
-            .insert({
-              fighter_id: params.fighter_id,
-              fighter_effect_type_id: effectType.id,
-              effect_name: effectType.effect_name,
-              user_id: fighter.user_id
-            })
-            .select('id')
-            .single();
-
-          if (effectError) throw effectError;
-
-          // Create modifier with signed delta
-          const { error: modifierError } = await supabase
-            .from('fighter_effect_modifiers')
-            .insert({
-              fighter_effect_id: newEffect.id,
-              stat_name: statName,
-              numeric_value: changeValue.toString()
-            });
-          if (modifierError) throw modifierError;
-          effectsChanged = true;
-        }
-
-        // Invalidate caches only if effects actually changed
-        if (effectsChanged) {
-          // Use explicit cache tags for effect changes
-          revalidateTag(TAGS.fighter(params.fighter_id), { expire: 0 });
+        const added = await withUserWrite(user.id, (tx) =>
+          insertStatAdjustments(tx, {
+            fighterId: params.fighter_id,
+            vehicleId: null,
+            userId: fighter.user_id,
+            adjustments: params.stat_adjustments!,
+          })
+        );
+        if (added > 0) {
           revalidateTag(TAGS.fighter(params.fighter_id), { expire: 0 });
           invalidateGang(fighter.gang_id);
-          revalidateTag(TAGS.fighter(params.fighter_id), { expire: 0 });
           invalidateGangOverview(fighter.gang_id);
-          invalidateGang(fighter.gang_id);
         }
       } catch (e) {
         console.error('Failed to apply stat adjustments:', e);

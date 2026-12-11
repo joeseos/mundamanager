@@ -2,6 +2,10 @@
 
 import { invalidateFighter, invalidateGangFinancials } from '@/utils/cache-tags';
 import { createClient } from '@/utils/supabase/server';
+import { and, count, eq, inArray, sql } from 'drizzle-orm';
+import { clientErrorMessage, withUserWrite } from '@/utils/db/client';
+import { fighterEffects, fighterEffectTypes, fighters } from '@/utils/db/schema';
+import { insertEffectFromType, insertEffectsFromTypes, readEffectType, readEffectTypes } from '@/utils/fighter-effect-inserts';
 
 import { getAuthenticatedUser } from '@/utils/auth';
 import { updateGangRatingSimple, updateGangFinancials } from '@/utils/gang-rating-and-wealth';
@@ -241,95 +245,46 @@ export async function addCharacteristicAdvancement(
       return { success: false, error: blockedReason };
     }
 
-    // Get the effect type details
-    const { data: effectType, error: effectTypeError } = await supabase
-      .from('fighter_effect_types')
-      .select('id, effect_name, type_specific_data, sort_order')
-      .eq('id', params.fighter_effect_type_id)
-      .single();
+    // The advancement as an effect, owned by the fighter's owner, with only this
+    // characteristic's modifier, and the XP it costs, together
+    const { effectType, insertedEffect, updatedFighter } = await withUserWrite(user.id, async (tx) => {
+      const [effectType, [{ existing }]] = await Promise.all([
+        readEffectType(tx, params.fighter_effect_type_id),
+        tx
+          .select({ existing: count() })
+          .from(fighterEffects)
+          .where(and(eq(fighterEffects.fighter_id, params.fighter_id), eq(fighterEffects.fighter_effect_type_id, params.fighter_effect_type_id))),
+      ]);
+      const statName = (effectType.effect_name ?? '').toLowerCase().replace(/ /g, '_');
 
-    if (effectTypeError || !effectType) {
-      return { success: false, error: 'Effect type not found' };
-    }
-
-    // Calculate times increased (count existing effects of this type for this fighter)
-    const { count: existingEffectsCount } = await supabase
-      .from('fighter_effects')
-      .select('*', { count: 'exact', head: true })
-      .eq('fighter_id', params.fighter_id)
-      .eq('fighter_effect_type_id', params.fighter_effect_type_id);
-
-    const timesIncreased = (existingEffectsCount || 0) + 1;
-
-    // Determine stat name from effect name
-    const statName = effectType.effect_name.toLowerCase().replace(/ /g, '_');
-
-    // Merge type_specific_data with user values
-    const mergedTypeData = {
-      ...(effectType.type_specific_data || {}),
-      times_increased: timesIncreased,
-      xp_cost: params.xp_cost,
-      credits_increase: params.credits_increase
-    };
-
-    // Insert the new advancement as a fighter effect with fighter owner's user_id
-    const { data: insertedEffect, error: insertError } = await supabase
-      .from('fighter_effects')
-      .insert({
-        fighter_id: params.fighter_id,
-        fighter_effect_type_id: params.fighter_effect_type_id,
-        effect_name: effectType.effect_name,
-        type_specific_data: mergedTypeData,
-        sort_order: effectType.sort_order ?? null,
-        user_id: fighter.user_id
-      })
-      .select('id')
-      .single();
-
-    if (insertError || !insertedEffect) {
-      return { success: false, error: 'Failed to insert fighter effect' };
-    }
-
-    // Get the template modifier details
-    const { data: modifierTemplate, error: modifierError } = await supabase
-      .from('fighter_effect_type_modifiers')
-      .select('id, default_numeric_value, operation')
-      .eq('fighter_effect_type_id', params.fighter_effect_type_id)
-      .eq('stat_name', statName)
-      .single();
-
-    if (modifierError || !modifierTemplate) {
-      return { success: false, error: 'Modifier template not found' };
-    }
-
-    // Insert the modifier with the database value
-    const { error: modifierInsertError } = await supabase
-      .from('fighter_effect_modifiers')
-      .insert({
-        fighter_effect_id: insertedEffect.id,
-        stat_name: statName,
-        numeric_value: modifierTemplate.default_numeric_value,
-        operation: modifierTemplate.operation || 'add'
+      const insertedEffect = await insertEffectFromType(tx, {
+        effectType,
+        fighterId: params.fighter_id,
+        vehicleId: null,
+        userId: fighter.user_id,
+        typeSpecificData: {
+          ...(effectType.type_specific_data as object | null),
+          times_increased: existing + 1,
+          xp_cost: params.xp_cost,
+          credits_increase: params.credits_increase,
+        },
+        modifiers: (defaults) => {
+          const modifiers = defaults.filter((modifier) => modifier.stat_name === statName);
+          if (modifiers.length === 0) throw new Error('Modifier template not found');
+          return modifiers;
+        },
       });
 
-    if (modifierInsertError) {
-      return { success: false, error: 'Failed to insert effect modifier' };
-    }
+      // Characteristics come from the effect's modifier; only the XP changes here
+      const [updatedFighter] = await tx
+        .update(fighters)
+        .set({ xp: spendsXp ? fighter.xp - params.xp_cost : fighter.xp, updated_at: new Date().toISOString() })
+        .where(eq(fighters.id, params.fighter_id))
+        .returning({ id: fighters.id, xp: fighters.xp });
+      if (!updatedFighter) throw new Error('Failed to update fighter XP');
 
-    // Update fighter's XP only (characteristic is handled by effect modifiers)
-    const { data: updatedFighter, error: updateError } = await supabase
-      .from('fighters')
-      .update({
-        xp: spendsXp ? fighter.xp - params.xp_cost : fighter.xp,
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', params.fighter_id)
-      .select('id, xp')
-      .single();
-
-    if (updateError || !updatedFighter) {
-      return { success: false, error: 'Failed to update fighter XP' };
-    }
+      return { effectType, insertedEffect, updatedFighter: { id: updatedFighter.id, xp: updatedFighter.xp ?? 0 } };
+    });
 
     // Update gang rating and wealth (+credits_increase) — only for active fighters
     if (countsTowardRating(fighter)) {
@@ -348,7 +303,7 @@ export async function addCharacteristicAdvancement(
       gang_id: fighter.gang_id,
       fighter_id: params.fighter_id,
       fighter_name: fighter.fighter_name,
-      characteristic_name: effectType.effect_name,
+      characteristic_name: effectType.effect_name ?? '',
       xp_cost: params.xp_cost,
       credits_increase: params.credits_increase,
       remaining_xp: updatedFighter.xp,
@@ -359,24 +314,6 @@ export async function addCharacteristicAdvancement(
     // Invalidate cache for fighter advancement (effects for characteristic advancements)
     invalidateFighter(params.fighter_id, fighter.gang_id);
 
-    // Get the created effect data for the response
-    const { data: createdEffect, error: effectError } = await supabase
-      .from('fighter_effects')
-      .select(`
-        id,
-        effect_name,
-        type_specific_data,
-        created_at,
-        fighter_effect_modifiers (
-          id,
-          fighter_effect_id,
-          stat_name,
-          numeric_value
-        )
-      `)
-      .eq('id', insertedEffect.id)
-      .single();
-
     return {
       success: true,
       fighter: updatedFighter,
@@ -384,14 +321,14 @@ export async function addCharacteristicAdvancement(
         credits_increase: params.credits_increase
       },
       remaining_xp: updatedFighter.xp,
-      effect: createdEffect || null
+      effect: insertedEffect
     };
 
   } catch (error) {
     console.error('Error adding characteristic advancement:', error);
     return { 
       success: false, 
-      error: error instanceof Error ? error.message : 'Unknown error occurred' 
+      error: clientErrorMessage(error, 'Unknown error occurred') 
     };
   }
 }
@@ -470,62 +407,25 @@ async function addSkillAdvancementInternal(
 
     // Create skill-linked fighter effects (if any effect types reference this skill)
     let createdSkillEffects = false;
-    if (params.skill_id || params.custom_skill_id) {
-      // Query effect types linked to this skill
-      const skillFilterColumn = params.skill_id
-        ? 'type_specific_data->>skill_id'
-        : 'type_specific_data->>custom_skill_id';
-      const skillFilterValue = (params.skill_id || params.custom_skill_id)!;
-
-      const { data: linkedEffectTypes } = await supabase
-        .from('fighter_effect_types')
-        .select('id, effect_name, type_specific_data, sort_order, fighter_effect_categories!inner(category_name)')
-        .eq(skillFilterColumn, skillFilterValue)
-        .eq('fighter_effect_categories.category_name', 'skills');
-
-      if (linkedEffectTypes && linkedEffectTypes.length > 0) {
-        for (const effectType of linkedEffectTypes) {
-          // Insert fighter_effects row linked to the skill
-          const { data: insertedEffect, error: effectInsertError } = await supabase
-            .from('fighter_effects')
-            .insert({
-              fighter_id: params.fighter_id,
-              fighter_effect_type_id: effectType.id,
-              effect_name: effectType.effect_name,
-              type_specific_data: effectType.type_specific_data,
-              sort_order: effectType.sort_order ?? null,
-              fighter_skill_id: insertedSkill.id,
-              user_id: fighter.user_id
-            })
-            .select('id')
-            .single();
-
-          if (effectInsertError || !insertedEffect) {
-            console.error('Failed to insert skill-linked effect:', effectInsertError);
-            continue;
-          }
-
-          // Query and insert modifiers for this effect type
-          const { data: modifierTemplates } = await supabase
-            .from('fighter_effect_type_modifiers')
-            .select('stat_name, default_numeric_value, operation')
-            .eq('fighter_effect_type_id', effectType.id);
-
-          if (modifierTemplates && modifierTemplates.length > 0) {
-            const modifiersToInsert = modifierTemplates.map(template => ({
-              fighter_effect_id: insertedEffect.id,
-              stat_name: template.stat_name,
-              numeric_value: template.default_numeric_value,
-              operation: template.operation || 'add'
-            }));
-
-            await supabase
-              .from('fighter_effect_modifiers')
-              .insert(modifiersToInsert);
-          }
-
-          createdSkillEffects = true;
-        }
+    const linkedSkillId = params.skill_id || params.custom_skill_id;
+    if (linkedSkillId) {
+      try {
+        const linkKey = params.skill_id ? 'skill_id' : 'custom_skill_id';
+        const created = await withUserWrite(user.id, async (tx) => {
+          const linkedEffectTypes = (await readEffectTypes(tx, sql`${fighterEffectTypes.type_specific_data}->>${linkKey} = ${linkedSkillId}`))
+            .filter((effectType) => effectType.fighter_effect_category?.category_name === 'skills');
+          await insertEffectsFromTypes(tx, linkedEffectTypes.map((effectType) => ({
+            effectType,
+            fighterId: params.fighter_id,
+            vehicleId: null,
+            userId: fighter.user_id,
+            fighterSkillId: insertedSkill.id,
+          })));
+          return linkedEffectTypes.length;
+        });
+        createdSkillEffects = created > 0;
+      } catch (error) {
+        console.error('Failed to insert skill-linked effects:', error);
       }
     }
 
@@ -715,7 +615,7 @@ async function addSkillAdvancementInternal(
     console.error('Error adding skill advancement:', error);
     return { 
       success: false, 
-      error: error instanceof Error ? error.message : 'Unknown error occurred' 
+      error: clientErrorMessage(error, 'Unknown error occurred') 
     };
   }
 }
@@ -1879,169 +1779,46 @@ export async function addPowerBoost(
       return { success: false, error: 'Insufficient kills' };
     }
 
-    // Get the power boost type details
-    const { data: effectType, error: effectTypeError } = await supabase
-      .from('fighter_effect_types')
-      .select('id, effect_name, type_specific_data, sort_order')
-      .eq('id', params.power_boost_type_id)
-      .single();
+    // The power boost with the chosen modifiers (all when none are chosen), its chosen
+    // child effects, all owned by the fighter's owner, and the kills it costs, together
+    const selectedModifierIds = params.selected_modifier_ids ?? [];
+    const childIds = params.selected_effect_ids ?? [];
+    const { effectType, insertedEffect } = await withUserWrite(user.id, async (tx) => {
+      const effectTypes = await readEffectTypes(tx, inArray(fighterEffectTypes.id, [params.power_boost_type_id, ...childIds]));
+      const effectType = effectTypes.find((type) => type.id === params.power_boost_type_id);
+      if (!effectType) throw new Error('Power boost type not found');
+      const children = childIds.map((childId) => {
+        const child = effectTypes.find((type) => type.id === childId);
+        if (!child) throw new Error('Selected effect type not found');
+        return child;
+      });
 
-    if (effectTypeError || !effectType) {
-      return { success: false, error: 'Power boost type not found' };
-    }
+      const [insertedEffect] = await insertEffectsFromTypes(tx, [
+        {
+          effectType,
+          fighterId: params.fighter_id,
+          vehicleId: null,
+          userId: fighter.user_id,
+          typeSpecificData: { ...(effectType.type_specific_data as object | null), kill_cost: params.kill_cost },
+          modifiers: (defaults) => selectedModifierIds.length > 0
+            ? defaults.filter((modifier) => selectedModifierIds.includes(modifier.id))
+            : defaults,
+        },
+        ...children.map((child) => ({ effectType: child, fighterId: params.fighter_id, vehicleId: null, userId: fighter.user_id })),
+      ]);
 
-    // Merge type_specific_data with kill cost
-    const mergedTypeData = {
-      ...(effectType.type_specific_data || {}),
-      kill_cost: params.kill_cost
-    };
+      // Credits come from the effects; only the kill count changes here
+      const [updatedFighter] = await tx
+        .update(fighters)
+        .set({ kill_count: currentKillCount - params.kill_cost, updated_at: new Date().toISOString() })
+        .where(eq(fighters.id, params.fighter_id))
+        .returning({ id: fighters.id });
+      if (!updatedFighter) throw new Error('Failed to update fighter');
 
-    // Insert the new power boost as a fighter effect with fighter owner's user_id
-    const { data: insertedEffect, error: insertError } = await supabase
-      .from('fighter_effects')
-      .insert({
-        fighter_id: params.fighter_id,
-        fighter_effect_type_id: params.power_boost_type_id,
-        effect_name: effectType.effect_name,
-        type_specific_data: mergedTypeData,
-        sort_order: effectType.sort_order ?? null,
-        user_id: fighter.user_id
-      })
-      .select('id')
-      .single();
+      return { effectType, insertedEffect };
+    });
 
-    if (insertError || !insertedEffect) {
-      return { success: false, error: 'Failed to insert power boost' };
-    }
-
-    // Get modifiers for this power boost type and insert them
-    const { data: modifierTemplates, error: modifierError } = await supabase
-      .from('fighter_effect_type_modifiers')
-      .select('id, stat_name, default_numeric_value, operation')
-      .eq('fighter_effect_type_id', params.power_boost_type_id);
-
-    if (modifierTemplates && modifierTemplates.length > 0) {
-      // Filter by selected_modifier_ids if provided
-      const modifiersToCreate = params.selected_modifier_ids && params.selected_modifier_ids.length > 0
-        ? modifierTemplates.filter(m => params.selected_modifier_ids!.includes(m.id))
-        : modifierTemplates;
-
-      if (modifiersToCreate.length > 0) {
-        const modifiersToInsert = modifiersToCreate.map(template => ({
-          fighter_effect_id: insertedEffect.id,
-          stat_name: template.stat_name,
-          numeric_value: template.default_numeric_value,
-          operation: template.operation || 'add'
-        }));
-
-        const { error: modifierInsertError } = await supabase
-          .from('fighter_effect_modifiers')
-          .insert(modifiersToInsert);
-
-        if (modifierInsertError) {
-          return { success: false, error: 'Failed to insert power boost modifiers' };
-        }
-      }
-    }
-
-    // If there are selected effect types (child effects), create them as well
-    if (params.selected_effect_ids && params.selected_effect_ids.length > 0) {
-      const failedEffects: string[] = [];
-
-      for (const effectTypeId of params.selected_effect_ids) {
-        // Get the effect type details
-        const { data: childEffectType, error: childEffectTypeError } = await supabase
-          .from('fighter_effect_types')
-          .select('id, effect_name, type_specific_data, sort_order')
-          .eq('id', effectTypeId)
-          .single();
-
-        if (childEffectTypeError || !childEffectType) {
-          failedEffects.push(effectTypeId);
-          continue;
-        }
-
-        // Insert the child effect with fighter owner's user_id
-        const { data: childEffect, error: childEffectError } = await supabase
-          .from('fighter_effects')
-          .insert({
-            fighter_id: params.fighter_id,
-            fighter_effect_type_id: effectTypeId,
-            effect_name: childEffectType.effect_name,
-            type_specific_data: childEffectType.type_specific_data,
-            sort_order: childEffectType.sort_order ?? null,
-            user_id: fighter.user_id
-          })
-          .select('id')
-          .single();
-
-        if (childEffectError || !childEffect) {
-          failedEffects.push(effectTypeId);
-          continue;
-        }
-
-        // Get modifiers for this child effect type
-        const { data: childModifiers, error: childModifiersError } = await supabase
-          .from('fighter_effect_type_modifiers')
-          .select('stat_name, default_numeric_value, operation')
-          .eq('fighter_effect_type_id', effectTypeId);
-
-        if (childModifiersError) {
-          failedEffects.push(effectTypeId);
-          continue;
-        }
-
-        if (childModifiers && childModifiers.length > 0) {
-          const childModifiersToInsert = childModifiers.map(template => ({
-            fighter_effect_id: childEffect.id,
-            stat_name: template.stat_name,
-            numeric_value: template.default_numeric_value,
-            operation: template.operation || 'add'
-          }));
-
-          const { error: insertModifiersError } = await supabase
-            .from('fighter_effect_modifiers')
-            .insert(childModifiersToInsert);
-
-          if (insertModifiersError) {
-            failedEffects.push(effectTypeId);
-            continue;
-          }
-        }
-      }
-
-      // If any effects failed, fail the entire operation
-      if (failedEffects.length > 0) {
-        return {
-          success: false,
-          error: `Failed to add ${failedEffects.length} of ${params.selected_effect_ids.length} selected effect(s)`
-        };
-      }
-    }
-
-    // Extract credits_increase from type_specific_data for gang rating
-    let creditsIncrease = 0;
-    if (effectType.type_specific_data && typeof effectType.type_specific_data === 'object') {
-      const typeData = effectType.type_specific_data as PowerBoostTypeData;
-      creditsIncrease = typeData.credits_increase || 0;
-    }
-
-    // Update fighter's kill_count (credits are calculated from effects, not stored)
-    const newKillCount = currentKillCount - params.kill_cost;
-
-    const { data: updatedFighter, error: updateError } = await supabase
-      .from('fighters')
-      .update({
-        kill_count: newKillCount,
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', params.fighter_id)
-      .select('id, kill_count, credits')
-      .single();
-
-    if (updateError || !updatedFighter) {
-      return { success: false, error: 'Failed to update fighter' };
-    }
+    const creditsIncrease = (effectType.type_specific_data as PowerBoostTypeData | null)?.credits_increase || 0;
 
     // Update gang rating and wealth (+credits_increase) — only for active fighters
     if (creditsIncrease > 0 && countsTowardRating(fighter)) {
@@ -2061,38 +1838,20 @@ export async function addPowerBoost(
     // Invalidate cache for fighter advancement (effects for power boosts)
     invalidateFighter(params.fighter_id, fighter.gang_id);
 
-    // Get the created effect data for the response
-    const { data: createdEffect, error: effectError } = await supabase
-      .from('fighter_effects')
-      .select(`
-        id,
-        effect_name,
-        type_specific_data,
-        created_at,
-        fighter_effect_modifiers (
-          id,
-          fighter_effect_id,
-          stat_name,
-          numeric_value
-        )
-      `)
-      .eq('id', insertedEffect.id)
-      .single();
-
     return {
       success: true,
       fighter: {
-        id: updatedFighter.id,
+        id: params.fighter_id,
         xp: 0 // Not used for power boosts
       },
-      effect: createdEffect || null
+      effect: insertedEffect
     };
 
   } catch (error) {
     console.error('Error adding power boost:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown error occurred'
+      error: clientErrorMessage(error, 'Unknown error occurred')
     };
   }
 }
@@ -2193,7 +1952,7 @@ export async function deletePowerBoost(
     return {
       success: true,
       fighter: {
-        id: updatedFighter.id,
+        id: params.fighter_id,
         xp: 0 // Not used for power boosts
       }
     };

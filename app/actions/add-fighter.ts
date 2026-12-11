@@ -9,9 +9,7 @@ import { clientErrorMessage, getAppDb, withUserWrite, type AppDb } from '@/utils
 import {
   campaignMembers,
   customShared,
-  fighterEffectModifiers,
   fighterDefaults,
-  fighterEffects,
   fighterEquipment,
   fighters,
   fighterSkills,
@@ -23,7 +21,7 @@ import { syncFighter } from '@/utils/syncVenatorSkillOverrides';
 
 import { createExoticBeastsForEquipment, type CreatedFamiliar } from '@/utils/exotic-beasts';
 import { syncSubtypeGrants } from '@/utils/fighter-subtype-grants';
-import { grantSkillsForEffects } from './equipment';
+import { grantedSkillNames, insertEffectsFromTypes } from '@/utils/fighter-effect-inserts';
 import { updateGangFinancials } from '@/utils/gang-rating-and-wealth';
 import { logFighterAction } from '@/app/actions/logs/fighter-logs';
 import { mapArchetypeSkillAccessToOverrides } from '@/utils/archetypeEligibility';
@@ -278,7 +276,7 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
             where: (row, { inArray }) => inArray(sql<string>`${row.type_specific_data}->>'equipment_id'`, equipmentIds),
             with: {
               fighter_effect_category: { columns: { category_name: true } },
-              fighter_effect_type_modifiers: { columns: { stat_name: true, default_numeric_value: true, operation: true } },
+              fighter_effect_type_modifiers: { columns: { id: true, stat_name: true, default_numeric_value: true, operation: true } },
             },
           })
         : [],
@@ -442,50 +440,24 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
           (item.equipment_id ? fixedEffectsByEquipmentId.get(item.equipment_id) ?? [] : [])
             .map(effectType => ({ fighterEquipmentId: item.id, effectType }))
         );
-        const insertedEffects = effectRows.length > 0
-          ? await tx.insert(fighterEffects)
-              .values(effectRows.map(({ fighterEquipmentId, effectType }) => ({
-                fighter_id: fighter.id,
-                fighter_effect_type_id: effectType.id,
-                effect_name: effectType.effect_name,
-                type_specific_data: effectType.type_specific_data,
-                sort_order: effectType.sort_order ?? null,
-                fighter_equipment_id: fighterEquipmentId,
-                user_id: user.id,
-              })))
-              .returning({ id: fighterEffects.id })
-          : [];
-
-        const appliedEffects = effectRows.map(({ effectType }, index) => ({
-          id: insertedEffects[index].id,
-          effect_name: effectType.effect_name ?? '',
-          type_specific_data: effectType.type_specific_data as any,
-          created_at: new Date().toISOString(),
-          category_name: effectType.fighter_effect_category?.category_name ?? undefined,
-          fighter_effect_modifiers: effectType.fighter_effect_type_modifiers.map(modifier => ({
-            fighter_effect_id: insertedEffects[index].id,
-            stat_name: modifier.stat_name ?? '',
-            numeric_value: modifier.default_numeric_value ?? 0,
-            operation: modifier.operation || 'add',
-          })),
+        const insertedEffects = await insertEffectsFromTypes(tx, effectRows.map(({ fighterEquipmentId, effectType }) => ({
+          effectType,
+          fighterId: fighter.id,
+          vehicleId: null,
+          userId: user.id,
+          fighterEquipmentId,
+        })));
+        const appliedEffects = insertedEffects.map((effect, index) => ({
+          ...effect,
+          category_name: effectRows[index].effectType.fighter_effect_category?.category_name ?? undefined,
         }));
-        // The template's own values; the defaults above are for the response only
-        const modifierRows = effectRows.flatMap(({ effectType }, index) =>
-          effectType.fighter_effect_type_modifiers.map(modifier => ({
-            fighter_effect_id: insertedEffects[index].id,
-            stat_name: modifier.stat_name,
-            numeric_value: modifier.default_numeric_value,
-            operation: modifier.operation || 'add',
-          }))
-        );
-        if (modifierRows.length > 0) {
-          await tx.insert(fighterEffectModifiers).values(modifierRows);
-        }
+        // Skills the default gear's effects grant (no query when they grant none)
+        const grantedSkills = await grantedSkillNames(tx, appliedEffects);
 
         // Credits, rating and wealth move in updateGangFinancials below
         await tx.update(gangs).set({ last_updated: new Date().toISOString() }).where(eq(gangs.id, params.gang_id));
 
-        return { fighter, insertedSkills, insertedEquipment, appliedEffects };
+        return { fighter, insertedSkills, insertedEquipment, appliedEffects, grantedSkills };
       });
     } catch (error) {
       // Fighter cap from the enforce_gang_fighter_limit trigger
@@ -496,7 +468,7 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
       throw error;
     }
 
-    const { fighter: insertedFighter, insertedSkills, insertedEquipment, appliedEffects } = created;
+    const { fighter: insertedFighter, insertedSkills, insertedEquipment, appliedEffects, grantedSkills } = created;
     const fighterId = insertedFighter.id;
 
     // Apply archetype skill-access overrides when an archetype is selected
@@ -541,8 +513,6 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
       }
     }
 
-    // Skills and subtypes the default gear's effects grant (no query when they grant none)
-    const grantedSkills = await grantSkillsForEffects(supabase, fighterId, appliedEffects, user.id);
     // Default gear can grant a subtype, e.g. a type shipping a Dirt bike
     const grantedSubtypes = await syncSubtypeGrants(supabase, fighterId, { granted: appliedEffects });
 

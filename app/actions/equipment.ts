@@ -2,9 +2,11 @@
 
 import { invalidateGang, invalidateGangRoster, invalidateFighter, invalidateGangCampaignMembership, invalidateGangStash, invalidateGangFinancials } from '@/utils/cache-tags';
 import { createClient } from "@/utils/supabase/server";
-import { sql } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import { clientErrorMessage, getAppDb, withUserWrite } from '@/utils/db/client';
-import { fighterEquipment } from '@/utils/db/schema';
+import { fighterEffectTypes, fighterEquipment } from '@/utils/db/schema';
+import { insertEffectsFromTypes, insertEquipmentEffect, readEffectTypes, type InsertedEffect } from '@/utils/fighter-effect-inserts';
+import type { TypeSpecificData } from '@/types/fighter-effect';
 import { WEAPON_PROFILE_COLUMNS } from '@/app/lib/shared/gang-data';
 
 import { updateGangFinancials } from '@/utils/gang-rating-and-wealth';
@@ -75,7 +77,7 @@ type GrantingEffect = {
 export type GrantedSkill = { skill_id: string; skill_name: string };
 
 /**
- * Effect-granted skills, as add_fighter_injury.sql does it. Removal is the
+ * Effect-granted skills, as insertEffectFromType does it. Removal is the
  * fighter_skills.fighter_effect_id cascade.
  *
  * Like that function this never reuses an existing row: reusing means selling
@@ -118,142 +120,6 @@ export async function grantSkillsForEffects(
   }
 
   return (skills ?? []).map((skill: any) => ({ skill_id: skill.skill_id, skill_name: skill.skills?.name ?? '' }));
-}
-
-/**
- * Helper function to insert a fighter effect with its modifiers
- * Consolidates effect insertion logic used across multiple code paths
- * EXPORTED for use in move-from-stash.ts to avoid duplication
- */
-export async function insertEffectWithModifiers(
-  supabase: any,
-  params: {
-    fighter_id: string | null;
-    vehicle_id: string | null;
-    fighter_equipment_id: string;
-    target_equipment_id?: string | null;
-    effect_type_id: string;
-    user_id: string;
-  },
-  options?: {
-    checkDuplicate?: boolean;
-    includeOperation?: boolean;
-  }
-): Promise<{ success: boolean; effect_id?: string; effect_data?: any; error?: string }> {
-  try {
-    // Fetch effect type with modifiers
-    const selectFields = options?.includeOperation
-      ? `
-          id,
-          effect_name,
-          type_specific_data,
-          sort_order,
-          fighter_effect_type_modifiers (
-            stat_name,
-            default_numeric_value,
-            operation
-          )
-        `
-      : `
-          id,
-          effect_name,
-          type_specific_data,
-          sort_order,
-          fighter_effect_type_modifiers (
-            stat_name,
-            default_numeric_value
-          )
-        `;
-
-    const { data: effectType, error: typeErr } = await supabase
-      .from('fighter_effect_types')
-      .select(selectFields)
-      .eq('id', params.effect_type_id)
-      .single();
-
-    if (typeErr || !effectType) {
-      return { success: false, error: 'Effect type not found' };
-    }
-
-    // Optional duplicate check
-    if (options?.checkDuplicate) {
-      const query = supabase
-        .from('fighter_effects')
-        .select('id')
-        .eq('fighter_equipment_id', params.fighter_equipment_id)
-        .eq('fighter_effect_type_id', params.effect_type_id)
-        .limit(1);
-
-      if (params.target_equipment_id) {
-        query.eq('target_equipment_id', params.target_equipment_id);
-      }
-
-      const { data: existing } = await query;
-      if ((existing?.length || 0) > 0) {
-        return { success: false, error: 'Effect already exists' };
-      }
-    }
-
-    // Insert effect
-    const { data: newEffect, error: effectErr } = await supabase
-      .from('fighter_effects')
-      .insert({
-        fighter_id: params.fighter_id,
-        vehicle_id: params.vehicle_id,
-        fighter_equipment_id: params.fighter_equipment_id,
-        target_equipment_id: params.target_equipment_id || null,
-        fighter_effect_type_id: effectType.id,
-        effect_name: effectType.effect_name,
-        type_specific_data: effectType.type_specific_data,
-        sort_order: effectType.sort_order ?? null,
-        user_id: params.user_id
-      })
-      .select('id')
-      .single();
-
-    if (effectErr || !newEffect) {
-      return { success: false, error: effectErr?.message || 'Failed to create effect' };
-    }
-
-    // Insert modifiers
-    if (effectType.fighter_effect_type_modifiers?.length > 0) {
-      const modifiers = effectType.fighter_effect_type_modifiers.map((m: any) => ({
-        fighter_effect_id: newEffect.id,
-        stat_name: m.stat_name,
-        numeric_value: m.default_numeric_value,
-        operation: m.operation || 'add'
-      }));
-
-      const { error: modErr } = await supabase
-        .from('fighter_effect_modifiers')
-        .insert(modifiers);
-
-      if (modErr) {
-        return { success: false, error: modErr.message };
-      }
-    }
-
-    await grantSkillsForEffects(
-      supabase,
-      params.fighter_id,
-      [{ id: newEffect.id, type_specific_data: effectType.type_specific_data }],
-      params.user_id
-    );
-
-    // Granted skills surface through the fighter/gang bundle entries, which every
-    // caller of this helper already invalidates on its success path.
-
-    return {
-      success: true,
-      effect_id: newEffect.id,
-      effect_data: effectType
-    };
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    };
-  }
 }
 
 export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promise<EquipmentActionResult> {
@@ -546,55 +412,27 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
       }
     }
 
-    // BATCH: Handle fighter effects using helper function
-    let appliedEffects: any[] = [];
+    let appliedEffects: (InsertedEffect & { category_name: string | null })[] = [];
 
     if (params.selected_effect_ids && params.selected_effect_ids.length > 0 && !params.buy_for_gang_stash && !params.custom_equipment_id) {
       try {
-        // Fetch effect type metadata for rating calculation
-        const { data: effectTypes } = await supabase
-          .from('fighter_effect_types')
-          .select(`
-            id,
-            effect_name,
-            type_specific_data,
-            fighter_effect_categories (
-              id,
-              category_name
-            )
-          `)
-          .in('id', params.selected_effect_ids);
+        // One transaction, so a failed effect leaves none of them half applied
+        appliedEffects = await withUserWrite(user.id, async (tx) => {
+          const effectTypes = await readEffectTypes(tx, inArray(fighterEffectTypes.id, params.selected_effect_ids!));
+          const effects = await insertEffectsFromTypes(tx, effectTypes.map((effectType) => ({
+            effectType,
+            fighterId: params.fighter_id || null,
+            vehicleId: params.vehicle_id || null,
+            userId: user.id,
+            fighterEquipmentId: newEquipmentId,
+          })));
+          return effects.map((effect, index) => ({ ...effect, category_name: effectTypes[index].fighter_effect_category?.category_name ?? null }));
+        });
 
-        if (effectTypes && effectTypes.length > 0) {
-          // Insert each effect using helper function
-          for (const effectType of effectTypes) {
-            const result = await insertEffectWithModifiers(
-              supabase,
-              {
-                fighter_id: params.fighter_id || null,
-                vehicle_id: params.vehicle_id || null,
-                fighter_equipment_id: newEquipmentId,
-                target_equipment_id: null,
-                effect_type_id: effectType.id,
-                user_id: user.id
-              },
-              { includeOperation: true }
-            );
-
-            if (result.success && result.effect_id) {
-              appliedEffects.push({
-                id: result.effect_id,
-                effect_name: effectType.effect_name,
-                type_specific_data: effectType.type_specific_data,
-                created_at: new Date().toISOString(),
-                category_name: (effectType.fighter_effect_categories as any)?.category_name,
-                fighter_effect_modifiers: [] // Could fetch if needed
-              });
-
-              ratingDelta += effectType.type_specific_data?.credits_increase || 0;
-            }
-          }
-        }
+        ratingDelta += appliedEffects.reduce(
+          (sum, effect) => sum + ((effect.type_specific_data as TypeSpecificData | null)?.credits_increase || 0),
+          0
+        );
       } catch (effectError) {
         console.error('Error applying effects:', effectError);
       }
@@ -871,35 +709,19 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
         chosenEffectTypeId
       ) {
         try {
-          // Validate the effect type exists before applying
-          const { data: effectTypeValidation } = await supabase
-            .from('fighter_effect_types')
-            .select('id, type_specific_data')
-            .eq('id', chosenEffectTypeId)
-            .single();
-
-          if (!effectTypeValidation) {
-            throw new Error('Invalid effect type');
-          }
-
-          // Insert equipment-to-equipment effect using helper function
-          const result = await insertEffectWithModifiers(
-            supabase,
-            {
-              fighter_id: params.fighter_id || null,
-              vehicle_id: null,
-              fighter_equipment_id: newEquipmentId,
-              target_equipment_id: chosenTargetId,
-              effect_type_id: chosenEffectTypeId,
-              user_id: user.id
-            },
-            {
+          await withUserWrite(user.id, (tx) =>
+            insertEquipmentEffect(tx, {
+              effectTypeId: chosenEffectTypeId,
+              fighterId: params.fighter_id || null,
+              vehicleId: null,
+              userId: user.id,
+              fighterEquipmentId: newEquipmentId,
+              targetEquipmentId: chosenTargetId,
               checkDuplicate: true,
-              includeOperation: true
-            }
+            })
           );
 
-          if (result.success && params.fighter_id) {
+          if (params.fighter_id) {
             // Invalidate fighter caches so modified weapon profiles re-render
             try {
               invalidateFighter(params.fighter_id, params.gang_id); invalidateGangFinancials(params.gang_id);
@@ -1195,26 +1017,18 @@ export async function applyEquipmentEffect(params: {
       }
     }
 
-    // 4) Insert effect using helper function (includes duplicate check)
-    const result = await insertEffectWithModifiers(
-      supabase,
-      {
-        fighter_id: params.fighter_id,
-        vehicle_id: null,
-        fighter_equipment_id: params.modifier_equipment_id,
-        target_equipment_id: params.target_equipment_id,
-        effect_type_id: params.effect_type_id,
-        user_id: user.id
-      },
-      {
+    // 4) Insert the effect, unless the item already has it on that target
+    await withUserWrite(user.id, (tx) =>
+      insertEquipmentEffect(tx, {
+        effectTypeId: params.effect_type_id,
+        fighterId: params.fighter_id,
+        vehicleId: null,
+        userId: user.id,
+        fighterEquipmentId: params.modifier_equipment_id,
+        targetEquipmentId: params.target_equipment_id,
         checkDuplicate: true,
-        includeOperation: true
-      }
+      })
     );
-
-    if (!result.success) {
-      return { success: false, error: result.error };
-    }
 
     // 5) Invalidate caches
     try {
@@ -1223,7 +1037,7 @@ export async function applyEquipmentEffect(params: {
 
     return { success: true };
   } catch (e) {
-    return { success: false, error: e instanceof Error ? e.message : 'Unknown error' };
+    return { success: false, error: clientErrorMessage(e, 'Failed to apply the upgrade') };
   }
 }
 
@@ -1312,31 +1126,26 @@ export async function applySelfUpgradesToEquipment(params: {
       return { success: false, error: 'Ownership mismatch' };
     }
 
-    // Insert all effects
+    // Insert all effects, each on its own so one failure keeps the others
     const results: { effect_type_id: string; success: boolean; error?: string }[] = [];
 
     for (const effect_type_id of params.effect_type_ids) {
-      const result = await insertEffectWithModifiers(
-        supabase,
-        {
-          fighter_id: params.fighter_id,
-          vehicle_id: null,
-          fighter_equipment_id: params.fighter_equipment_id,
-          target_equipment_id: null,
-          effect_type_id,
-          user_id: user.id
-        },
-        {
-          checkDuplicate: !params.allow_repeats,
-          includeOperation: true
-        }
-      );
-
-      results.push({
-        effect_type_id,
-        success: result.success,
-        error: result.error
-      });
+      try {
+        await withUserWrite(user.id, (tx) =>
+          insertEquipmentEffect(tx, {
+            effectTypeId: effect_type_id,
+            fighterId: params.fighter_id,
+            vehicleId: null,
+            userId: user.id,
+            fighterEquipmentId: params.fighter_equipment_id,
+            checkDuplicate: !params.allow_repeats,
+          })
+        );
+        results.push({ effect_type_id, success: true });
+      } catch (e) {
+        console.error('Failed to apply self-upgrade effect:', e);
+        results.push({ effect_type_id, success: false, error: clientErrorMessage(e, 'Failed to create effect') });
+      }
     }
 
     // Check if any failed

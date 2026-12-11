@@ -4,6 +4,8 @@ import { invalidateGang, invalidateGangRoster, invalidateFighter, invalidateGang
 import { createClient } from '@/utils/supabase/server';
 
 import { getAuthenticatedUser } from '@/utils/auth';
+import { withUserWrite } from '@/utils/db/client';
+import { insertStatAdjustments } from '@/utils/fighter-effect-inserts';
 import { logVehicleAction } from './logs/vehicle-logs';
 
 interface UpdateVehicleParams {
@@ -59,88 +61,20 @@ export async function updateVehicle(params: UpdateVehicleParams): Promise<Update
       throw new Error(error.message || 'Failed to update vehicle');
     }
 
-    // Handle stat adjustments if provided (matching fighter implementation pattern)
+    // Stat adjustments are 'user' effects holding the typed values, as on fighters
     if (params.statAdjustments && Object.keys(params.statAdjustments).length > 0) {
       try {
-        // Fetch effect types for the 'user' category (same as fighters)
-        const USER_EFFECT_CATEGORY_ID = '3d582ae1-2c18-4e1a-93a9-0c7c5731a96a';
-        const { data: effectTypes, error: typesError } = await supabase
-          .from('fighter_effect_types')
-          .select(`
-            id,
-            effect_name,
-            fighter_effect_type_modifiers (
-              id,
-              stat_name,
-              default_numeric_value
-            )
-          `)
-          .eq('fighter_effect_category_id', USER_EFFECT_CATEGORY_ID);
-
-        if (typesError) throw typesError;
-
-        // Helper to find matching effect type for a stat and delta sign
-        const findEffectTypeFor = (statName: string, delta: number) => {
-          return (effectTypes as any[])?.find((et: any) =>
-            et.fighter_effect_type_modifiers?.some((m: any) =>
-              m.stat_name === statName && Math.sign(m.default_numeric_value) === Math.sign(delta)
-            )
-          );
-        };
-
-        let effectsChanged = false;
-        for (const [statName, delta] of Object.entries(params.statAdjustments)) {
-          const changeValue = Number(delta);
-          if (!changeValue || changeValue === 0) continue;
-          const effectType = findEffectTypeFor(statName, changeValue);
-          if (!effectType) continue;
-
-          // Create effect row
-          const { data: newEffect, error: effectError } = await supabase
-            .from('fighter_effects')
-            .insert({
-              vehicle_id: params.vehicleId,
-              fighter_id: null,
-              fighter_effect_type_id: effectType.id,
-              effect_name: effectType.effect_name,
-              user_id: user.id
-            })
-            .select('id')
-            .single();
-
-          if (effectError || !newEffect) {
-            console.error('Error creating effect:', effectError);
-            continue;
-          }
-
-          // Create modifier with the actual adjustment value (not the default)
-          const modifier = effectType.fighter_effect_type_modifiers.find(
-            (m: any) => Math.sign(m.default_numeric_value) === Math.sign(changeValue)
-          );
-
-          if (modifier) {
-            const { error: modError } = await supabase
-              .from('fighter_effect_modifiers')
-              .insert({
-                fighter_effect_id: newEffect.id,
-                stat_name: modifier.stat_name,
-                numeric_value: changeValue
-              });
-
-            if (modError) {
-              console.error('Error creating modifier:', modError);
-            } else {
-              effectsChanged = true;
-            }
-          }
-        }
-
-        if (!effectsChanged) {
-          console.warn('No stat adjustments were applied');
-        }
+        await withUserWrite(user.id, (tx) =>
+          insertStatAdjustments(tx, {
+            fighterId: null,
+            vehicleId: params.vehicleId,
+            userId: user.id,
+            adjustments: params.statAdjustments!,
+          })
+        );
       } catch (error) {
-        console.error('Error applying stat adjustments:', error);
         // Don't throw - allow the vehicle update to succeed even if stat adjustments fail
+        console.error('Error applying stat adjustments:', error);
       }
     }
 

@@ -4,7 +4,7 @@
  * The kind an injury needs is declared on the effect TYPE as
  * `type_specific_data.hatred_target`; the pick is stored on the INSTANCE as
  * `hatred_target_*`. Nothing keys off injury names. Written only by
- * supabase/functions/add_fighter_injury.sql.
+ * insertFighterInjury in utils/fighter-effect-inserts.ts.
  *
  * Name and colour are snapshots from when the injury was added, deliberately
  * not kept in sync if the target is later renamed.
