@@ -69,6 +69,9 @@ export async function moveEquipmentFromStash(params: MoveFromStashParams): Promi
 
     const user = await getAuthenticatedUser(supabase);
     const stashIds = params.items.map(i => i.stash_id);
+    if (new Set(stashIds).size !== stashIds.length) {
+      throw new Error('Each stash item can only be moved once');
+    }
 
     // Every signed-in user may read these tables, so they are read with no claims.
     // The writes run as the user, so the RLS policies decide who may move the items.

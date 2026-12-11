@@ -419,12 +419,15 @@ async function addSkillAdvancementInternal(
     // Granted equipment is free and linked to the skill (fighter_skill_id), so
     // deleting the skill deletes it. Only fixed grants: nothing to choose here.
     const grantsConfig = skill?.grants_equipment as EquipmentGrants | null | undefined;
-    const grantedItems = grantsConfig?.selection_type === 'fixed' && grantsConfig.options.length > 0
+    const grantOptions = grantsConfig?.selection_type === 'fixed' ? grantsConfig.options : [];
+    const grantableItems = grantOptions.length > 0
       ? await db.query.equipment.findMany({
           columns: { id: true, equipment_name: true, cost: true },
-          where: (row, { inArray }) => inArray(row.id, grantsConfig.options.map((option) => option.equipment_id)),
+          where: (row, { inArray }) => inArray(row.id, grantOptions.map((option) => option.equipment_id)),
         })
       : [];
+    // One item per option, so an item listed twice is granted twice
+    const grantedItems = grantOptions.flatMap((option) => grantableItems.find((item) => item.id === option.equipment_id) ?? []);
 
     // Owned by the gang owner, whoever adds it (e.g. an arbitrator)
     const gangOwnerId = fighter.gang.user_id;

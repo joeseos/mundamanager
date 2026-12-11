@@ -155,7 +155,8 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
     const customEquipmentId = params.custom_equipment_id;
     const selectedEffectIds = forFighterOrVehicle && !customEquipmentId ? params.selected_effect_ids ?? [] : [];
     const upgradeTargetId = params.equipment_target?.target_equipment_id || params.target_equipment_id;
-    const upgradeTypeId = forFighterOrVehicle && params.equipment_id && upgradeTargetId
+    // A fighter's only: an upgrade effect has no vehicle
+    const upgradeTypeId = forFighterOrVehicle && params.fighter_id && params.equipment_id && upgradeTargetId
       ? params.equipment_target?.effect_type_id
       : undefined;
     const effectTypeIds = upgradeTypeId ? [...selectedEffectIds, upgradeTypeId] : selectedEffectIds;
@@ -376,7 +377,7 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
           })),
           ...(upgradeType ? [{
             effectType: upgradeType,
-            fighterId: params.fighter_id || null,
+            fighterId: params.fighter_id!,
             vehicleId: null,
             fighterEquipmentId: inserted.id,
             targetEquipmentId: upgradeTargetId,
@@ -985,6 +986,8 @@ export async function applySelfUpgradesToEquipment(params: {
   if (params.effect_type_ids.length === 0) {
     return { success: false, error: 'No effects to apply' };
   }
+  // An upgrade picked twice goes on once unless repeats are allowed
+  const effectTypeIds = params.allow_repeats ? params.effect_type_ids : [...new Set(params.effect_type_ids)];
 
   try {
     const supabase = await createClient();
@@ -997,10 +1000,10 @@ export async function applySelfUpgradesToEquipment(params: {
         where: (row, { eq }) => eq(row.id, params.fighter_equipment_id),
         with: { fighter: { columns: STATUS_COLUMNS, with: BEAST_OWNER_STATUS } },
       }),
-      readEffectTypes(db, inArray(fighterEffectTypes.id, params.effect_type_ids)),
+      readEffectTypes(db, inArray(fighterEffectTypes.id, effectTypeIds)),
       !params.allow_repeats && equipmentHasEffect(db, {
         fighterEquipmentId: params.fighter_equipment_id,
-        effectTypeIds: params.effect_type_ids,
+        effectTypeIds: effectTypeIds,
       }),
     ]);
 
@@ -1014,12 +1017,12 @@ export async function applySelfUpgradesToEquipment(params: {
       return { success: false, error: 'Effect already exists' };
     }
     const effectTypeById = new Map(effectTypes.map((effectType) => [effectType.id, effectType]));
-    if (params.effect_type_ids.some((id) => !effectTypeById.has(id))) {
+    if (effectTypeIds.some((id) => !effectTypeById.has(id))) {
       return { success: false, error: 'Effect type not found' };
     }
 
     await withUserWrite(user.id, (tx) =>
-      insertEffectsFromTypes(tx, params.effect_type_ids.map((id) => ({
+      insertEffectsFromTypes(tx, effectTypeIds.map((id) => ({
         effectType: effectTypeById.get(id)!,
         fighterId: params.fighter_id,
         vehicleId: null,
