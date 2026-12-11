@@ -269,8 +269,6 @@ export const fighterTypeSkillAccess = pgTable('fighter_type_skill_access', {
   custom_skill_type_id: uuid('custom_skill_type_id'),
 });
 
-// A fighter's own skill set access, over its type's (set by archetypes and the
-// Skill Access editor). One of skill_type_id / custom_skill_type_id is set.
 export const fighterSubtypes = pgTable('fighter_subtypes', {
   id: uuid('id').defaultRandom().primaryKey(),
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
@@ -279,6 +277,8 @@ export const fighterSubtypes = pgTable('fighter_subtypes', {
   edition_id: uuid('edition_id').notNull(),
 });
 
+// A fighter's own skill set access, over its type's (set by archetypes and the
+// Skill Access editor). One of skill_type_id / custom_skill_type_id is set.
 export const fighterSkillAccessOverride = pgTable('fighter_skill_access_override', {
   id: uuid('id').defaultRandom().primaryKey(),
   fighter_id: uuid('fighter_id').notNull(),
