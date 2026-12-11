@@ -1580,7 +1580,6 @@ export async function updateFighterDetails(params: UpdateFighterDetailsParams): 
           insertStatAdjustments(tx, {
             fighterId: params.fighter_id,
             vehicleId: null,
-            userId: fighter.user_id,
             adjustments: params.stat_adjustments!,
           })
         );

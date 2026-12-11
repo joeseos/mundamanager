@@ -153,7 +153,7 @@ export async function addGangVehicle(params: AddGangVehicleParams): Promise<AddG
             location: config.location || ''
           },
           sort_order: i + 1,
-          user_id: user.id
+          user_id: gang.user_id
         });
         if (hpError) {
           console.error(`Failed to create hardpoint ${i + 1}:`, hpError);

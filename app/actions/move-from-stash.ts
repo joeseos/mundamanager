@@ -230,7 +230,6 @@ export async function moveEquipmentFromStash(params: MoveFromStashParams): Promi
               effectType,
               fighterId: params.fighter_id || null,
               vehicleId: params.vehicle_id || null,
-              userId: fighterOwnerId!,
               fighterEquipmentId: equipmentData.id,
             })));
             const skillNames = params.fighter_id ? await grantedSkillNames(tx, effects) : [];
@@ -260,7 +259,6 @@ export async function moveEquipmentFromStash(params: MoveFromStashParams): Promi
               effectTypeId: effect_type_id,
               fighterId: params.fighter_id!,
               vehicleId: null,
-              userId: fighterOwnerId!,
               fighterEquipmentId: equipmentData.id,
               targetEquipmentId: target_equipment_id,
               checkDuplicate: true,

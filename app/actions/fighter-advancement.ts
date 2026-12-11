@@ -261,7 +261,6 @@ export async function addCharacteristicAdvancement(
         effectType,
         fighterId: params.fighter_id,
         vehicleId: null,
-        userId: fighter.user_id,
         typeSpecificData: {
           ...(effectType.type_specific_data as object | null),
           times_increased: existing + 1,
@@ -418,7 +417,6 @@ async function addSkillAdvancementInternal(
             effectType,
             fighterId: params.fighter_id,
             vehicleId: null,
-            userId: fighter.user_id,
             fighterSkillId: insertedSkill.id,
           })));
           return linkedEffectTypes.length;
@@ -1798,13 +1796,12 @@ export async function addPowerBoost(
           effectType,
           fighterId: params.fighter_id,
           vehicleId: null,
-          userId: fighter.user_id,
           typeSpecificData: { ...(effectType.type_specific_data as object | null), kill_cost: params.kill_cost },
           modifiers: (defaults) => selectedModifierIds.length > 0
             ? defaults.filter((modifier) => selectedModifierIds.includes(modifier.id))
             : defaults,
         },
-        ...children.map((child) => ({ effectType: child, fighterId: params.fighter_id, vehicleId: null, userId: fighter.user_id })),
+        ...children.map((child) => ({ effectType: child, fighterId: params.fighter_id, vehicleId: null })),
       ]);
 
       // Credits come from the effects; only the kill count changes here
