@@ -2,10 +2,10 @@
 
 import { invalidateGang, invalidateGangRoster, invalidateFighter, invalidateGangCampaignMembership, invalidateGangStash, invalidateGangFinancials } from '@/utils/cache-tags';
 import { createClient } from "@/utils/supabase/server";
-import { inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { clientErrorMessage, getAppDb, withUserWrite } from '@/utils/db/client';
-import { fighterEffectTypes, fighterEquipment } from '@/utils/db/schema';
-import { insertEffectsFromTypes, insertEquipmentEffect, readEffectTypes, type InsertedEffect } from '@/utils/fighter-effect-inserts';
+import { customTradingPostEquipment, fighterEffects, fighterEffectTypes, fighterEquipment } from '@/utils/db/schema';
+import { equipmentHasEffect, insertEffectsFromTypes, readEffectTypes, type InsertedEffect } from '@/utils/fighter-effect-inserts';
 import type { TypeSpecificData } from '@/types/fighter-effect';
 import { WEAPON_PROFILE_COLUMNS } from '@/app/lib/shared/gang-data';
 
@@ -13,9 +13,9 @@ import { updateGangFinancials } from '@/utils/gang-rating-and-wealth';
 import { logEquipmentAction } from './logs/equipment-logs';
 import { getFighterTotalCost } from '@/app/lib/shared/fighter-data';
 import { getAuthenticatedUser } from '@/utils/auth';
-import { fighterCostTarget, FighterCostTarget, FighterStatus, RATING_STATUS_COLUMNS, vehicleCostTarget } from '@/utils/fighter-status';
+import { BEAST_OWNER_STATUS, fighterRowCostTarget, STATUS_COLUMNS, vehicleCostTarget } from '@/utils/fighter-status';
 import { EquipmentGrants, ResourceCost, CostResourcePayload, isBeastWargear } from '@/types/equipment';
-import { createExoticBeastsForEquipment, GRANTED_FIGHTERS_COLUMNS, invalidateBeastOwnerCache, stashItemFighters } from '@/utils/exotic-beasts';
+import { createExoticBeastsForEquipment, invalidateBeastOwnerCache, stashItemFighters } from '@/utils/exotic-beasts';
 import { syncSubtypeGrants } from '@/utils/fighter-subtype-grants';
 import { grantedSkillsFromEffect } from '@/utils/effect-modifiers';
 import { clearHardpointReference } from './vehicle-hardpoints';
@@ -139,14 +139,35 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
       throw new Error('fighter_id or vehicle_id is required for non-stash purchases');
     }
 
-    // Every signed-in user may read these tables, so they are read over the direct
-    // connection with no claims; the fighter_equipment insert below runs as the user.
-    // Authorization is enforced by that table's RLS policies.
-    const db = getAppDb();
-    const statusColumns = { killed: true, retired: true, enslaved: true, captured: true } as const;
+    // Resource-based purchase. Reputation lives on the gangs row; every other
+    // resource lives in campaign_gang_resources and is deducted separately.
+    const resourceCost = params.resourceCost && params.resourceCost.amount > 0 ? params.resourceCost : undefined;
+    const isResourcePurchase = !!resourceCost;
+    const isReputationPurchase = resourceCost?.resourceName === REPUTATION_RESOURCE_NAME;
+    const isCampaignResourcePurchase = isResourcePurchase && !isReputationPurchase;
+    if (isCampaignResourcePurchase && !params.campaign_gang_id) {
+      throw new Error('campaign_gang_id is required for resource-based purchases');
+    }
+
+    // Effects the item comes with (chosen in the modal), and an upgrade it puts on
+    // another of the fighter's items when the client already picked the target
     const forFighterOrVehicle = !params.buy_for_gang_stash;
     const customEquipmentId = params.custom_equipment_id;
-    const [gang, vehicle, fighterRow, equipmentDetails] = await Promise.all([
+    const selectedEffectIds = forFighterOrVehicle && !customEquipmentId ? params.selected_effect_ids ?? [] : [];
+    const upgradeTargetId = params.equipment_target?.target_equipment_id || params.target_equipment_id;
+    const upgradeTypeId = forFighterOrVehicle && params.equipment_id && upgradeTargetId
+      ? params.equipment_target?.effect_type_id
+      : undefined;
+    const effectTypeIds = upgradeTypeId ? [...selectedEffectIds, upgradeTypeId] : selectedEffectIds;
+    const tradingPostItem = params.equipment_id
+      ? eq(customTradingPostEquipment.equipment_id, params.equipment_id)
+      : customEquipmentId && eq(customTradingPostEquipment.custom_equipment_id, customEquipmentId);
+
+    // Every signed-in user may read these tables, so they are read over the direct
+    // connection with no claims; the writes below run as the user, so the tables'
+    // RLS policies decide who may make them.
+    const db = getAppDb();
+    const [gang, vehicle, fighterRow, equipmentDetails, effectTypes, campaignGang, tradingPostCosts] = await Promise.all([
       db.query.gangs.findFirst({
         columns: { credits: true, user_id: true, rating: true, wealth: true, trade_points: true },
         where: (row, { eq }) => eq(row.id, params.gang_id),
@@ -161,7 +182,7 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
         ? db.query.vehicles.findFirst({
             columns: { fighter_id: true },
             where: (row, { eq }) => eq(row.id, params.vehicle_id!),
-            with: { fighter: { columns: statusColumns } },
+            with: { fighter: { columns: STATUS_COLUMNS } },
           })
         : undefined,
 
@@ -171,14 +192,9 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
       // whether the purchase counts toward rating.
       params.fighter_id && forFighterOrVehicle
         ? db.query.fighters.findFirst({
-            columns: { fighter_name: true, fighter_pet_id: true, ...statusColumns },
+            columns: { fighter_name: true, fighter_pet_id: true, ...STATUS_COLUMNS },
             where: (row, { eq }) => eq(row.id, params.fighter_id!),
-            with: {
-              beast_link: {
-                columns: {},
-                with: { fighters: { columns: statusColumns } },
-              },
-            },
+            with: BEAST_OWNER_STATUS,
           })
         : undefined,
 
@@ -207,6 +223,29 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
               }),
             ]).then(([custom, profiles]) => custom && { ...custom, grants_equipment: null, stash_only: false, exotic_beasts: [], weapon_profiles: profiles })
           : undefined,
+
+      effectTypeIds.length > 0 ? readEffectTypes(db, inArray(fighterEffectTypes.id, effectTypeIds)) : [],
+
+      isCampaignResourcePurchase
+        ? db.query.campaignGangs.findFirst({
+            columns: { id: true },
+            where: (row, { and, eq }) => and(eq(row.id, params.campaign_gang_id!), eq(row.gang_id, params.gang_id)),
+          })
+        : undefined,
+
+      // The resource amount the trading posts that sell this item for it ask
+      resourceCost && tradingPostItem
+        ? db
+            .select({ amount: customTradingPostEquipment.cost_resource_amount })
+            .from(customTradingPostEquipment)
+            .where(and(
+              tradingPostItem,
+              isReputationPurchase ? eq(customTradingPostEquipment.cost_reputation, true)
+                : resourceCost.typeResourceId ? eq(customTradingPostEquipment.cost_type_resource_id, resourceCost.typeResourceId)
+                : resourceCost.campaignResourceId ? eq(customTradingPostEquipment.cost_campaign_resource_id, resourceCost.campaignResourceId)
+                : undefined,
+            ))
+        : [],
     ]);
 
     // Every gang has an owner; the column is only nullable in the schema
@@ -230,10 +269,7 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
     // into its owner and a vehicle's into its assigned fighter, and a vehicle
     // without crew counts toward wealth only. An inactive fighter's whole cost
     // is added back when they return.
-    // (fighterCostTarget reads a beast's owner as beast_link.owner)
-    const costTarget = params.fighter_id
-      ? fighterCostTarget(fighterRow && { ...fighterRow, beast_link: fighterRow.beast_link && { owner: fighterRow.beast_link.fighters } })
-      : vehicleCostTarget(vehicle?.fighter);
+    const costTarget = params.fighter_id ? fighterRowCostTarget(fighterRow) : vehicleCostTarget(vehicle?.fighter);
     /**
      * null only when the row was actually read and says this fighter is not a
      * pet. A missing read stays undefined so the helper falls back to its own
@@ -268,50 +304,16 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
       ratingCost = Math.ceil((ratingCost * 1.25) / 5) * 5;
     }
 
-    // Resource-based purchase validation. Reputation lives on the gangs row; every other
-    // resource lives in campaign_gang_resources and is deducted separately.
-    const isResourcePurchase = Boolean(params.resourceCost && params.resourceCost.amount > 0);
-    const isReputationPurchase = isResourcePurchase && params.resourceCost!.resourceName === REPUTATION_RESOURCE_NAME;
-    const isCampaignResourcePurchase = isResourcePurchase && !isReputationPurchase;
+    if (isCampaignResourcePurchase && !campaignGang) {
+      throw new Error('Invalid campaign_gang_id for this gang');
+    }
     if (!isResourcePurchase) {
       if (finalPurchaseCost > 0 && (gang.credits ?? 0) < finalPurchaseCost) {
         throw new Error(`Gang has insufficient credits. Required: ${finalPurchaseCost}, Available: ${gang.credits ?? 0}`);
       }
     } else {
-      // Validate resource amount against configured trading post cost
-      const equipmentIdField = params.equipment_id ? 'equipment_id' : 'custom_equipment_id';
-      const equipmentIdValue = params.equipment_id || params.custom_equipment_id;
-      let tpQuery = supabase
-        .from('custom_trading_post_equipment')
-        .select('cost_resource_amount')
-        .eq(equipmentIdField, equipmentIdValue);
-
-      if (params.resourceCost!.resourceName === REPUTATION_RESOURCE_NAME) {
-        tpQuery = tpQuery.eq('cost_reputation', true);
-      } else {
-        if (!params.campaign_gang_id) {
-          throw new Error('campaign_gang_id is required for resource-based purchases');
-        }
-        const { data: campaignGang } = await supabase
-          .from('campaign_gangs')
-          .select('id')
-          .eq('id', params.campaign_gang_id)
-          .eq('gang_id', params.gang_id)
-          .single();
-        if (!campaignGang) {
-          throw new Error('Invalid campaign_gang_id for this gang');
-        }
-
-        if (params.resourceCost!.typeResourceId) {
-          tpQuery = tpQuery.eq('cost_type_resource_id', params.resourceCost!.typeResourceId);
-        } else if (params.resourceCost!.campaignResourceId) {
-          tpQuery = tpQuery.eq('cost_campaign_resource_id', params.resourceCost!.campaignResourceId);
-        }
-      }
-
-      const { data: tpItem } = await tpQuery.maybeSingle();
-      if (tpItem?.cost_resource_amount != null &&
-          params.resourceCost!.amount !== Number(tpItem.cost_resource_amount)) {
+      const configuredAmounts = tradingPostCosts.flatMap(({ amount }) => amount ?? []);
+      if (configuredAmounts.length > 0 && !configuredAmounts.includes(resourceCost!.amount)) {
         throw new Error('Resource amount does not match configured cost');
       }
     }
@@ -328,21 +330,29 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
       throw new Error(`Gang has insufficient Trade Points. Required: ${tradePointsCost}, Available: ${currentTradePoints}`);
     }
 
-    const costResourcePayload: { cost_resource?: CostResourcePayload } = isResourcePurchase
+    const costResourcePayload: { cost_resource?: CostResourcePayload } = resourceCost
       ? { cost_resource: {
-          name: params.resourceCost!.resourceName,
-          amount: params.resourceCost!.amount,
+          name: resourceCost.resourceName,
+          amount: resourceCost.amount,
           ...(params.campaign_gang_id && { campaign_gang_id: params.campaign_gang_id }),
-          ...(params.resourceCost!.typeResourceId && { campaign_type_resource_id: params.resourceCost!.typeResourceId }),
-          ...(params.resourceCost!.campaignResourceId && { campaign_resource_id: params.resourceCost!.campaignResourceId }),
+          ...(resourceCost.typeResourceId && { campaign_type_resource_id: resourceCost.typeResourceId }),
+          ...(resourceCost.campaignResourceId && { campaign_resource_id: resourceCost.campaignResourceId }),
         }}
       : {};
 
-    // Insert equipment, as the user so fighter_equipment's RLS policies decide
+    const effectTypeById = new Map(effectTypes.map((effectType) => [effectType.id, effectType]));
+    const itemEffectTypes = selectedEffectIds.flatMap((id) => effectTypeById.get(id) ?? []);
+    const upgradeType = upgradeTypeId && effectTypeById.get(upgradeTypeId);
+    if (upgradeTypeId && !upgradeType) {
+      throw new Error('The provided fighter effect type ID does not exist');
+    }
+
+    // The item with its effects and upgrade, in one transaction so none is left half applied
     let newEquipmentId: string;
+    let appliedEffects: (InsertedEffect & { category_name: string | null })[];
     try {
-      const [inserted] = await withUserWrite(user.id, (tx) =>
-        tx.insert(fighterEquipment).values({
+      ({ newEquipmentId, appliedEffects } = await withUserWrite(user.id, async (tx) => {
+        const [inserted] = await tx.insert(fighterEquipment).values({
           gang_id: params.gang_id,
           fighter_id: params.buy_for_gang_stash ? null : params.fighter_id,
           vehicle_id: params.buy_for_gang_stash ? null : params.vehicle_id,
@@ -355,22 +365,48 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
           is_master_crafted: masterCrafted,
           is_editable: equipmentDetails.is_editable || false,
           ...costResourcePayload
-        }).returning({ id: fighterEquipment.id })
-      );
-      newEquipmentId = inserted.id;
+        }).returning({ id: fighterEquipment.id });
+
+        const effects = await insertEffectsFromTypes(tx, [
+          ...itemEffectTypes.map((effectType) => ({
+            effectType,
+            fighterId: params.fighter_id || null,
+            vehicleId: params.vehicle_id || null,
+            fighterEquipmentId: inserted.id,
+          })),
+          ...(upgradeType ? [{
+            effectType: upgradeType,
+            fighterId: params.fighter_id || null,
+            vehicleId: null,
+            fighterEquipmentId: inserted.id,
+            targetEquipmentId: upgradeTargetId,
+          }] : []),
+        ]);
+        return {
+          newEquipmentId: inserted.id,
+          // The upgrade's cost was never counted here, so only the item's own effects
+          appliedEffects: itemEffectTypes.map((effectType, index) => ({
+            ...effects[index],
+            category_name: effectType.fighter_effect_category?.category_name ?? null,
+          })),
+        };
+      }));
     } catch (insertError) {
       console.error('Failed to insert fighter_equipment:', insertError);
       throw new Error(params.buy_for_gang_stash ? 'Failed to add to gang stash' : 'Failed to add equipment');
     }
+    // Deleting the item cascades to its granted equipment, effects, loadout entries and
+    // fighter_exotic_beasts, and each beast's own fighters row cascades from there via fighter_pet_id
+    const deletePurchase = () => withUserWrite(user.id, (tx) => tx.delete(fighterEquipment).where(eq(fighterEquipment.id, newEquipmentId)));
 
     // Deduct the campaign resource after a successful insert so a failed insert never costs
     // the gang anything. Reputation is not handled here — it lives on the gangs row, so it
     // rides the single updateGangFinancials write below alongside credits and Trade Points.
     if (isCampaignResourcePurchase) {
       try {
-        await deductGangResource(supabase, params.campaign_gang_id!, params.resourceCost!.amount, params.resourceCost!.typeResourceId, params.resourceCost!.campaignResourceId);
+        await deductGangResource(supabase, params.campaign_gang_id!, resourceCost!.amount, resourceCost!.typeResourceId, resourceCost!.campaignResourceId);
       } catch (err) {
-        await supabase.from('fighter_equipment').delete().eq('id', newEquipmentId);
+        await deletePurchase();
         throw err;
       }
     }
@@ -412,30 +448,10 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
       }
     }
 
-    let appliedEffects: (InsertedEffect & { category_name: string | null })[] = [];
-
-    if (params.selected_effect_ids && params.selected_effect_ids.length > 0 && !params.buy_for_gang_stash && !params.custom_equipment_id) {
-      try {
-        // One transaction, so a failed effect leaves none of them half applied
-        appliedEffects = await withUserWrite(user.id, async (tx) => {
-          const effectTypes = await readEffectTypes(tx, inArray(fighterEffectTypes.id, params.selected_effect_ids!));
-          const effects = await insertEffectsFromTypes(tx, effectTypes.map((effectType) => ({
-            effectType,
-            fighterId: params.fighter_id || null,
-            vehicleId: params.vehicle_id || null,
-            fighterEquipmentId: newEquipmentId,
-          })));
-          return effects.map((effect, index) => ({ ...effect, category_name: effectTypes[index].fighter_effect_category?.category_name ?? null }));
-        });
-
-        ratingDelta += appliedEffects.reduce(
-          (sum, effect) => sum + ((effect.type_specific_data as TypeSpecificData | null)?.credits_increase || 0),
-          0
-        );
-      } catch (effectError) {
-        console.error('Error applying effects:', effectError);
-      }
-    }
+    ratingDelta += appliedEffects.reduce(
+      (sum, effect) => sum + ((effect.type_specific_data as TypeSpecificData | null)?.credits_increase || 0),
+      0
+    );
 
     await syncSubtypeGrants(supabase, params.fighter_id, { granted: appliedEffects });
 
@@ -472,7 +488,7 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
         }
       } catch (beastCreationError) {
         // Clean up the equipment that was just inserted since the beast it grants failed to create
-        await supabase.from('fighter_equipment').delete().eq('id', newEquipmentId);
+        await deletePurchase();
         throw beastCreationError;
       }
     }
@@ -491,19 +507,17 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
       costTarget,
       creditsDelta: isResourcePurchase ? 0 : -finalPurchaseCost - grantsRatingDelta,
       tradePointsDelta: -tradePointsCost,
-      reputationDelta: isReputationPurchase ? -params.resourceCost!.amount : 0,
+      reputationDelta: isReputationPurchase ? -resourceCost!.amount : 0,
       stashValueDelta
     });
 
     if (!financialResult.success) {
       // Nothing has been paid for, so unwind the purchase rather than leaving the gang
-      // holding free equipment. Deleting the fighter_equipment row is enough: it cascades
-      // to granted equipment, fighter effects, loadout entries and fighter_exotic_beasts,
-      // and each beast's own fighters row cascades from there via fighter_pet_id.
+      // holding free equipment
       try {
-        await supabase.from('fighter_equipment').delete().eq('id', newEquipmentId);
+        await deletePurchase();
         if (isCampaignResourcePurchase) {
-          await returnGangResource(supabase, params.campaign_gang_id!, params.resourceCost!.amount, params.resourceCost!.typeResourceId, params.resourceCost!.campaignResourceId);
+          await returnGangResource(supabase, params.campaign_gang_id!, resourceCost!.amount, resourceCost!.typeResourceId, resourceCost!.campaignResourceId);
         }
       } catch (unwindErr) {
         console.error('Failed to unwind purchase after gang financials update failed:', unwindErr);
@@ -530,9 +544,9 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
         equipment_name: equipmentName,
         purchase_cost: finalPurchaseCost,
         action_type: 'purchased',
-        ...(isResourcePurchase && params.resourceCost && {
-          resource_cost_name: params.resourceCost.resourceName,
-          resource_cost_amount: params.resourceCost.amount
+        ...(resourceCost && {
+          resource_cost_name: resourceCost.resourceName,
+          resource_cost_amount: resourceCost.amount
         })
       });
     } catch (logError) {
@@ -696,42 +710,6 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
           };
         }
       }
-
-      // If client already provided a target, apply effect now (purchase + attach in one go)
-      const chosenTargetId = params.equipment_target?.target_equipment_id || params.target_equipment_id;
-      const chosenEffectTypeId = params.equipment_target?.effect_type_id;
-
-      if (
-        !params.buy_for_gang_stash &&
-        params.equipment_id &&
-        chosenTargetId &&
-        chosenEffectTypeId
-      ) {
-        try {
-          await withUserWrite(user.id, (tx) =>
-            insertEquipmentEffect(tx, {
-              effectTypeId: chosenEffectTypeId,
-              fighterId: params.fighter_id || null,
-              vehicleId: null,
-              fighterEquipmentId: newEquipmentId,
-              targetEquipmentId: chosenTargetId,
-              checkDuplicate: true,
-            })
-          );
-
-          if (params.fighter_id) {
-            // Invalidate fighter caches so modified weapon profiles re-render
-            try {
-              invalidateFighter(params.fighter_id, params.gang_id); invalidateGangFinancials(params.gang_id);
-            } catch {}
-          }
-        } catch (e) {
-          console.error('Failed to attach equipment upgrade during purchase:', e);
-        }
-      }
-
-      // Note: Post-purchase upgrade detection removed - now handled pre-purchase in PurchaseModal
-      // Equipment-to-equipment upgrades are detected before purchase and target is selected atomically
     }
 
     // Add familiar info if created (custom addition beyond RPC)
@@ -760,132 +738,72 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
 export async function deleteEquipmentFromFighter(params: DeleteEquipmentParams): Promise<EquipmentActionResult> {
   try {
     const supabase = await createClient();
-    
-    // Authenticate user (RLS handles permissions)
-    await getAuthenticatedUser(supabase);
-    
+    const user = await getAuthenticatedUser(supabase);
 
-    // Get equipment details before deletion to return proper response data
-    const { data: equipmentBefore, error: equipmentError } = await supabase
-      .from('fighter_equipment')
-      .select(`
-        id,
-        fighter_id,
-        vehicle_id,
-        equipment_id,
-        custom_equipment_id,
-        purchase_cost,
-        equipment:equipment_id (
-          equipment_name,
-          cost
-        ),
-        custom_equipment:custom_equipment_id (
-          equipment_name,
-          cost
-        )
-      `)
-      .eq('id', params.fighter_equipment_id)
-      .single();
-
-    if (equipmentError || !equipmentBefore) {
+    // Read with no claims (every signed-in user may), before the delete cascades the effects away
+    const item = await getAppDb().query.fighterEquipment.findFirst({
+      columns: { id: true, fighter_id: true, vehicle_id: true, purchase_cost: true },
+      where: (row, { eq }) => eq(row.id, params.fighter_equipment_id),
+      with: {
+        equipment: { columns: { equipment_name: true, cost: true } },
+        custom_equipment: { columns: { equipment_name: true, cost: true } },
+        fighter_effects: {
+          columns: { id: true, effect_name: true, type_specific_data: true },
+          with: { fighter_effect_modifiers: { columns: { stat_name: true, numeric_value: true } } },
+        },
+        fighter: { columns: { fighter_pet_id: true, ...STATUS_COLUMNS }, with: BEAST_OWNER_STATUS },
+        vehicle: { columns: {}, with: { fighter: { columns: STATUS_COLUMNS } } },
+      },
+    });
+    if (!item) {
       throw new Error(`Equipment with ID ${params.fighter_equipment_id} not found`);
     }
 
-    // Clear any hardpoint that references this weapon — hardpoints must survive weapon removal
-    if (equipmentBefore.vehicle_id) {
-      await clearHardpointReference(supabase, params.fighter_equipment_id, equipmentBefore.vehicle_id);
-    }
-
-    // Get associated fighter effects before deletion (they'll be cascade deleted)
-    const { data: associatedEffects } = await supabase
-      .from('fighter_effects')
-      .select(`
-        id,
-        effect_name,
-        type_specific_data,
-        fighter_effect_modifiers (
-          stat_name,
-          numeric_value
-        )
-      `)
-      .eq('fighter_equipment_id', params.fighter_equipment_id);
+    // Any hardpoint that holds this weapon is cleared: hardpoints survive weapon removal
+    const [granted] = await Promise.all([
+      grantedEquipment(supabase, item),
+      item.vehicle_id && clearHardpointReference(supabase, item.id, item.vehicle_id),
+    ]);
 
     // The item, the equipment it granted (e.g. an Outrider Quad's weapon, which the delete
     // cascades to) and its effects come off the fighter's cost; an inactive fighter's cost
-    // is already out of rating (see fighterCostTarget)
-    const itemCost = (equipmentBefore.purchase_cost || 0) + (await grantedEquipment(supabase, equipmentBefore)).cost;
-    const effectsCredits = (associatedEffects || []).reduce((s, eff: any) => s + (eff.type_specific_data?.credits_increase || 0), 0);
-    const ratingDelta = -itemCost - effectsCredits;
-    let costTarget: FighterCostTarget = 'none';
-    /** From the fighters row below; undefined means "unknown" and falls back to a lookup. */
-    let fighterPetId: string | null | undefined;
-    if (equipmentBefore.fighter_id) {
-      const { data: fighter } = await supabase
-        .from('fighters')
-        .select(`fighter_pet_id, ${RATING_STATUS_COLUMNS}`)
-        .eq('id', equipmentBefore.fighter_id)
-        .single();
+    // is already out of rating (see fighterCostTarget). A vehicle's follows its crew, or
+    // counts toward wealth only without one.
+    const effects = item.fighter_effects as (typeof item.fighter_effects[number] & { type_specific_data: TypeSpecificData | null })[];
+    const effectsCredits = effects.reduce((sum, effect) => sum + (effect.type_specific_data?.credits_increase || 0), 0);
+    const ratingDelta = -(item.purchase_cost || 0) - granted.cost - effectsCredits;
+    const costTarget = item.fighter_id ? fighterRowCostTarget(item.fighter)
+      : item.vehicle_id ? vehicleCostTarget(item.vehicle?.fighter)
+      : 'none';
+    // Only a hint when the row belongs to the fighter the invalidation below
+    // targets; otherwise undefined forces a lookup
+    const fighterPetId = item.fighter && item.fighter_id === params.fighter_id ? item.fighter.fighter_pet_id ?? null : undefined;
 
-      costTarget = fighterCostTarget(fighter);
-      // Only a hint when the row was read AND belongs to the fighter the
-      // invalidation below targets; otherwise leave undefined to force a lookup.
-      fighterPetId =
-        fighter && equipmentBefore.fighter_id === params.fighter_id
-          ? fighter.fighter_pet_id ?? null
-          : undefined;
-    } else if (equipmentBefore.vehicle_id) {
-      // Follows the vehicle's crew, or counts toward wealth only without one
-      const { data: veh } = await supabase
-        .from('vehicles')
-        .select('fighters (killed, retired, enslaved, captured)')
-        .eq('id', equipmentBefore.vehicle_id)
-        .single();
-
-      costTarget = vehicleCostTarget(veh?.fighters as FighterStatus | null | undefined);
-    }
-
-    // Delete the equipment (cascade will handle fighter effects automatically)
-    const { error: deleteError } = await supabase
-      .from('fighter_equipment')
-      .delete()
-      .eq('id', params.fighter_equipment_id);
-
-    if (deleteError) {
-      throw new Error(`Failed to delete equipment: ${deleteError.message}`);
-    }
+    // Cascades to the effects and the equipment it granted
+    await withUserWrite(user.id, (tx) => tx.delete(fighterEquipment).where(eq(fighterEquipment.id, item.id)));
 
     // After the cascade, so the survivor check sees only what remains
-    await syncSubtypeGrants(supabase, equipmentBefore.fighter_id, { revoked: associatedEffects });
+    await syncSubtypeGrants(supabase, item.fighter_id, { revoked: effects });
 
-    // Revoked skills surface through invalidateFighter below.
-
-    // Log equipment deletion
+    const equipmentName = item.equipment?.equipment_name || item.custom_equipment?.equipment_name || 'Unknown Equipment';
     try {
-      const equipmentData = equipmentBefore.equipment as any;
-      const customEquipmentData = equipmentBefore.custom_equipment as any;
-      const equipmentName = equipmentData?.equipment_name || 
-                           customEquipmentData?.equipment_name || 
-                           'Unknown Equipment';
-
       await logEquipmentAction({
         gang_id: params.gang_id,
-        fighter_id: equipmentBefore.fighter_id,
-        vehicle_id: equipmentBefore.vehicle_id,
+        fighter_id: item.fighter_id ?? undefined,
+        vehicle_id: item.vehicle_id ?? undefined,
         equipment_name: equipmentName,
-        purchase_cost: equipmentBefore.purchase_cost || 0,
+        purchase_cost: item.purchase_cost || 0,
         action_type: 'sold'
       });
     } catch (logError) {
       console.error('Failed to log equipment deletion:', logError);
-      // Don't fail the main operation for logging errors
     }
 
-    // Update rating and wealth if needed
     if (ratingDelta !== 0 && costTarget !== 'none') {
       await updateGangFinancials(supabase, { gangId: params.gang_id, ratingDelta, costTarget });
     }
 
-    // Get fresh fighter total cost after deletion for accurate response
+    // Fresh total cost, so the page updates without waiting for revalidation
     let freshFighterTotalCost = null;
     try {
       freshFighterTotalCost = await getFighterTotalCost(params.fighter_id);
@@ -893,53 +811,36 @@ export async function deleteEquipmentFromFighter(params: DeleteEquipmentParams):
       console.warn('Could not refresh fighter total cost:', fighterRefreshError);
     }
 
-    // Calculate equipment details for response - fix TypeScript errors
-    const equipmentData = equipmentBefore.equipment as any;
-    const customEquipmentData = equipmentBefore.custom_equipment as any;
-    
-    const equipmentCost = equipmentData?.cost || 
-                         customEquipmentData?.cost || 
-                         equipmentBefore.purchase_cost || 0;
-
-    const equipmentName = equipmentData?.equipment_name || 
-                         customEquipmentData?.equipment_name || 
-                         'Unknown Equipment';
-
-    // Use optimized cache invalidation for equipment deletion
-    // Note: We could detect deleted beast IDs here if needed for even more granular updates
+    // Revoked skills surface through this too
     invalidateFighter(params.fighter_id, params.gang_id);
-    
-    // If the deleted equipment had associated effects, invalidate fighter effects + derived data
-    if ((associatedEffects?.length || 0) > 0) {
-      invalidateFighter(params.fighter_id, params.gang_id);
-    }
-
     // If this fighter is a beast, invalidate the owner's cache
     await invalidateBeastOwnerCache(params.fighter_id, params.gang_id, supabase, fighterPetId);
 
     return {
-      success: true, 
+      success: true,
       data: {
         deletedEquipment: {
-          id: equipmentBefore.id,
+          id: item.id,
           equipment_name: equipmentName,
-          cost: equipmentCost,
-          fighter_id: equipmentBefore.fighter_id,
-          vehicle_id: equipmentBefore.vehicle_id
+          cost: item.equipment?.cost || item.custom_equipment?.cost || item.purchase_cost || 0,
+          fighter_id: item.fighter_id,
+          vehicle_id: item.vehicle_id
         },
-        deletedEffects: associatedEffects || [],
-        // Return fresh fighter total cost so frontend can update immediately without waiting for revalidation
+        deletedEffects: effects,
         updatedFighterTotalCost: freshFighterTotalCost
       }
     };
   } catch (error) {
     console.error('Error in deleteEquipmentFromFighter server action:', error);
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'An unknown error occurred'
+    return {
+      success: false,
+      error: clientErrorMessage(error, 'Failed to delete equipment')
     };
   }
 }
+
+/** Equipment fields an upgrade's modifiers can change, which only a weapon has */
+const WEAPON_FIELDS = new Set(['range_short', 'range_long', 'acc_short', 'acc_long', 'strength', 'ap', 'damage', 'lethality', 'ammo']);
 
 export async function applyEquipmentEffect(params: {
   modifier_equipment_id: string;
@@ -952,85 +853,55 @@ export async function applyEquipmentEffect(params: {
     const supabase = await createClient();
     const user = await getAuthenticatedUser(supabase);
 
-    // 1) Validate ownership and equipment compatibility
-    const { data: equipRows, error: equipErr } = await supabase
-      .from('fighter_equipment')
-      .select(`
-        id,
-        fighter_id,
-        gang_id,
-        equipment:equipment_id(equipment_type),
-        custom_equipment:custom_equipment_id(equipment_type)
-      `)
-      .in('id', [params.modifier_equipment_id, params.target_equipment_id] as any);
+    const db = getAppDb();
+    const [items, [effectType], alreadyApplied] = await Promise.all([
+      db.query.fighterEquipment.findMany({
+        columns: { id: true, fighter_id: true },
+        where: (row, { inArray }) => inArray(row.id, [params.modifier_equipment_id, params.target_equipment_id]),
+        with: {
+          equipment: { columns: { equipment_type: true } },
+          custom_equipment: { columns: { equipment_type: true } },
+        },
+      }),
+      readEffectTypes(db, eq(fighterEffectTypes.id, params.effect_type_id)),
+      equipmentHasEffect(db, {
+        fighterEquipmentId: params.modifier_equipment_id,
+        effectTypeIds: [params.effect_type_id],
+        targetEquipmentId: params.target_equipment_id,
+      }),
+    ]);
 
-    if (equipErr || !equipRows || equipRows.length < 2) {
-      return { success: false, error: 'Equipment not found' };
-    }
-
-    const modifierRow = equipRows.find((r: any) => r.id === params.modifier_equipment_id);
-    const targetRow = equipRows.find((r: any) => r.id === params.target_equipment_id);
-
+    const modifierRow = items.find((row) => row.id === params.modifier_equipment_id);
+    const targetRow = items.find((row) => row.id === params.target_equipment_id);
     if (!modifierRow || !targetRow) {
       return { success: false, error: 'Equipment not found' };
     }
-
     if (modifierRow.fighter_id !== targetRow.fighter_id || modifierRow.fighter_id !== params.fighter_id) {
       return { success: false, error: 'Mismatched ownership' };
     }
-
-    // 2) Fetch effect type to check if it requires weapon target
-    const { data: effectType, error: typeErr } = await supabase
-      .from('fighter_effect_types')
-      .select(`
-        id,
-        fighter_effect_type_modifiers (
-          stat_name
-        )
-      `)
-      .eq('id', params.effect_type_id)
-      .single();
-
-    if (typeErr || !effectType) {
+    if (!effectType) {
       return { success: false, error: 'Effect type not found' };
     }
-
-    // 3) If equipment field modifiers are used, ensure target is a weapon
-    const usesWeaponFields = (effectType.fighter_effect_type_modifiers || []).some((m: any) => (
-      m.stat_name === 'range_short' ||
-      m.stat_name === 'range_long' ||
-      m.stat_name === 'acc_short' ||
-      m.stat_name === 'acc_long' ||
-      m.stat_name === 'strength' ||
-      m.stat_name === 'ap' ||
-      m.stat_name === 'damage' ||
-      m.stat_name === 'lethality' ||
-      m.stat_name === 'ammo'
-    ));
-
-    if (usesWeaponFields) {
-      const targetType = (targetRow.equipment as any)?.equipment_type || (targetRow.custom_equipment as any)?.equipment_type;
-      if (targetType !== 'weapon') {
-        return { success: false, error: 'Selected target is not a weapon' };
-      }
+    const targetType = targetRow.equipment?.equipment_type || targetRow.custom_equipment?.equipment_type;
+    if (targetType !== 'weapon' && effectType.fighter_effect_type_modifiers.some((modifier) => WEAPON_FIELDS.has(modifier.stat_name ?? ''))) {
+      return { success: false, error: 'Selected target is not a weapon' };
+    }
+    if (alreadyApplied) {
+      return { success: false, error: 'Effect already exists' };
     }
 
-    // 4) Insert the effect, unless the item already has it on that target
     await withUserWrite(user.id, (tx) =>
-      insertEquipmentEffect(tx, {
-        effectTypeId: params.effect_type_id,
+      insertEffectsFromTypes(tx, [{
+        effectType,
         fighterId: params.fighter_id,
         vehicleId: null,
         fighterEquipmentId: params.modifier_equipment_id,
         targetEquipmentId: params.target_equipment_id,
-        checkDuplicate: true,
-      })
+      }])
     );
 
-    // 5) Invalidate caches
-    try {
-      invalidateFighter(params.fighter_id, params.gang_id); invalidateGangFinancials(params.gang_id);
-    } catch {}
+    invalidateFighter(params.fighter_id, params.gang_id);
+    invalidateGangFinancials(params.gang_id);
 
     return { success: true };
   } catch (e) {
@@ -1044,37 +915,49 @@ export async function deleteEquipmentFromStash(params: StashDeleteParams): Promi
     const supabase = await createClient();
     const user = await getAuthenticatedUser(supabase);
 
-    const { data: row, error: fetchErr } = await supabase
-      .from('fighter_equipment')
-      .select(`id, gang_id, gang_stash, purchase_cost, equipment:equipment_id (equipment_category), ${GRANTED_FIGHTERS_COLUMNS}`)
-      .eq('id', params.stash_id)
-      .single();
-    if (fetchErr || !row) return { success: false, error: 'Stash item not found' };
+    const [row, lockedInTrade] = await Promise.all([
+      getAppDb().query.fighterEquipment.findFirst({
+        columns: { id: true, gang_id: true, gang_stash: true, purchase_cost: true },
+        where: (item, { eq }) => eq(item.id, params.stash_id),
+        with: {
+          equipment: { columns: { equipment_category: true } },
+          // The fighters it keeps in the stash, with the gear whose value goes with them
+          granted_fighters: {
+            columns: { fighter_pet_id: true },
+            with: {
+              pet: {
+                columns: {},
+                with: {
+                  fighter_equipment: { columns: { purchase_cost: true } },
+                  fighter_effects: { columns: { type_specific_data: true } },
+                },
+              },
+            },
+          },
+        },
+      }),
+      equipmentLockedInTrade(supabase, [params.stash_id]),
+    ]);
+    if (!row?.gang_id) return { success: false, error: 'Stash item not found' };
     if (!row.gang_stash) return { success: false, error: 'Item is not in gang stash' };
-    if (await equipmentLockedInTrade(supabase, [row.id])) {
-      return { success: false, error: EQUIPMENT_LOCKED_IN_TRADE };
-    }
+    if (lockedInTrade) return { success: false, error: EQUIPMENT_LOCKED_IN_TRADE };
+    const gangId = row.gang_id;
 
     // Includes the equipment it granted, which the delete cascades to
     const purchaseCost = (row.purchase_cost || 0) + (await grantedEquipment(supabase, row)).cost;
-    const stashFighters = stashItemFighters((row as any).equipment?.equipment_category, row.granted_fighters);
+    const stashFighters = stashItemFighters(row.equipment?.equipment_category, row.granted_fighters);
 
-    // Permission implicitly enforced by RLS; we still fetch to invalidate correctly
-    const { error: delErr } = await supabase
-      .from('fighter_equipment')
-      .delete()
-      .eq('id', params.stash_id);
-    if (delErr) return { success: false, error: delErr.message };
+    await withUserWrite(user.id, (tx) => tx.delete(fighterEquipment).where(eq(fighterEquipment.id, row.id)));
 
     // Stash value loses the item and the gear of the fighters it kept in the stash
     const stashValueDelta = -(purchaseCost + stashFighters.gearValue);
     const financialResult = stashValueDelta !== 0
-      ? await updateGangFinancials(supabase, { gangId: row.gang_id, stashValueDelta })
+      ? await updateGangFinancials(supabase, { gangId, stashValueDelta })
       : null;
 
-    invalidateGangStash(row.gang_id);
-    invalidateGang(row.gang_id);
-    stashFighters.ids.forEach((fighterId) => invalidateFighter(fighterId, row.gang_id));
+    invalidateGangStash(gangId);
+    invalidateGang(gangId);
+    stashFighters.ids.forEach((fighterId) => invalidateFighter(fighterId, gangId));
     return {
       success: true,
       data: {
@@ -1083,13 +966,12 @@ export async function deleteEquipmentFromStash(params: StashDeleteParams): Promi
       }
     };
   } catch (e) {
-    return { success: false, error: e instanceof Error ? e.message : 'Unknown error' };
+    return { success: false, error: clientErrorMessage(e, 'Failed to delete the stash item') };
   }
 }
 
 /**
- * Apply multiple self-upgrade effects to equipment in a single batch operation.
- * This avoids race conditions from sequential calls and reduces network overhead.
+ * Applies upgrades to one of a fighter's items, all or none, in one transaction.
  */
 export async function applySelfUpgradesToEquipment(params: {
   fighter_equipment_id: string;
@@ -1108,82 +990,56 @@ export async function applySelfUpgradesToEquipment(params: {
     const supabase = await createClient();
     const user = await getAuthenticatedUser(supabase);
 
-    // Validate ownership once
-    const { data: equipmentRow, error: equipErr } = await supabase
-      .from('fighter_equipment')
-      .select('id, fighter_id, gang_id')
-      .eq('id', params.fighter_equipment_id)
-      .single();
+    const db = getAppDb();
+    const [item, effectTypes, alreadyApplied] = await Promise.all([
+      db.query.fighterEquipment.findFirst({
+        columns: { fighter_id: true, gang_id: true },
+        where: (row, { eq }) => eq(row.id, params.fighter_equipment_id),
+        with: { fighter: { columns: STATUS_COLUMNS, with: BEAST_OWNER_STATUS } },
+      }),
+      readEffectTypes(db, inArray(fighterEffectTypes.id, params.effect_type_ids)),
+      !params.allow_repeats && equipmentHasEffect(db, {
+        fighterEquipmentId: params.fighter_equipment_id,
+        effectTypeIds: params.effect_type_ids,
+      }),
+    ]);
 
-    if (equipErr || !equipmentRow) {
+    if (!item) {
       return { success: false, error: 'Equipment not found' };
     }
-
-    if (equipmentRow.fighter_id !== params.fighter_id || equipmentRow.gang_id !== params.gang_id) {
+    if (item.fighter_id !== params.fighter_id || item.gang_id !== params.gang_id) {
       return { success: false, error: 'Ownership mismatch' };
     }
-
-    // Insert all effects, each on its own so one failure keeps the others
-    const results: { effect_type_id: string; success: boolean; error?: string }[] = [];
-
-    for (const effect_type_id of params.effect_type_ids) {
-      try {
-        await withUserWrite(user.id, (tx) =>
-          insertEquipmentEffect(tx, {
-            effectTypeId: effect_type_id,
-            fighterId: params.fighter_id,
-            vehicleId: null,
-            fighterEquipmentId: params.fighter_equipment_id,
-            checkDuplicate: !params.allow_repeats,
-          })
-        );
-        results.push({ effect_type_id, success: true });
-      } catch (e) {
-        console.error('Failed to apply self-upgrade effect:', e);
-        results.push({ effect_type_id, success: false, error: clientErrorMessage(e, 'Failed to create effect') });
-      }
+    if (alreadyApplied) {
+      return { success: false, error: 'Effect already exists' };
+    }
+    const effectTypeById = new Map(effectTypes.map((effectType) => [effectType.id, effectType]));
+    if (params.effect_type_ids.some((id) => !effectTypeById.has(id))) {
+      return { success: false, error: 'Effect type not found' };
     }
 
-    // Check if any failed
-    const failures = results.filter(r => !r.success);
-    if (failures.length > 0) {
-      const appliedCount = results.length - failures.length;
-      return {
-        success: false,
-        error: `${failures.length} effect(s) failed to apply${appliedCount > 0 ? ` (${appliedCount} succeeded)` : ''}: ${failures.map(f => f.error).join(', ')}`,
-        data: { results }
-      };
+    await withUserWrite(user.id, (tx) =>
+      insertEffectsFromTypes(tx, params.effect_type_ids.map((id) => ({
+        effectType: effectTypeById.get(id)!,
+        fighterId: params.fighter_id,
+        vehicleId: null,
+        fighterEquipmentId: params.fighter_equipment_id,
+      })))
+    );
+
+    if (params.credits_increase) {
+      await updateGangFinancials(supabase, {
+        gangId: params.gang_id,
+        ratingDelta: params.credits_increase,
+        costTarget: fighterRowCostTarget(item.fighter)
+      });
     }
 
-    // Update gang rating/wealth only if there's a credits_increase
-    if (params.credits_increase && params.credits_increase !== 0) {
-      try {
-        const { data: fighter } = await supabase
-          .from('fighters')
-          .select(RATING_STATUS_COLUMNS)
-          .eq('id', params.fighter_id)
-          .single();
+    invalidateFighter(params.fighter_id, params.gang_id);
 
-        await updateGangFinancials(supabase, {
-          gangId: params.gang_id,
-          ratingDelta: params.credits_increase,
-          costTarget: fighterCostTarget(fighter)
-        });
-      } catch (e) {
-        console.error('Failed to update gang rating/wealth:', e);
-      }
-    }
-
-    // Invalidate caches once at the end
-    try {
-      invalidateFighter(params.fighter_id, params.gang_id);
-    } catch (e) {
-      console.error('Cache invalidation failed:', e);
-    }
-
-    return { success: true, data: { results } };
+    return { success: true };
   } catch (e) {
-    return { success: false, error: e instanceof Error ? e.message : 'Unknown error' };
+    return { success: false, error: clientErrorMessage(e, 'Failed to apply the upgrades') };
   }
 }
 
@@ -1204,60 +1060,41 @@ export async function deleteEquipmentEffect(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const supabase = await createClient();
+    const user = await getAuthenticatedUser(supabase);
 
-    // Check authentication
-    await getAuthenticatedUser(supabase);
-
-    // Verify the effect exists and belongs to the specified equipment
-    const { data: effect, error: effectError } = await supabase
-      .from('fighter_effects')
-      .select('id, fighter_equipment_id, effect_name, type_specific_data')
-      .eq('id', params.effect_id)
-      .eq('fighter_equipment_id', params.fighter_equipment_id)
-      .single();
-
-    if (effectError || !effect) {
+    const db = getAppDb();
+    const [effect, fighter] = await Promise.all([
+      db.query.fighterEffects.findFirst({
+        columns: { id: true },
+        where: (row, { and, eq }) => and(eq(row.id, params.effect_id), eq(row.fighter_equipment_id, params.fighter_equipment_id)),
+      }),
+      params.credits_increase
+        ? db.query.fighters.findFirst({
+            columns: STATUS_COLUMNS,
+            where: (row, { eq }) => eq(row.id, params.fighter_id),
+            with: BEAST_OWNER_STATUS,
+          })
+        : undefined,
+    ]);
+    if (!effect) {
       return { success: false, error: 'Effect not found or does not belong to this equipment' };
     }
 
-    // Delete the effect (cascade will handle modifiers)
-    const { error: deleteError } = await supabase
-      .from('fighter_effects')
-      .delete()
-      .eq('id', params.effect_id);
+    // Cascades to its modifiers
+    await withUserWrite(user.id, (tx) => tx.delete(fighterEffects).where(eq(fighterEffects.id, effect.id)));
 
-    if (deleteError) {
-      return { success: false, error: `Failed to delete effect: ${deleteError.message}` };
+    if (params.credits_increase) {
+      await updateGangFinancials(supabase, {
+        gangId: params.gang_id,
+        ratingDelta: -params.credits_increase,
+        costTarget: fighterRowCostTarget(fighter)
+      });
     }
 
-    // Update gang rating/wealth only if there's a credits_increase to subtract
-    if (params.credits_increase && params.credits_increase !== 0) {
-      try {
-        const { data: fighter } = await supabase
-          .from('fighters')
-          .select(RATING_STATUS_COLUMNS)
-          .eq('id', params.fighter_id)
-          .single();
-
-        await updateGangFinancials(supabase, {
-          gangId: params.gang_id,
-          ratingDelta: -params.credits_increase,
-          costTarget: fighterCostTarget(fighter)
-        });
-      } catch (e) {
-        console.error('Failed to update gang rating/wealth:', e);
-      }
-    }
-
-    // Invalidate caches
-    try {
-      invalidateFighter(params.fighter_id, params.gang_id);
-    } catch (e) {
-      console.error('Cache invalidation failed:', e);
-    }
+    invalidateFighter(params.fighter_id, params.gang_id);
 
     return { success: true };
   } catch (e) {
-    return { success: false, error: e instanceof Error ? e.message : 'Unknown error' };
+    return { success: false, error: clientErrorMessage(e, 'Failed to delete the effect') };
   }
 }

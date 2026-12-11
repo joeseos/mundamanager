@@ -836,6 +836,24 @@ export const customTradingPosts = pgTable('custom_trading_posts', {
   edition_id: uuid('edition_id').notNull(),
 });
 
+export const customTradingPostEquipment = pgTable('custom_trading_post_equipment', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
+  user_id: uuid('user_id').notNull(),
+  custom_trading_post_id: uuid('custom_trading_post_id').notNull(),
+  equipment_id: uuid('equipment_id'),
+  custom_equipment_id: uuid('custom_equipment_id'),
+  cost_override: numeric('cost_override', { mode: 'number' }),
+  availability_override: text('availability_override'),
+  sort_order: integer('sort_order'),
+  cost_type_resource_id: uuid('cost_type_resource_id'),
+  cost_campaign_resource_id: uuid('cost_campaign_resource_id'),
+  cost_reputation: boolean('cost_reputation').default(false).notNull(),
+  cost_resource_amount: numeric('cost_resource_amount', { mode: 'number' }),
+  banned: boolean('banned').default(false).notNull(),
+});
+
 export const campaignAllegiances = pgTable('campaign_allegiances', {
   id: uuid('id').defaultRandom().primaryKey(),
   campaign_id: uuid('campaign_id').notNull(),
@@ -1565,6 +1583,7 @@ export const fighterEquipmentRelations = relations(fighterEquipment, ({ one, man
   }),
   // The fighters the item comes with (a beast, or the Trazior Pattern Sentry Gun's card)
   granted_fighters: many(fighterExoticBeasts),
+  fighter_effects: many(fighterEffects),
 }));
 
 export const equipmentRelations = relations(equipment, ({ many }) => ({
@@ -1657,6 +1676,11 @@ export const fighterEffectsRelations = relations(fighterEffects, ({ one, many })
   fighter_effect_type: one(fighterEffectTypes, {
     fields: [fighterEffects.fighter_effect_type_id],
     references: [fighterEffectTypes.id],
+  }),
+  // The item the effect comes with, not target_equipment_id
+  fighter_equipment: one(fighterEquipment, {
+    fields: [fighterEffects.fighter_equipment_id],
+    references: [fighterEquipment.id],
   }),
   fighter_effect_modifiers: many(fighterEffectModifiers),
 }));
