@@ -52,9 +52,10 @@ import type { EquipmentGrants } from '@/types/equipment';
 import { formatFighterSubtypeDisplay } from '@/utils/fighterSubtypeDisplay';
 import { isLegendaryNameSkillSet } from '@/utils/skillSetRank';
 
-// A fighter's gang type, and its edition via the gang's (custom) gang type.
+// A fighter's gang owner and type, and its edition via the gang's (custom) gang type.
 const GANG_EDITION_EMBED = `
   gangs!gang_id (
+    user_id,
     gang_type_id,
     gang_types!gang_type_id ( editions:edition_id ( slug ) ),
     custom_gang_types!custom_gang_type_id ( editions:edition_id ( slug ) )
@@ -378,13 +379,14 @@ async function addSkillAdvancementInternal(
       return { success: false, error: blockedReason };
     }
 
-    // Insert the new skill advancement with fighter owner's user_id
+    // Owned by the gang owner, whoever adds it (e.g. an arbitrator). The embed is one row.
+    const gangOwnerId = (fighter.gangs as unknown as { user_id: string }).user_id;
     const insertData = {
       fighter_id: params.fighter_id,
       credits_increase: params.credits_increase,
       xp_cost: params.xp_cost,
       is_advance: params.is_advance ?? true,
-      user_id: fighter.user_id,
+      user_id: gangOwnerId,
       updated_at: new Date().toISOString(),
       ...(params.skill_id ? { skill_id: params.skill_id } : {}),
       ...(params.custom_skill_id ? { custom_skill_id: params.custom_skill_id } : {}),
@@ -543,7 +545,7 @@ async function addSkillAdvancementInternal(
                 original_cost: grantedEquip.cost,
                 purchase_cost: 0,
                 fighter_skill_id: insertedSkill.id,
-                user_id: fighter.user_id
+                user_id: gangOwnerId
               });
 
             if (grantError) {
