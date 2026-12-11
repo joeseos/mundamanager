@@ -24,8 +24,15 @@ import type { FighterEffect } from '@/types/fighter-effect';
 const INJURY_CATEGORIES = ['injuries', 'rig-glitches', 'lasting damages'];
 
 type EffectType = typeof fighterEffectTypes.$inferSelect;
+type EffectTypeFields = Pick<EffectType, 'id' | 'effect_name' | 'type_specific_data' | 'sort_order'>;
 
-export type InsertedEffect = FighterEffect & { fighter_effect_type_id: string };
+/** A modifier to store on the effect: one of the type's defaults, or a caller's value */
+export type EffectModifierValues = { stat_name: string | null; numeric_value: number | null; operation: string | null };
+
+export type InsertedEffect = FighterEffect & Required<Pick<FighterEffect, 'fighter_effect_type_id' | 'type_specific_data' | 'created_at'>>;
+
+/** Stat adjustments typed into the edit modals: one +1 and one -1 type per stat */
+const USER_EFFECT_CATEGORY_ID = '3d582ae1-2c18-4e1a-93a9-0c7c5731a96a';
 
 export async function readEffectType(tx: AppTx, effectTypeId: string): Promise<EffectType> {
   const [effectType] = await tx.select().from(fighterEffectTypes).where(eq(fighterEffectTypes.id, effectTypeId));
@@ -44,14 +51,18 @@ export async function readEffectType(tx: AppTx, effectTypeId: string): Promise<E
 export async function insertEffectFromType(
   tx: AppTx,
   params: {
-    effectType: EffectType;
+    effectType: EffectTypeFields;
     fighterId: string | null;
     vehicleId: string | null;
-    /** The gang owner, so they can edit and remove the effect */
+    /** Usually the gang owner, so they can edit and remove the effect */
     userId: string;
     fighterEquipmentId?: string | null;
+    targetEquipmentId?: string | null;
+    fighterSkillId?: string | null;
+    /** Replaces the type's data; null stores none */
     typeSpecificData?: EffectType['type_specific_data'];
-    skipModifier?: (statName: string | null) => boolean;
+    /** The modifiers to store instead of the type's defaults, or a pick from them */
+    modifiers?: EffectModifierValues[] | ((defaults: (EffectModifierValues & { id: string })[]) => EffectModifierValues[]);
   }
 ): Promise<InsertedEffect> {
   const { effectType } = params;
@@ -63,36 +74,55 @@ export async function insertEffectFromType(
       vehicle_id: params.vehicleId,
       fighter_effect_type_id: effectType.id,
       effect_name: effectType.effect_name,
-      type_specific_data: params.typeSpecificData ?? effectType.type_specific_data,
+      type_specific_data: params.typeSpecificData !== undefined ? params.typeSpecificData : effectType.type_specific_data,
+      sort_order: effectType.sort_order,
       user_id: params.userId,
       fighter_equipment_id: params.fighterEquipmentId ?? null,
+      target_equipment_id: params.targetEquipmentId ?? null,
+      fighter_skill_id: params.fighterSkillId ?? null,
     })
     .returning();
 
-  const defaults = await tx
-    .select({ stat_name: fighterEffectTypeModifiers.stat_name, numeric_value: fighterEffectTypeModifiers.default_numeric_value })
-    .from(fighterEffectTypeModifiers)
-    .where(eq(fighterEffectTypeModifiers.fighter_effect_type_id, effectType.id));
-  const modifierRows = defaults
-    .filter((modifier) => !params.skipModifier?.(modifier.stat_name))
-    .map((modifier) => ({ ...modifier, fighter_effect_id: effect.id }));
-  const modifiers = modifierRows.length === 0 ? [] : await tx
+  let values = Array.isArray(params.modifiers) ? params.modifiers : null;
+  if (!values) {
+    const defaults = await tx
+      .select({
+        id: fighterEffectTypeModifiers.id,
+        stat_name: fighterEffectTypeModifiers.stat_name,
+        numeric_value: fighterEffectTypeModifiers.default_numeric_value,
+        operation: fighterEffectTypeModifiers.operation,
+      })
+      .from(fighterEffectTypeModifiers)
+      .where(eq(fighterEffectTypeModifiers.fighter_effect_type_id, effectType.id));
+    values = typeof params.modifiers === 'function' ? params.modifiers(defaults) : defaults;
+  }
+  const modifiers = values.length === 0 ? [] : await tx
     .insert(fighterEffectModifiers)
-    .values(modifierRows)
+    .values(values.map((modifier) => ({
+      fighter_effect_id: effect.id,
+      stat_name: modifier.stat_name,
+      numeric_value: modifier.numeric_value,
+      operation: modifier.operation ?? 'add',
+    })))
     .returning({
       id: fighterEffectModifiers.id,
       fighter_effect_id: fighterEffectModifiers.fighter_effect_id,
       stat_name: fighterEffectModifiers.stat_name,
       numeric_value: fighterEffectModifiers.numeric_value,
+      operation: fighterEffectModifiers.operation,
     });
 
-  // N23 vehicle-only effects grant nothing; on N26 a vehicle is a fighter
+  // N23 vehicle-only effects grant nothing; on N26 a vehicle is a fighter.
+  // Zero cost: the effect's credits_increase already drives rating.
   const skillIds = params.fighterId ? grantedSkillsFromEffect(effectType) : [];
   if (skillIds.length > 0) {
     await tx.insert(fighterSkills).values(skillIds.map((skillId) => ({
       fighter_id: params.fighterId,
       skill_id: skillId,
       user_id: params.userId,
+      credits_increase: 0,
+      xp_cost: 0,
+      is_advance: false,
       fighter_effect_id: effect.id,
     })));
   }
@@ -101,16 +131,107 @@ export async function insertEffectFromType(
     id: effect.id,
     effect_name: effect.effect_name ?? '',
     fighter_effect_type_id: effectType.id,
+    fighter_equipment_id: effect.fighter_equipment_id,
     fighter_effect_modifiers: modifiers,
     type_specific_data: effect.type_specific_data,
+    sort_order: effect.sort_order,
     created_at: effect.created_at,
   } as InsertedEffect;
+}
+
+/**
+ * Adds an equipment's effect: one it comes with, a chosen upgrade, or an upgrade
+ * on another of the fighter's items (`targetEquipmentId`). `checkDuplicate`
+ * refuses an effect the item already has on that target.
+ */
+export async function insertEquipmentEffect(
+  tx: AppTx,
+  params: {
+    effectTypeId: string;
+    fighterId: string | null;
+    vehicleId: string | null;
+    userId: string;
+    fighterEquipmentId: string;
+    targetEquipmentId?: string | null;
+    checkDuplicate?: boolean;
+  }
+): Promise<InsertedEffect> {
+  const effectType = await readEffectType(tx, params.effectTypeId);
+
+  if (params.checkDuplicate) {
+    const [existing] = await tx
+      .select({ id: fighterEffects.id })
+      .from(fighterEffects)
+      .where(and(
+        eq(fighterEffects.fighter_equipment_id, params.fighterEquipmentId),
+        eq(fighterEffects.fighter_effect_type_id, params.effectTypeId),
+        params.targetEquipmentId ? eq(fighterEffects.target_equipment_id, params.targetEquipmentId) : undefined,
+      ))
+      .limit(1);
+    if (existing) throw new Error('Effect already exists');
+  }
+
+  return insertEffectFromType(tx, {
+    effectType,
+    fighterId: params.fighterId,
+    vehicleId: params.vehicleId,
+    userId: params.userId,
+    fighterEquipmentId: params.fighterEquipmentId,
+    targetEquipmentId: params.targetEquipmentId,
+  });
+}
+
+/**
+ * Stores a fighter's or vehicle's typed stat adjustments, e.g. { movement: 2 },
+ * as 'user' effects holding the typed value, not the type's ±1. Returns how
+ * many it added; a stat with no matching type is skipped.
+ */
+export async function insertStatAdjustments(
+  tx: AppTx,
+  params: {
+    fighterId: string | null;
+    vehicleId: string | null;
+    userId: string;
+    adjustments: Record<string, number>;
+  }
+): Promise<number> {
+  const userTypes = await tx
+    .select({
+      id: fighterEffectTypes.id,
+      effect_name: fighterEffectTypes.effect_name,
+      type_specific_data: fighterEffectTypes.type_specific_data,
+      sort_order: fighterEffectTypes.sort_order,
+      stat_name: fighterEffectTypeModifiers.stat_name,
+      default_value: fighterEffectTypeModifiers.default_numeric_value,
+    })
+    .from(fighterEffectTypes)
+    .innerJoin(fighterEffectTypeModifiers, eq(fighterEffectTypeModifiers.fighter_effect_type_id, fighterEffectTypes.id))
+    .where(eq(fighterEffectTypes.fighter_effect_category_id, USER_EFFECT_CATEGORY_ID));
+
+  let added = 0;
+  for (const [statName, delta] of Object.entries(params.adjustments)) {
+    const value = Number(delta);
+    if (!value) continue;
+    const effectType = userTypes.find((type) => type.stat_name === statName && Math.sign(type.default_value ?? 0) === Math.sign(value));
+    if (!effectType) continue;
+
+    await insertEffectFromType(tx, {
+      effectType,
+      fighterId: params.fighterId,
+      vehicleId: params.vehicleId,
+      userId: params.userId,
+      typeSpecificData: null,
+      modifiers: [{ stat_name: statName, numeric_value: value, operation: null }],
+    });
+    added++;
+  }
+  return added;
 }
 
 /** Fields stored on the injury for its Hatred (X) target; snapshots, not kept in sync on rename. */
 async function hatredTargetData(
   tx: AppTx,
-  effectType: EffectType,
+  effectType: EffectTypeFields,
   gangId: string,
   targetId: string
 ): Promise<Record<string, string | null>> {
@@ -229,6 +350,6 @@ export async function insertFighterInjury(
     userId: fighter.ownerId!,
     fighterEquipmentId: params.targetEquipmentId,
     typeSpecificData,
-    skipModifier: (statName) => isFirstPartiallyDeafened && statName === 'leadership',
+    modifiers: (defaults) => defaults.filter((modifier) => !(isFirstPartiallyDeafened && modifier.stat_name === 'leadership')),
   });
 }
