@@ -618,7 +618,7 @@ export default function CampaignTradesList({
               ? 'Accept'
               : pending.action === 'decline'
                 ? 'Decline'
-                : 'Confirm'
+                : undefined
           }
           onClose={() => setPending(null)}
           onConfirm={async () => {
