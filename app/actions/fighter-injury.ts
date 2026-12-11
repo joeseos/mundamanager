@@ -487,6 +487,6 @@ export async function clearRigGlitchesDowntime(params: {
     };
   } catch (error) {
     console.error('Error clearing rig glitches via downtime:', error);
-    return { success: false, clearedCount: 0, creditCost: params.credit_cost, error: error instanceof Error ? error.message : 'Failed to clear rig glitches' };
+    return { success: false, clearedCount: 0, creditCost: params.credit_cost, error: clientErrorMessage(error, 'Failed to clear rig glitches') };
   }
 }

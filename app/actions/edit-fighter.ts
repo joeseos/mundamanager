@@ -3,7 +3,7 @@
 import { fighterLockedInTradeNote } from '@/types/campaign-trade';
 import { TAGS, invalidateGang, invalidateFighter, invalidateGangOverview, invalidateGangCampaignMembership, invalidateGangFinancials, invalidateCampaignResources } from '@/utils/cache-tags';
 import { createClient } from "@/utils/supabase/server";
-import { withUserWrite } from '@/utils/db/client';
+import { clientErrorMessage, withUserWrite } from '@/utils/db/client';
 import { insertFighterInjury } from '@/utils/fighter-effect-inserts';
 
 import { revalidateTag } from 'next/cache';
@@ -1128,7 +1128,7 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
     console.error('Error in editFighterStatus server action:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'An unknown error occurred'
+      error: clientErrorMessage(error, 'An unknown error occurred')
     };
   }
 }

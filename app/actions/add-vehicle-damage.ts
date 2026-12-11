@@ -100,19 +100,13 @@ export async function addVehicleDamage(params: AddVehicleDamageParams): Promise<
       throw new Error('Vehicle not found');
     }
 
-    let damage: FighterEffect;
-    try {
-      damage = await withUserWrite(user.id, async (tx) => {
-        const effectType = await readEffectType(tx, params.damageId);
-        if (effectType.fighter_effect_category_id !== VEHICLE_DAMAGE_CATEGORY_ID) {
-          throw new Error('The provided fighter effect type does not belong to the specified category');
-        }
-        return insertEffectFromType(tx, { effectType, fighterId: null, vehicleId: params.vehicleId, userId: vehicle.owner_id! });
-      });
-    } catch (error) {
-      console.error('Error adding vehicle damage:', error);
-      throw new Error(clientErrorMessage(error, 'Failed to add vehicle damage'));
-    }
+    const damage = await withUserWrite(user.id, async (tx) => {
+      const effectType = await readEffectType(tx, params.damageId);
+      if (effectType.fighter_effect_category_id !== VEHICLE_DAMAGE_CATEGORY_ID) {
+        throw new Error('The provided fighter effect type does not belong to the specified category');
+      }
+      return insertEffectFromType(tx, { effectType, fighterId: null, vehicleId: params.vehicleId, userId: vehicle.owner_id! });
+    });
 
     // Damage adds to the rating only while the vehicle has crew
     let financialResult: GangFinancialUpdateResult | null = null;
@@ -154,7 +148,7 @@ export async function addVehicleDamage(params: AddVehicleDamageParams): Promise<
     console.error('Error in addVehicleDamage:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown error occurred'
+      error: clientErrorMessage(error, 'Failed to add vehicle damage')
     };
   }
 }

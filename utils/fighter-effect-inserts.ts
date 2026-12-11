@@ -140,6 +140,7 @@ async function hatredTargetData(
     if (targetId === gangId) throw new Error("Hatred target gang cannot be the fighter's own gang");
     if (!(await sharesCampaign(targetId))) throw new Error("Hatred target gang must share a campaign with the fighter's gang");
     const [gang] = await tx.select({ name: gangs.name, colour: gangs.gang_colour }).from(gangs).where(eq(gangs.id, targetId));
+    if (!gang) throw new Error('Hatred target gang does not exist');
     name = gang.name;
     colour = gang.colour;
   } else if (kind === 'gang_type') {
