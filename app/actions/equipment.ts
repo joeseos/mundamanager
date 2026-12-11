@@ -153,7 +153,7 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
     // another of the fighter's items when the client already picked the target
     const forFighterOrVehicle = !params.buy_for_gang_stash;
     const customEquipmentId = params.custom_equipment_id;
-    const selectedEffectIds = forFighterOrVehicle && !customEquipmentId ? params.selected_effect_ids ?? [] : [];
+    const selectedEffectIds = forFighterOrVehicle && !customEquipmentId ? [...new Set(params.selected_effect_ids)] : [];
     const upgradeTargetId = params.equipment_target?.target_equipment_id || params.target_equipment_id;
     // A fighter's only: an upgrade effect has no vehicle
     const upgradeTypeId = forFighterOrVehicle && params.fighter_id && params.equipment_id && upgradeTargetId
@@ -874,7 +874,8 @@ export async function applyEquipmentEffect(params: {
 
     const modifierRow = items.find((row) => row.id === params.modifier_equipment_id);
     const targetRow = items.find((row) => row.id === params.target_equipment_id);
-    if (!modifierRow || !targetRow) {
+    // Two distinct items: an item can't upgrade itself
+    if (items.length !== 2 || !modifierRow || !targetRow) {
       return { success: false, error: 'Equipment not found' };
     }
     if (modifierRow.fighter_id !== targetRow.fighter_id || modifierRow.fighter_id !== params.fighter_id) {
