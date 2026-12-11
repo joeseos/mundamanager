@@ -245,7 +245,7 @@ export async function addCharacteristicAdvancement(
       return { success: false, error: blockedReason };
     }
 
-    // The advancement as an effect, owned by the fighter's owner, with only this
+    // The advancement as an effect, with only this
     // characteristic's modifier, and the XP it costs, together
     const { effectType, insertedEffect, updatedFighter } = await withUserWrite(user.id, async (tx) => {
       const [effectType, [{ existing }]] = await Promise.all([
@@ -1778,7 +1778,7 @@ export async function addPowerBoost(
     }
 
     // The power boost with the chosen modifiers (all when none are chosen), its chosen
-    // child effects, all owned by the fighter's owner, and the kills it costs, together
+    // child effects and the kills it costs, together
     const selectedModifierIds = params.selected_modifier_ids ?? [];
     const childIds = params.selected_effect_ids ?? [];
     const { effectType, insertedEffect } = await withUserWrite(user.id, async (tx) => {

@@ -1572,7 +1572,7 @@ export async function updateFighterDetails(params: UpdateFighterDetailsParams): 
       }
     }
 
-    // Stat adjustments are 'user' effects holding the typed values, owned by the fighter's owner
+    // Stat adjustments are 'user' effects holding the typed values
     if (params.stat_adjustments && Object.keys(params.stat_adjustments).length > 0) {
       try {
         const user = await getAuthenticatedUser(supabase);
