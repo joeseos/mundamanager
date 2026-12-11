@@ -580,7 +580,9 @@ gateway log entries, which Supabase bills as Logs Ingest. These are read this wa
   `app/actions/add-vehicle-damage.ts`), equipment effects and upgrades
   (`app/actions/equipment.ts`, `app/actions/move-from-stash.ts`), characteristic
   advancements, skill-linked effects and power boosts (`app/actions/fighter-advancement.ts`),
-  and stat adjustments (`app/actions/edit-fighter.ts`, `app/actions/update-vehicle.ts`)
+  stat adjustments (`app/actions/edit-fighter.ts`, `app/actions/update-vehicle.ts`) and a new
+  fighter's default gear (`app/actions/add-fighter.ts`). Any number of effects is two
+  statements: the effects with the skills they grant, then their modifiers
 
 The files:
 

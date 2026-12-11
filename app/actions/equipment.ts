@@ -2,10 +2,10 @@
 
 import { invalidateGang, invalidateGangRoster, invalidateFighter, invalidateGangCampaignMembership, invalidateGangStash, invalidateGangFinancials } from '@/utils/cache-tags';
 import { createClient } from "@/utils/supabase/server";
-import { eq, inArray, sql } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import { clientErrorMessage, getAppDb, withUserWrite } from '@/utils/db/client';
-import { fighterEffectCategories, fighterEffectTypes, fighterEquipment } from '@/utils/db/schema';
-import { insertEffectFromType, insertEquipmentEffect, type InsertedEffect } from '@/utils/fighter-effect-inserts';
+import { fighterEffectTypes, fighterEquipment } from '@/utils/db/schema';
+import { insertEffectsFromTypes, insertEquipmentEffect, readEffectTypes, type InsertedEffect } from '@/utils/fighter-effect-inserts';
 import type { TypeSpecificData } from '@/types/fighter-effect';
 import { WEAPON_PROFILE_COLUMNS } from '@/app/lib/shared/gang-data';
 
@@ -418,30 +418,15 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
       try {
         // One transaction, so a failed effect leaves none of them half applied
         appliedEffects = await withUserWrite(user.id, async (tx) => {
-          const effectTypes = await tx
-            .select({
-              id: fighterEffectTypes.id,
-              effect_name: fighterEffectTypes.effect_name,
-              type_specific_data: fighterEffectTypes.type_specific_data,
-              sort_order: fighterEffectTypes.sort_order,
-              category_name: fighterEffectCategories.category_name,
-            })
-            .from(fighterEffectTypes)
-            .leftJoin(fighterEffectCategories, eq(fighterEffectCategories.id, fighterEffectTypes.fighter_effect_category_id))
-            .where(inArray(fighterEffectTypes.id, params.selected_effect_ids!));
-
-          const inserted = [];
-          for (const effectType of effectTypes) {
-            const effect = await insertEffectFromType(tx, {
-              effectType,
-              fighterId: params.fighter_id || null,
-              vehicleId: params.vehicle_id || null,
-              userId: user.id,
-              fighterEquipmentId: newEquipmentId,
-            });
-            inserted.push({ ...effect, category_name: effectType.category_name });
-          }
-          return inserted;
+          const effectTypes = await readEffectTypes(tx, inArray(fighterEffectTypes.id, params.selected_effect_ids!));
+          const effects = await insertEffectsFromTypes(tx, effectTypes.map((effectType) => ({
+            effectType,
+            fighterId: params.fighter_id || null,
+            vehicleId: params.vehicle_id || null,
+            userId: user.id,
+            fighterEquipmentId: newEquipmentId,
+          })));
+          return effects.map((effect, index) => ({ ...effect, category_name: effectTypes[index].fighter_effect_category?.category_name ?? null }));
         });
 
         ratingDelta += appliedEffects.reduce(

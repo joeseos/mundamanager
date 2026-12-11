@@ -2,10 +2,10 @@
 
 import { invalidateFighter, invalidateGangFinancials } from '@/utils/cache-tags';
 import { createClient } from '@/utils/supabase/server';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, sql } from 'drizzle-orm';
 import { clientErrorMessage, withUserWrite } from '@/utils/db/client';
-import { fighterEffectCategories, fighterEffectTypes } from '@/utils/db/schema';
-import { insertEffectFromType, readEffectType } from '@/utils/fighter-effect-inserts';
+import { fighterEffects, fighterEffectTypes, fighters } from '@/utils/db/schema';
+import { insertEffectFromType, insertEffectsFromTypes, readEffectType, readEffectTypes } from '@/utils/fighter-effect-inserts';
 
 import { getAuthenticatedUser } from '@/utils/auth';
 import { updateGangRatingSimple, updateGangFinancials } from '@/utils/gang-rating-and-wealth';
@@ -245,67 +245,46 @@ export async function addCharacteristicAdvancement(
       return { success: false, error: blockedReason };
     }
 
-    // Get the effect type details
-    const { data: effectType, error: effectTypeError } = await supabase
-      .from('fighter_effect_types')
-      .select('id, effect_name, type_specific_data, sort_order')
-      .eq('id', params.fighter_effect_type_id)
-      .single();
+    // The advancement as an effect, owned by the fighter's owner, with only this
+    // characteristic's modifier, and the XP it costs, together
+    const { effectType, insertedEffect, updatedFighter } = await withUserWrite(user.id, async (tx) => {
+      const [effectType, [{ existing }]] = await Promise.all([
+        readEffectType(tx, params.fighter_effect_type_id),
+        tx
+          .select({ existing: count() })
+          .from(fighterEffects)
+          .where(and(eq(fighterEffects.fighter_id, params.fighter_id), eq(fighterEffects.fighter_effect_type_id, params.fighter_effect_type_id))),
+      ]);
+      const statName = (effectType.effect_name ?? '').toLowerCase().replace(/ /g, '_');
 
-    if (effectTypeError || !effectType) {
-      return { success: false, error: 'Effect type not found' };
-    }
-
-    // Calculate times increased (count existing effects of this type for this fighter)
-    const { count: existingEffectsCount } = await supabase
-      .from('fighter_effects')
-      .select('*', { count: 'exact', head: true })
-      .eq('fighter_id', params.fighter_id)
-      .eq('fighter_effect_type_id', params.fighter_effect_type_id);
-
-    const timesIncreased = (existingEffectsCount || 0) + 1;
-
-    // Determine stat name from effect name
-    const statName = effectType.effect_name.toLowerCase().replace(/ /g, '_');
-
-    // Merge type_specific_data with user values
-    const mergedTypeData = {
-      ...(effectType.type_specific_data || {}),
-      times_increased: timesIncreased,
-      xp_cost: params.xp_cost,
-      credits_increase: params.credits_increase
-    };
-
-    // The advancement as an effect, owned by the fighter's owner, with only this characteristic's modifier
-    const insertedEffect = await withUserWrite(user.id, (tx) =>
-      insertEffectFromType(tx, {
+      const insertedEffect = await insertEffectFromType(tx, {
         effectType,
         fighterId: params.fighter_id,
         vehicleId: null,
         userId: fighter.user_id,
-        typeSpecificData: mergedTypeData,
+        typeSpecificData: {
+          ...(effectType.type_specific_data as object | null),
+          times_increased: existing + 1,
+          xp_cost: params.xp_cost,
+          credits_increase: params.credits_increase,
+        },
         modifiers: (defaults) => {
           const modifiers = defaults.filter((modifier) => modifier.stat_name === statName);
           if (modifiers.length === 0) throw new Error('Modifier template not found');
           return modifiers;
         },
-      })
-    );
+      });
 
-    // Update fighter's XP only (characteristic is handled by effect modifiers)
-    const { data: updatedFighter, error: updateError } = await supabase
-      .from('fighters')
-      .update({
-        xp: spendsXp ? fighter.xp - params.xp_cost : fighter.xp,
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', params.fighter_id)
-      .select('id, xp')
-      .single();
+      // Characteristics come from the effect's modifier; only the XP changes here
+      const [updatedFighter] = await tx
+        .update(fighters)
+        .set({ xp: spendsXp ? fighter.xp - params.xp_cost : fighter.xp, updated_at: new Date().toISOString() })
+        .where(eq(fighters.id, params.fighter_id))
+        .returning({ id: fighters.id, xp: fighters.xp });
+      if (!updatedFighter) throw new Error('Failed to update fighter XP');
 
-    if (updateError || !updatedFighter) {
-      return { success: false, error: 'Failed to update fighter XP' };
-    }
+      return { effectType, insertedEffect, updatedFighter: { id: updatedFighter.id, xp: updatedFighter.xp ?? 0 } };
+    });
 
     // Update gang rating and wealth (+credits_increase) — only for active fighters
     if (countsTowardRating(fighter)) {
@@ -324,7 +303,7 @@ export async function addCharacteristicAdvancement(
       gang_id: fighter.gang_id,
       fighter_id: params.fighter_id,
       fighter_name: fighter.fighter_name,
-      characteristic_name: effectType.effect_name,
+      characteristic_name: effectType.effect_name ?? '',
       xp_cost: params.xp_cost,
       credits_increase: params.credits_increase,
       remaining_xp: updatedFighter.xp,
@@ -433,28 +412,15 @@ async function addSkillAdvancementInternal(
       try {
         const linkKey = params.skill_id ? 'skill_id' : 'custom_skill_id';
         const created = await withUserWrite(user.id, async (tx) => {
-          const linkedEffectTypes = await tx
-            .select({
-              id: fighterEffectTypes.id,
-              effect_name: fighterEffectTypes.effect_name,
-              type_specific_data: fighterEffectTypes.type_specific_data,
-              sort_order: fighterEffectTypes.sort_order,
-            })
-            .from(fighterEffectTypes)
-            .innerJoin(fighterEffectCategories, eq(fighterEffectCategories.id, fighterEffectTypes.fighter_effect_category_id))
-            .where(and(
-              eq(fighterEffectCategories.category_name, 'skills'),
-              sql`${fighterEffectTypes.type_specific_data}->>${linkKey} = ${linkedSkillId}`,
-            ));
-          for (const effectType of linkedEffectTypes) {
-            await insertEffectFromType(tx, {
-              effectType,
-              fighterId: params.fighter_id,
-              vehicleId: null,
-              userId: fighter.user_id,
-              fighterSkillId: insertedSkill.id,
-            });
-          }
+          const linkedEffectTypes = (await readEffectTypes(tx, sql`${fighterEffectTypes.type_specific_data}->>${linkKey} = ${linkedSkillId}`))
+            .filter((effectType) => effectType.fighter_effect_category?.category_name === 'skills');
+          await insertEffectsFromTypes(tx, linkedEffectTypes.map((effectType) => ({
+            effectType,
+            fighterId: params.fighter_id,
+            vehicleId: null,
+            userId: fighter.user_id,
+            fighterSkillId: insertedSkill.id,
+          })));
           return linkedEffectTypes.length;
         });
         createdSkillEffects = created > 0;
@@ -1813,71 +1779,46 @@ export async function addPowerBoost(
       return { success: false, error: 'Insufficient kills' };
     }
 
-    // Get the power boost type details
-    const { data: effectType, error: effectTypeError } = await supabase
-      .from('fighter_effect_types')
-      .select('id, effect_name, type_specific_data, sort_order')
-      .eq('id', params.power_boost_type_id)
-      .single();
-
-    if (effectTypeError || !effectType) {
-      return { success: false, error: 'Power boost type not found' };
-    }
-
-    // Merge type_specific_data with kill cost
-    const mergedTypeData = {
-      ...(effectType.type_specific_data || {}),
-      kill_cost: params.kill_cost
-    };
-
-    // The power boost, owned by the fighter's owner, with the chosen modifiers
-    // (all when none are chosen) and the chosen child effects, all or nothing
+    // The power boost with the chosen modifiers (all when none are chosen), its chosen
+    // child effects, all owned by the fighter's owner, and the kills it costs, together
     const selectedModifierIds = params.selected_modifier_ids ?? [];
-    const insertedEffect = await withUserWrite(user.id, async (tx) => {
-      const powerBoost = await insertEffectFromType(tx, {
-        effectType,
-        fighterId: params.fighter_id,
-        vehicleId: null,
-        userId: fighter.user_id,
-        typeSpecificData: mergedTypeData,
-        modifiers: (defaults) => selectedModifierIds.length > 0
-          ? defaults.filter((modifier) => selectedModifierIds.includes(modifier.id))
-          : defaults,
+    const childIds = params.selected_effect_ids ?? [];
+    const { effectType, insertedEffect } = await withUserWrite(user.id, async (tx) => {
+      const effectTypes = await readEffectTypes(tx, inArray(fighterEffectTypes.id, [params.power_boost_type_id, ...childIds]));
+      const effectType = effectTypes.find((type) => type.id === params.power_boost_type_id);
+      if (!effectType) throw new Error('Power boost type not found');
+      const children = childIds.map((childId) => {
+        const child = effectTypes.find((type) => type.id === childId);
+        if (!child) throw new Error('Selected effect type not found');
+        return child;
       });
-      for (const effectTypeId of params.selected_effect_ids ?? []) {
-        await insertEffectFromType(tx, {
-          effectType: await readEffectType(tx, effectTypeId),
+
+      const [insertedEffect] = await insertEffectsFromTypes(tx, [
+        {
+          effectType,
           fighterId: params.fighter_id,
           vehicleId: null,
           userId: fighter.user_id,
-        });
-      }
-      return powerBoost;
+          typeSpecificData: { ...(effectType.type_specific_data as object | null), kill_cost: params.kill_cost },
+          modifiers: (defaults) => selectedModifierIds.length > 0
+            ? defaults.filter((modifier) => selectedModifierIds.includes(modifier.id))
+            : defaults,
+        },
+        ...children.map((child) => ({ effectType: child, fighterId: params.fighter_id, vehicleId: null, userId: fighter.user_id })),
+      ]);
+
+      // Credits come from the effects; only the kill count changes here
+      const [updatedFighter] = await tx
+        .update(fighters)
+        .set({ kill_count: currentKillCount - params.kill_cost, updated_at: new Date().toISOString() })
+        .where(eq(fighters.id, params.fighter_id))
+        .returning({ id: fighters.id });
+      if (!updatedFighter) throw new Error('Failed to update fighter');
+
+      return { effectType, insertedEffect };
     });
 
-    // Extract credits_increase from type_specific_data for gang rating
-    let creditsIncrease = 0;
-    if (effectType.type_specific_data && typeof effectType.type_specific_data === 'object') {
-      const typeData = effectType.type_specific_data as PowerBoostTypeData;
-      creditsIncrease = typeData.credits_increase || 0;
-    }
-
-    // Update fighter's kill_count (credits are calculated from effects, not stored)
-    const newKillCount = currentKillCount - params.kill_cost;
-
-    const { data: updatedFighter, error: updateError } = await supabase
-      .from('fighters')
-      .update({
-        kill_count: newKillCount,
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', params.fighter_id)
-      .select('id, kill_count, credits')
-      .single();
-
-    if (updateError || !updatedFighter) {
-      return { success: false, error: 'Failed to update fighter' };
-    }
+    const creditsIncrease = (effectType.type_specific_data as PowerBoostTypeData | null)?.credits_increase || 0;
 
     // Update gang rating and wealth (+credits_increase) — only for active fighters
     if (creditsIncrease > 0 && countsTowardRating(fighter)) {
@@ -1900,7 +1841,7 @@ export async function addPowerBoost(
     return {
       success: true,
       fighter: {
-        id: updatedFighter.id,
+        id: params.fighter_id,
         xp: 0 // Not used for power boosts
       },
       effect: insertedEffect
@@ -2011,7 +1952,7 @@ export async function deletePowerBoost(
     return {
       success: true,
       fighter: {
-        id: updatedFighter.id,
+        id: params.fighter_id,
         xp: 0 // Not used for power boosts
       }
     };

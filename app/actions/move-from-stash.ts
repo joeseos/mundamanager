@@ -10,9 +10,8 @@ import { logEquipmentAction } from './logs/equipment-logs';
 import type { GrantedSkill } from './equipment';
 import { inArray, or, sql } from 'drizzle-orm';
 import { withUserWrite } from '@/utils/db/client';
-import { fighterEffectTypes, skills } from '@/utils/db/schema';
-import { insertEffectFromType, insertEquipmentEffect, type InsertedEffect } from '@/utils/fighter-effect-inserts';
-import { grantedSkillsFromEffect } from '@/utils/effect-modifiers';
+import { fighterEffectTypes } from '@/utils/db/schema';
+import { grantedSkillNames, insertEffectsFromTypes, insertEquipmentEffect, readEffectTypes, type InsertedEffect } from '@/utils/fighter-effect-inserts';
 import type { TypeSpecificData } from '@/types/fighter-effect';
 import { syncSubtypeGrants } from '@/utils/fighter-subtype-grants';
 import { fighterCostTarget, FighterCostTarget, FighterStatus, RATING_STATUS_COLUMNS, vehicleCostTarget } from '@/utils/fighter-status';
@@ -219,45 +218,28 @@ export async function moveEquipmentFromStash(params: MoveFromStashParams): Promi
           const selectedIds = item.selected_effect_ids ?? [];
           const added = await withUserWrite(user.id, async (tx) => {
             // The item's fixed effects plus the ones picked from its selectable ones
-            const effectTypes = (await tx
-              .select({
-                id: fighterEffectTypes.id,
-                effect_name: fighterEffectTypes.effect_name,
-                type_specific_data: fighterEffectTypes.type_specific_data,
-                sort_order: fighterEffectTypes.sort_order,
-              })
-              .from(fighterEffectTypes)
-              .where(or(
-                sql`${fighterEffectTypes.type_specific_data}->>'equipment_id' = ${equipmentId}`,
-                selectedIds.length > 0 ? inArray(fighterEffectTypes.id, selectedIds) : undefined,
-              )))
-              .filter((effectType) => {
-                const selection = (effectType.type_specific_data as TypeSpecificData | null)?.effect_selection;
-                return selectedIds.includes(effectType.id) || (selection !== 'single_select' && selection !== 'multiple_select');
-              });
+            const effectTypes = (await readEffectTypes(tx, or(
+              sql`${fighterEffectTypes.type_specific_data}->>'equipment_id' = ${equipmentId}`,
+              selectedIds.length > 0 ? inArray(fighterEffectTypes.id, selectedIds) : undefined,
+            ))).filter((effectType) => {
+              const selection = (effectType.type_specific_data as TypeSpecificData | null)?.effect_selection;
+              return selectedIds.includes(effectType.id) || (selection !== 'single_select' && selection !== 'multiple_select');
+            });
 
-            const effects = [];
-            for (const effectType of effectTypes) {
-              effects.push(await insertEffectFromType(tx, {
-                effectType,
-                fighterId: params.fighter_id || null,
-                vehicleId: params.vehicle_id || null,
-                userId: fighterOwnerId!,
-                fighterEquipmentId: equipmentData.id,
-              }));
-            }
-
-            const skillIds = params.fighter_id ? effects.flatMap(grantedSkillsFromEffect) : [];
-            const skillNames = skillIds.length === 0 ? [] : await tx
-              .select({ skill_id: skills.id, skill_name: skills.name })
-              .from(skills)
-              .where(inArray(skills.id, skillIds));
+            const effects = await insertEffectsFromTypes(tx, effectTypes.map((effectType) => ({
+              effectType,
+              fighterId: params.fighter_id || null,
+              vehicleId: params.vehicle_id || null,
+              userId: fighterOwnerId!,
+              fighterEquipmentId: equipmentData.id,
+            })));
+            const skillNames = params.fighter_id ? await grantedSkillNames(tx, effects) : [];
             return { effects, skillNames };
           });
 
           if (added.effects.length > 0) {
             fighterSubtypes = await syncSubtypeGrants(supabase, params.fighter_id, { granted: added.effects }) ?? fighterSubtypes;
-            grantedSkills.push(...added.skillNames.map((skill) => ({ skill_id: skill.skill_id, skill_name: skill.skill_name ?? '' })));
+            grantedSkills.push(...added.skillNames);
             appliedEffects.push(...added.effects);
             effectsCreditsDelta += added.effects.reduce(
               (sum, effect) => sum + ((effect.type_specific_data as TypeSpecificData | null)?.credits_increase || 0),

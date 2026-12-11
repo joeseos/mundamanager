@@ -5,7 +5,7 @@ import { createClient } from '@/utils/supabase/server';
 import { and, eq } from 'drizzle-orm';
 import { clientErrorMessage, getAppDb, withUserWrite } from '@/utils/db/client';
 import { fighterEffects, fighterEffectTypes, fighters } from '@/utils/db/schema';
-import { insertFighterInjury, type InsertedEffect } from '@/utils/fighter-effect-inserts';
+import { insertFighterInjury, readInjuryContext, type InsertedEffect } from '@/utils/fighter-effect-inserts';
 
 import { updateGangRatingSimple, updateGangFinancials } from '@/utils/gang-rating-and-wealth';
 import { logFighterInjury, logFighterRecovery, logRolledFighterInjury } from './logs/gang-fighter-logs';
@@ -124,11 +124,9 @@ export async function addFighterInjury(
     // Every signed-in user may read these tables, so they are read with no claims.
     // The writes run as the user, so the RLS policies decide who may injure the fighter.
     const db = getAppDb();
-    const [[fighter], [injuryType], [existingCaptured]] = await Promise.all([
+    const [[fighter], injuryContext, [existingCaptured]] = await Promise.all([
       db.select(FIGHTER_STATUS_COLUMNS).from(fighters).where(eq(fighters.id, params.fighter_id)),
-      db.select({ type_specific_data: fighterEffectTypes.type_specific_data })
-        .from(fighterEffectTypes)
-        .where(eq(fighterEffectTypes.id, params.injury_type_id)),
+      readInjuryContext(db, params.fighter_id, params.injury_type_id),
       params.set_captured
         ? db.select({ id: fighterEffects.id })
             .from(fighterEffects)
@@ -145,12 +143,8 @@ export async function addFighterInjury(
       return { success: false, error: 'Fighter already has the Captured lasting injury' };
     }
 
-    if (!injuryType) {
-      return { success: false, error: 'Injury type not found' };
-    }
-
     const gangId = fighter.gang_id!;
-    const shouldSetKilled = !!params.set_killed || hasKilledStatusFlag(injuryType.type_specific_data || {});
+    const shouldSetKilled = !!params.set_killed || hasKilledStatusFlag(injuryContext.effectType.type_specific_data || {});
 
     let preInjuryCost = 0;
     if (shouldSetKilled && !fighter.killed && countsTowardRating(fighter)) {
@@ -182,6 +176,7 @@ export async function addFighterInjury(
           injuryTypeId: params.injury_type_id,
           targetEquipmentId: params.target_equipment_id || null,
           hatredTargetId: params.hatred_target_id?.trim() || null,
+          context: injuryContext,
         });
         if (Object.keys(statusUpdates).length > 0) {
           await tx.update(fighters).set(statusUpdates).where(eq(fighters.id, params.fighter_id));
