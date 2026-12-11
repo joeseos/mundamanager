@@ -30,18 +30,18 @@ type EffectTypeRow = typeof fighterEffectTypes.$inferSelect;
 type ModifierTemplate = { id: string; stat_name: string | null; default_numeric_value: number | null; operation: string | null };
 
 /** An effect type with its default modifiers, as readEffectTypes returns it */
-export type EffectTypeWithModifiers = Pick<EffectTypeRow, 'id' | 'effect_name' | 'type_specific_data' | 'sort_order'> & {
+type EffectTypeWithModifiers = Pick<EffectTypeRow, 'id' | 'effect_name' | 'type_specific_data' | 'sort_order'> & {
   fighter_effect_type_modifiers: ModifierTemplate[];
 };
 
 /** A modifier to store on the effect: one of the type's defaults, or a caller's value */
-export type EffectModifierValues = { stat_name: string | null; numeric_value: number | null; operation: string | null };
+type EffectModifierValues = { stat_name: string | null; numeric_value: number | null; operation: string | null };
 
 export type InsertedEffect = Omit<FighterEffect, 'fighter_effect_modifiers'>
   & Required<Pick<FighterEffect, 'fighter_effect_type_id' | 'type_specific_data' | 'created_at'>>
   & { fighter_effect_modifiers: Required<FighterEffectModifier>[] };
 
-export type EffectToInsert = {
+type EffectToInsert = {
   effectType: EffectTypeWithModifiers;
   fighterId: string | null;
   vehicleId: string | null;

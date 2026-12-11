@@ -575,14 +575,8 @@ gateway log entries, which Supabase bills as Logs Ingest. These are read this wa
 - the skill pickers: a fighter's skill sets, skill access and skills
   (`app/api/fighters/[id]/available-skills`), and an edition's skill sets
   (`app/api/skill-types`)
-- effects added from an effect type, all written by `utils/fighter-effect-inserts.ts`:
-  lasting injuries, rig glitches and vehicle damage (`app/actions/fighter-injury.ts`,
-  `app/actions/add-vehicle-damage.ts`), equipment effects and upgrades
-  (`app/actions/equipment.ts`, `app/actions/move-from-stash.ts`), characteristic
-  advancements, skill-linked effects and power boosts (`app/actions/fighter-advancement.ts`),
-  stat adjustments (`app/actions/edit-fighter.ts`, `app/actions/update-vehicle.ts`) and a new
-  fighter's default gear (`app/actions/add-fighter.ts`). Any number of effects is two
-  statements: the effects with the skills they grant, then their modifiers
+- effects added from an effect type (`utils/fighter-effect-inserts.ts`): injuries, vehicle
+  damage, equipment effects, advancements, stat adjustments and a new fighter's gear
 
 The files:
 
