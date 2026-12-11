@@ -1620,6 +1620,13 @@ export const customWeaponProfilesRelations = relations(customWeaponProfiles, ({ 
   }),
 }));
 
+export const skillsRelations = relations(skills, ({ one }) => ({
+  skill_type: one(skillTypes, {
+    fields: [skills.skill_type_id],
+    references: [skillTypes.id],
+  }),
+}));
+
 export const skillTypesRelations = relations(skillTypes, ({ one }) => ({
   editions: one(editions, {
     fields: [skillTypes.edition_id],
