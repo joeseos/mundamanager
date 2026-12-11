@@ -1,10 +1,21 @@
 'use server';
 
-import { invalidateFighter, invalidateGangFinancials } from '@/utils/cache-tags';
+import { invalidateFighter } from '@/utils/cache-tags';
 import { createClient } from '@/utils/supabase/server';
-import { and, count, eq, inArray, sql } from 'drizzle-orm';
-import { clientErrorMessage, withUserWrite } from '@/utils/db/client';
-import { fighterEffects, fighterEffectTypes, fighters } from '@/utils/db/schema';
+import { and, count, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { clientErrorMessage, getAppDb, withUserWrite, type AppDb } from '@/utils/db/client';
+import {
+  customSkills,
+  fighterDefaults,
+  fighterEffects,
+  fighterEffectTypes,
+  fighterEquipment,
+  fighterExoticBeasts,
+  fighters,
+  fighterSkills,
+  skills,
+  skillTypes,
+} from '@/utils/db/schema';
 import { insertEffectFromType, insertEffectsFromTypes, readEffectType, readEffectTypes } from '@/utils/fighter-effect-inserts';
 
 import { getAuthenticatedUser } from '@/utils/auth';
@@ -52,29 +63,33 @@ import type { EquipmentGrants } from '@/types/equipment';
 import { formatFighterSubtypeDisplay } from '@/utils/fighterSubtypeDisplay';
 import { isLegendaryNameSkillSet } from '@/utils/skillSetRank';
 
+
+// Every signed-in user may read these tables, so they are read with no claims.
+// The writes run as the user, so the tables' RLS policies decide who may make them.
+
+const EDITION_SLUG = { columns: {}, with: { editions: { columns: { slug: true } } } } as const;
+
 // A fighter's gang owner and type, and its edition via the gang's (custom) gang type.
-const GANG_EDITION_EMBED = `
-  gangs!gang_id (
-    user_id,
-    gang_type_id,
-    gang_types!gang_type_id ( editions:edition_id ( slug ) ),
-    custom_gang_types!custom_gang_type_id ( editions:edition_id ( slug ) )
-  )
-`;
+const GANG_EDITION = {
+  columns: { user_id: true, gang_type_id: true },
+  with: { gang_types: EDITION_SLUG, custom_gang_type: EDITION_SLUG },
+} as const;
 
 // Whether an Advancement costs XP is edition-specific, so every action that
 // touches a fighter's XP balance loads the edition alongside the fighter.
-const FIGHTER_WITH_EDITION_SELECT = `
-  id, user_id, gang_id, xp, starting_xp, free_skill, fighter_name, killed, retired, enslaved, captured, fighter_pet_id,
-  ${GANG_EDITION_EMBED}
-`;
+const FIGHTER_XP_COLUMNS = {
+  id: true, gang_id: true, xp: true, free_skill: true, fighter_name: true,
+  killed: true, retired: true, enslaved: true, captured: true, fighter_pet_id: true,
+} as const;
 
 // The roll loggers need the edition too, but none of the XP balance.
-const ROLL_LOGGER_FIGHTER_SELECT = `
-  id, gang_id, fighter_name, fighter_subtypes,
-  ${GANG_EDITION_EMBED}
-`;
-
+function readRollLoggerFighter(fighterId: string) {
+  return getAppDb().query.fighters.findFirst({
+    columns: { gang_id: true, fighter_name: true, fighter_subtypes: true },
+    where: (row, { eq }) => eq(row.id, fighterId),
+    with: { gang: GANG_EDITION },
+  });
+}
 /**
  * Whether the fighter may take another Advancement right now.
  *
@@ -215,49 +230,47 @@ export interface AdvancementResult {
   } | null;
 }
 
+
 export async function addCharacteristicAdvancement(
   params: AddCharacteristicAdvancementParams
 ): Promise<AdvancementResult> {
   try {
     const supabase = await createClient();
-    
-    // Check authentication with optimized getClaims()
     const user = await getAuthenticatedUser(supabase);
 
-    // Verify fighter ownership and get fighter data
-    const { data: fighter, error: fighterError } = await supabase
-      .from('fighters')
-      .select(FIGHTER_WITH_EDITION_SELECT)
-      .eq('id', params.fighter_id)
-      .single();
+    const db = getAppDb();
+    const [fighter, effectType, [{ existing }]] = await Promise.all([
+      db.query.fighters.findFirst({
+        columns: FIGHTER_XP_COLUMNS,
+        where: (row, { eq }) => eq(row.id, params.fighter_id),
+        with: { gang: GANG_EDITION },
+      }),
+      readEffectType(db, params.fighter_effect_type_id),
+      db
+        .select({ existing: count() })
+        .from(fighterEffects)
+        .where(and(eq(fighterEffects.fighter_id, params.fighter_id), eq(fighterEffects.fighter_effect_type_id, params.fighter_effect_type_id))),
+    ]);
 
-    if (fighterError || !fighter) {
+    if (!fighter?.gang_id) {
       return { success: false, error: 'Fighter not found' };
     }
-
-    // Note: Authorization is enforced by RLS policies on fighters table
+    const gangId = fighter.gang_id;
+    const fighterXp = fighter.xp ?? 0;
 
     // N26 earns Advancements by reaching a rank rather than buying them, so its
     // XP total only ever grows and there is nothing to afford.
-    const spendsXp = !hasCumulativeXp(gangEditionSlug(fighter.gangs));
+    const spendsXp = !hasCumulativeXp(gangEditionSlug(fighter.gang));
 
-    const blockedReason = advancementBlockedReason(fighter, spendsXp, params.xp_cost);
+    const blockedReason = advancementBlockedReason({ xp: fighterXp }, spendsXp, params.xp_cost);
     if (blockedReason) {
       return { success: false, error: blockedReason };
     }
 
     // The advancement as an effect, with only this
     // characteristic's modifier, and the XP it costs, together
-    const { effectType, insertedEffect, updatedFighter } = await withUserWrite(user.id, async (tx) => {
-      const [effectType, [{ existing }]] = await Promise.all([
-        readEffectType(tx, params.fighter_effect_type_id),
-        tx
-          .select({ existing: count() })
-          .from(fighterEffects)
-          .where(and(eq(fighterEffects.fighter_id, params.fighter_id), eq(fighterEffects.fighter_effect_type_id, params.fighter_effect_type_id))),
-      ]);
-      const statName = (effectType.effect_name ?? '').toLowerCase().replace(/ /g, '_');
-
+    const statName = (effectType.effect_name ?? '').toLowerCase().replace(/ /g, '_');
+    const { insertedEffect, updatedFighter } = await withUserWrite(user.id, async (tx) => {
       const insertedEffect = await insertEffectFromType(tx, {
         effectType,
         fighterId: params.fighter_id,
@@ -278,31 +291,27 @@ export async function addCharacteristicAdvancement(
       // Characteristics come from the effect's modifier; only the XP changes here
       const [updatedFighter] = await tx
         .update(fighters)
-        .set({ xp: spendsXp ? fighter.xp - params.xp_cost : fighter.xp, updated_at: new Date().toISOString() })
+        .set({ xp: spendsXp ? fighterXp - params.xp_cost : fighterXp, updated_at: new Date().toISOString() })
         .where(eq(fighters.id, params.fighter_id))
         .returning({ id: fighters.id, xp: fighters.xp });
       if (!updatedFighter) throw new Error('Failed to update fighter XP');
 
-      return { effectType, insertedEffect, updatedFighter: { id: updatedFighter.id, xp: updatedFighter.xp ?? 0 } };
+      return { insertedEffect, updatedFighter: { id: updatedFighter.id, xp: updatedFighter.xp ?? 0 } };
     });
 
     // Update gang rating and wealth (+credits_increase) — only for active fighters
     if (countsTowardRating(fighter)) {
-      await updateGangRatingSimple(supabase, fighter.gang_id, params.credits_increase || 0);
+      await updateGangRatingSimple(supabase, gangId, params.credits_increase || 0);
     }
 
-    // Invalidate fighter cache
-    invalidateFighter(params.fighter_id, fighter.gang_id);
-
-    
+    invalidateFighter(params.fighter_id, gangId);
     // If this is a beast fighter, also invalidate owner's cache
-    await invalidateBeastOwnerCache(params.fighter_id, fighter.gang_id, supabase, fighter.fighter_pet_id ?? null);
+    await invalidateBeastOwnerCache(params.fighter_id, gangId, supabase, fighter.fighter_pet_id ?? null);
 
-    // Log the characteristic advancement
     await logCharacteristicAdvancement({
-      gang_id: fighter.gang_id,
+      gang_id: gangId,
       fighter_id: params.fighter_id,
-      fighter_name: fighter.fighter_name,
+      fighter_name: fighter.fighter_name ?? '',
       characteristic_name: effectType.effect_name ?? '',
       xp_cost: params.xp_cost,
       credits_increase: params.credits_increase,
@@ -310,9 +319,6 @@ export async function addCharacteristicAdvancement(
       include_gang_rating: true,
       spends_xp: spendsXp
     });
-
-    // Invalidate cache for fighter advancement (effects for characteristic advancements)
-    invalidateFighter(params.fighter_id, fighter.gang_id);
 
     return {
       success: true,
@@ -353,224 +359,153 @@ async function addSkillAdvancementInternal(
     }
 
     const supabase = await createClient();
-    
-    // Check authentication with optimized getClaims()
     const user = await getAuthenticatedUser(supabase);
 
-    // Verify fighter ownership and get fighter data
-    const { data: fighter, error: fighterError } = await supabase
-      .from('fighters')
-      .select(FIGHTER_WITH_EDITION_SELECT)
-      .eq('id', params.fighter_id)
-      .single();
+    // Effect types the skill comes with, linked by its id
+    const linkKey = params.skill_id ? 'skill_id' : 'custom_skill_id';
+    const linkedSkillId = params.skill_id || params.custom_skill_id;
 
-    if (fighterError || !fighter) {
+    const db = getAppDb();
+    const [fighter, skill, customSkill, linkedEffectTypes] = await Promise.all([
+      db.query.fighters.findFirst({
+        columns: FIGHTER_XP_COLUMNS,
+        where: (row, { eq }) => eq(row.id, params.fighter_id),
+        with: { gang: { ...GANG_EDITION, columns: { ...GANG_EDITION.columns, credits: true } } },
+      }),
+      params.skill_id
+        ? db.query.skills.findFirst({
+            columns: { name: true, grants_equipment: true },
+            where: (row, { eq }) => eq(row.id, params.skill_id!),
+            with: { skill_type: { columns: { name: true } } },
+          })
+        : undefined,
+      params.custom_skill_id
+        ? db.query.customSkills.findFirst({
+            columns: { skill_name: true },
+            where: (row, { eq }) => eq(row.id, params.custom_skill_id!),
+          })
+        : undefined,
+      readEffectTypes(db, sql`${fighterEffectTypes.type_specific_data}->>${linkKey} = ${linkedSkillId}`)
+        .then((types) => types.filter((effectType) => effectType.fighter_effect_category?.category_name === 'skills')),
+    ]);
+
+    if (!fighter?.gang_id || !fighter.gang?.user_id) {
       return { success: false, error: 'Fighter not found' };
     }
-
-    // Note: Authorization is enforced by RLS policies on fighters table
+    const gangId = fighter.gang_id;
+    const fighterXp = fighter.xp ?? 0;
+    const editionSlug = gangEditionSlug(fighter.gang);
 
     // N26 earns Advancements by reaching a rank rather than buying them, so its
     // XP total only ever grows and there is nothing to afford.
-    const spendsXp = !hasCumulativeXp(gangEditionSlug(fighter.gangs));
+    const spendsXp = !hasCumulativeXp(editionSlug);
 
-    const blockedReason = advancementBlockedReason(fighter, spendsXp, params.xp_cost);
+    const blockedReason = advancementBlockedReason({ xp: fighterXp }, spendsXp, params.xp_cost);
     if (blockedReason) {
       return { success: false, error: blockedReason };
     }
 
-    // Owned by the gang owner, whoever adds it (e.g. an arbitrator). The embed is one row.
-    const gangOwnerId = (fighter.gangs as unknown as { user_id: string }).user_id;
-    const insertData = {
-      fighter_id: params.fighter_id,
-      credits_increase: params.credits_increase,
-      xp_cost: params.xp_cost,
-      is_advance: params.is_advance ?? true,
-      user_id: gangOwnerId,
-      updated_at: new Date().toISOString(),
-      ...(params.skill_id ? { skill_id: params.skill_id } : {}),
-      ...(params.custom_skill_id ? { custom_skill_id: params.custom_skill_id } : {}),
-    };
-
-    const { data: insertedSkill, error: insertError } = await supabase
-      .from('fighter_skills')
-      .insert(insertData)
-      .select('id, fighter_id, skill_id, custom_skill_id, credits_increase, xp_cost, is_advance')
-      .single();
-
-    if (insertError || !insertedSkill) {
-      console.error('Database insert error:', insertError);
-      return {
-        success: false,
-        error: insertError?.message || 'Failed to insert fighter skill'
-      };
-    }
-
-    // Create skill-linked fighter effects (if any effect types reference this skill)
-    let createdSkillEffects = false;
-    const linkedSkillId = params.skill_id || params.custom_skill_id;
-    if (linkedSkillId) {
-      try {
-        const linkKey = params.skill_id ? 'skill_id' : 'custom_skill_id';
-        const created = await withUserWrite(user.id, async (tx) => {
-          const linkedEffectTypes = (await readEffectTypes(tx, sql`${fighterEffectTypes.type_specific_data}->>${linkKey} = ${linkedSkillId}`))
-            .filter((effectType) => effectType.fighter_effect_category?.category_name === 'skills');
-          await insertEffectsFromTypes(tx, linkedEffectTypes.map((effectType) => ({
-            effectType,
-            fighterId: params.fighter_id,
-            vehicleId: null,
-            fighterSkillId: insertedSkill.id,
-          })));
-          return linkedEffectTypes.length;
-        });
-        createdSkillEffects = created > 0;
-      } catch (error) {
-        console.error('Failed to insert skill-linked effects:', error);
-      }
-    }
-
-    // Update fighter's XP and conditionally set free_skill to false
-    const updateData: any = {
-      xp: spendsXp ? fighter.xp - params.xp_cost : fighter.xp,
-      updated_at: new Date().toISOString()
-    };
-    
     const isAdvance = params.is_advance ?? true;
-    const { data: skillData } = params.skill_id
-      ? await supabase
-          .from('skills')
-          .select('name, grants_equipment, skill_types(name)')
-          .eq('id', params.skill_id)
-          .single()
-      : { data: null };
     // N26 Legendary Names are never the free starting skill, and their credits go on the fighter's worth, not the stash.
-    const isLegendaryName =
-      !isAdvance && isLegendaryNameSkillSet(skillSetName(skillData), gangEditionSlug(fighter.gangs));
+    const isLegendaryName = !isAdvance && isLegendaryNameSkillSet(skill?.skill_type?.name ?? '', editionSlug);
     const ratingOnly = Boolean(params.ratingOnly) || (isLegendaryName && params.credits_increase > 0);
-
-    // Set free_skill to false only for regular skills (is_advance: false) when fighter currently has free_skill: true (missing starting skill)
-    // Do NOT set free_skill to false for advancement skills (is_advance: true) as those are purchased with XP, not starting skills
-    // ratingOnly grants (N26 Prospect promotion) and Legendary Names also leave free_skill alone
-    if (!isAdvance && !params.ratingOnly && !isLegendaryName && fighter.free_skill) {
-      updateData.free_skill = false;
+    const creditsIncrease = params.credits_increase || 0;
+    // A starting skill bought directly is paid from the stash
+    const paidFromStash = creditsIncrease > 0 && !isAdvance && !ratingOnly;
+    if (paidFromStash && (fighter.gang.credits ?? 0) < creditsIncrease) {
+      return { success: false, error: 'Insufficient gang credits' };
     }
-    
-    const { data: updatedFighter, error: updateError } = await supabase
-      .from('fighters')
-      .update(updateData)
-      .eq('id', params.fighter_id)
-      .select('id, xp, free_skill')
-      .single();
 
-    if (updateError || !updatedFighter) {
-      return { success: false, error: 'Failed to update fighter' };
-    }
+    // Granted equipment is free and linked to the skill (fighter_skill_id), so
+    // deleting the skill deletes it. Only fixed grants: nothing to choose here.
+    const grantsConfig = skill?.grants_equipment as EquipmentGrants | null | undefined;
+    const grantOptions = grantsConfig?.selection_type === 'fixed' ? grantsConfig.options : [];
+    const grantableItems = grantOptions.length > 0
+      ? await db.query.equipment.findMany({
+          columns: { id: true, equipment_name: true, cost: true },
+          where: (row, { inArray }) => inArray(row.id, grantOptions.map((option) => option.equipment_id)),
+        })
+      : [];
+    // One item per option, so an item listed twice is granted twice
+    const grantedItems = grantOptions.flatMap((option) => grantableItems.find((item) => item.id === option.equipment_id) ?? []);
+
+    // Owned by the gang owner, whoever adds it (e.g. an arbitrator)
+    const gangOwnerId = fighter.gang.user_id;
+
+    // The skill, its effects and gear, and the fighter's XP, together
+    const { skillId, updatedFighter } = await withUserWrite(user.id, async (tx) => {
+      const [insertedSkill] = await tx.insert(fighterSkills).values({
+        fighter_id: params.fighter_id,
+        credits_increase: params.credits_increase,
+        xp_cost: params.xp_cost,
+        is_advance: isAdvance,
+        user_id: gangOwnerId,
+        updated_at: new Date().toISOString(),
+        skill_id: params.skill_id || null,
+        custom_skill_id: params.custom_skill_id || null,
+      }).returning({ id: fighterSkills.id });
+
+      const [, [updatedFighter]] = await Promise.all([
+        insertEffectsFromTypes(tx, linkedEffectTypes.map((effectType) => ({
+          effectType,
+          fighterId: params.fighter_id,
+          vehicleId: null,
+          fighterSkillId: insertedSkill.id,
+        }))),
+        // Set free_skill to false only for a starting skill (is_advance: false) while the
+        // fighter is missing one; Advancements are bought with XP. ratingOnly grants
+        // (N26 Prospect promotion) and Legendary Names also leave free_skill alone.
+        tx
+          .update(fighters)
+          .set({
+            xp: spendsXp ? fighterXp - params.xp_cost : fighterXp,
+            ...(!isAdvance && !params.ratingOnly && !isLegendaryName && fighter.free_skill && { free_skill: false }),
+            updated_at: new Date().toISOString(),
+          })
+          .where(eq(fighters.id, params.fighter_id))
+          .returning({ id: fighters.id, xp: fighters.xp, free_skill: fighters.free_skill }),
+        grantedItems.length > 0 && tx.insert(fighterEquipment).values(grantedItems.map((item) => ({
+          gang_id: gangId,
+          fighter_id: params.fighter_id,
+          equipment_id: item.id,
+          original_cost: item.cost,
+          purchase_cost: 0,
+          fighter_skill_id: insertedSkill.id,
+          user_id: gangOwnerId,
+        }))),
+      ]);
+      if (!updatedFighter) throw new Error('Failed to update fighter');
+
+      return { skillId: insertedSkill.id, updatedFighter: { ...updatedFighter, xp: updatedFighter.xp ?? 0 } };
+    });
 
     // Update gang rating and wealth. We capture the before/after snapshots so the
     // gang log can render a "Gang Rating: A → B | Wealth: C → D" line.
-    const creditsIncrease = params.credits_increase || 0;
     let financialsBefore: { rating: number; wealth: number } | undefined;
     let financialsAfter: { rating: number; wealth: number } | undefined;
-    if (creditsIncrease > 0) {
-      if (isAdvance || ratingOnly) {
-        // Advancement / rating-only grant: only increase rating, no stash deduction
-        if (countsTowardRating(fighter)) {
-          const result = await updateGangRatingSimple(supabase, fighter.gang_id, creditsIncrease);
-          if (result.oldValues && result.newValues) {
-            financialsBefore = { rating: result.oldValues.rating, wealth: result.oldValues.wealth };
-            financialsAfter = { rating: result.newValues.rating, wealth: result.newValues.wealth };
-          }
-        }
-      } else {
-        // Direct purchase: verify gang has sufficient credits before deducting
-        const { data: gang, error: gangError } = await supabase
-          .from('gangs')
-          .select('credits')
-          .eq('id', fighter.gang_id)
-          .single();
-
-        if (gangError || !gang) {
-          return { success: false, error: 'Failed to verify gang credits' };
-        }
-
-        if (gang.credits < creditsIncrease) {
-          return { success: false, error: 'Insufficient gang credits' };
-        }
-
-        // Starting skill path (direct purchase): deduct from stash AND increase rating
-        const result = await updateGangFinancials(supabase, {
-          gangId: fighter.gang_id,
-          ratingDelta: countsTowardRating(fighter) ? creditsIncrease : 0,
-          creditsDelta: -creditsIncrease
-        });
-        if (result.oldValues && result.newValues) {
-          financialsBefore = { rating: result.oldValues.rating, wealth: result.oldValues.wealth };
-          financialsAfter = { rating: result.newValues.rating, wealth: result.newValues.wealth };
-        }
-        invalidateGangFinancials(fighter.gang_id);
+    if (creditsIncrease > 0 && (paidFromStash || countsTowardRating(fighter))) {
+      // An Advancement or rating-only grant only increases rating; a starting skill
+      // bought directly is also deducted from the stash
+      const result = await updateGangFinancials(supabase, {
+        gangId,
+        ratingDelta: countsTowardRating(fighter) ? creditsIncrease : 0,
+        creditsDelta: paidFromStash ? -creditsIncrease : 0
+      });
+      if (result.oldValues && result.newValues) {
+        financialsBefore = { rating: result.oldValues.rating, wealth: result.oldValues.wealth };
+        financialsAfter = { rating: result.newValues.rating, wealth: result.newValues.wealth };
       }
-
     }
 
-    // Invalidate fighter cache
-    invalidateFighter(params.fighter_id, fighter.gang_id);
-
+    invalidateFighter(params.fighter_id, gangId);
     // If this is a beast fighter, also invalidate owner's cache
-    await invalidateBeastOwnerCache(params.fighter_id, fighter.gang_id, supabase, fighter.fighter_pet_id ?? null);
+    await invalidateBeastOwnerCache(params.fighter_id, gangId, supabase, fighter.fighter_pet_id ?? null);
 
-    // Get skill name for logging, and any equipment the skill comes with
-    let skillName = 'Unknown Skill';
-    const grantedEquipmentNames: string[] = [];
-    if (params.skill_id) {
-      skillName = skillData?.name || skillName;
-
-      // Granted equipment is free and linked to the skill (fighter_skill_id), so
-      // deleting the skill deletes it. Only fixed grants: nothing to choose here.
-      const grantsConfig = skillData?.grants_equipment as EquipmentGrants | null;
-      if (grantsConfig?.selection_type === 'fixed') {
-        for (const option of grantsConfig.options) {
-          const { data: grantedEquip } = await supabase
-            .from('equipment')
-            .select('id, equipment_name, cost')
-            .eq('id', option.equipment_id)
-            .single();
-
-          if (grantedEquip) {
-            const { error: grantError } = await supabase
-              .from('fighter_equipment')
-              .insert({
-                gang_id: fighter.gang_id,
-                fighter_id: params.fighter_id,
-                equipment_id: grantedEquip.id,
-                original_cost: grantedEquip.cost,
-                purchase_cost: 0,
-                fighter_skill_id: insertedSkill.id,
-                user_id: gangOwnerId
-              });
-
-            if (grantError) {
-              console.error('Failed to insert skill-granted equipment:', grantError);
-            } else {
-              grantedEquipmentNames.push(grantedEquip.equipment_name);
-            }
-          }
-        }
-      }
-    } else if (params.custom_skill_id) {
-      const { data: customSkillData } = await supabase
-        .from('custom_skills')
-        .select('skill_name')
-        .eq('id', params.custom_skill_id)
-        .single();
-      skillName = customSkillData?.skill_name || skillName;
-    }
-
-    // Log the skill advancement
     await logSkillAdvancement({
-      gang_id: fighter.gang_id,
+      gang_id: gangId,
       fighter_id: params.fighter_id,
-      fighter_name: fighter.fighter_name,
-      skill_name: skillName,
+      fighter_name: fighter.fighter_name ?? '',
+      skill_name: skill?.name || customSkill?.skill_name || 'Unknown Skill',
       xp_cost: params.xp_cost,
       credits_increase: params.credits_increase,
       remaining_xp: updatedFighter.xp,
@@ -579,26 +514,18 @@ async function addSkillAdvancementInternal(
       ...(financialsBefore && financialsAfter
         ? { gang_financials_before: financialsBefore, gang_financials_after: financialsAfter }
         : {}),
-      ...(!isAdvance && !ratingOnly && creditsIncrease > 0 ? { credits_deducted: creditsIncrease } : {})
+      ...(paidFromStash ? { credits_deducted: creditsIncrease } : {})
     });
 
-    for (const equipmentName of grantedEquipmentNames) {
+    for (const item of grantedItems) {
       await logEquipmentAction({
-        gang_id: fighter.gang_id,
+        gang_id: gangId,
         fighter_id: params.fighter_id,
-        equipment_name: equipmentName,
+        equipment_name: item.equipment_name ?? '',
         purchase_cost: 0,
         action_type: 'granted',
         user_id: user.id
       });
-    }
-
-    // Invalidate cache for fighter advancement
-    invalidateFighter(params.fighter_id, fighter.gang_id);
-
-    // Also invalidate effect cache if skill-linked effects were created
-    if (createdSkillEffects) {
-      invalidateFighter(params.fighter_id, fighter.gang_id);
     }
 
     return {
@@ -606,7 +533,7 @@ async function addSkillAdvancementInternal(
       fighter: updatedFighter,
       advancement: {
         credits_increase: params.credits_increase,
-        id: insertedSkill.id,
+        id: skillId,
       },
       remaining_xp: updatedFighter.xp
     };
@@ -620,32 +547,28 @@ async function addSkillAdvancementInternal(
   }
 }
 
-type KeepTypePromotionFighterSnapshot = {
-  id: string;
-  gang_id: string;
-  fighter_name: string;
-  gangs: unknown;
-  fighter_subtypes: string[] | null;
-  fighter_type: string | null;
-  fighter_type_id: string | null;
-  fighter_specialisation: string | null;
-  fighter_specialisation_id: string | null;
-  special_rules: string[] | null;
-};
+const PROMOTION_FIGHTER_COLUMNS = {
+  id: true, gang_id: true, fighter_name: true,
+  fighter_subtypes: true, fighter_type: true, fighter_type_id: true,
+  fighter_specialisation: true, fighter_specialisation_id: true, special_rules: true,
+} as const;
 
-const KEEP_TYPE_PROMOTION_FIGHTER_SELECT = `
-  id, user_id, gang_id, fighter_name,
-  fighter_subtypes, fighter_type, fighter_type_id,
-  fighter_specialisation, fighter_specialisation_id, special_rules,
-  ${GANG_EDITION_EMBED}
-`;
+function readPromotionFighter(fighterId: string) {
+  return getAppDb().query.fighters.findFirst({
+    columns: PROMOTION_FIGHTER_COLUMNS,
+    where: (row, { eq }) => eq(row.id, fighterId),
+    with: { gang: GANG_EDITION },
+  });
+}
+
+type KeepTypePromotionFighterSnapshot = NonNullable<Awaited<ReturnType<typeof readPromotionFighter>>>;
 
 /** Logs a finished promotion with what it changed. */
 async function logFighterPromotion(
   before: KeepTypePromotionFighterSnapshot,
   after: { fighter_type: string | null; fighter_subtypes: string[]; fighter_specialisation?: string | null }
 ): Promise<void> {
-  const editionSlug = gangEditionSlug(before.gangs);
+  const editionSlug = gangEditionSlug(before.gang);
   const changes: string[] = [];
   if (after.fighter_type !== before.fighter_type) {
     changes.push(`Type: ${before.fighter_type ?? 'None'} → ${after.fighter_type ?? 'None'}`);
@@ -660,9 +583,10 @@ async function logFighterPromotion(
   }
 
   await logFighterAction({
-    gang_id: before.gang_id,
+    // Every fighter has a gang; the column is only nullable in the schema
+    gang_id: before.gang_id!,
     fighter_id: before.id,
-    fighter_name: before.fighter_name,
+    fighter_name: before.fighter_name ?? '',
     action_type: 'fighter_promoted',
     promotion_changes: changes,
   });
@@ -677,14 +601,9 @@ export async function applyPromotionWithSkillAdvancement(
   params: PromotionWithSkillAdvancementParams
 ): Promise<AdvancementResult> {
   try {
-    const supabase = await createClient();
-    const { data: before, error: beforeError } = await supabase
-      .from('fighters')
-      .select(KEEP_TYPE_PROMOTION_FIGHTER_SELECT)
-      .eq('id', params.fighter_id)
-      .single();
-
-    if (beforeError || !before) {
+    await getAuthenticatedUser(await createClient());
+    const before = await readPromotionFighter(params.fighter_id);
+    if (!before) {
       return { success: false, error: 'Fighter not found' };
     }
 
@@ -751,26 +670,20 @@ export async function applyPromotionWithSkillAdvancement(
 
 /** Resolve a catalog skill by preferred id, falling back to unique name match. */
 async function resolveCatalogSkillId(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  db: AppDb,
   preferredSkillId: string,
   skillName: string
 ): Promise<{ skillId: string } | { error: string }> {
-  const { data: preferredSkill } = await supabase
-    .from('skills')
-    .select('id, name')
-    .eq('id', preferredSkillId)
-    .maybeSingle();
+  const rows = await db
+    .select({ id: skills.id, name: skills.name })
+    .from(skills)
+    .where(or(eq(skills.id, preferredSkillId), eq(skills.name, skillName)));
 
-  if (preferredSkill && preferredSkill.name === skillName) {
-    return { skillId: preferredSkill.id };
+  if (rows.some((row) => row.id === preferredSkillId && row.name === skillName)) {
+    return { skillId: preferredSkillId };
   }
-
-  const { data: skillsByName, error: skillLookupError } = await supabase
-    .from('skills')
-    .select('id, name')
-    .eq('name', skillName);
-
-  if (skillLookupError || !skillsByName?.length) {
+  const skillsByName = rows.filter((row) => row.name === skillName);
+  if (skillsByName.length === 0) {
     return { error: `Could not resolve skill "${skillName}"` };
   }
   if (skillsByName.length > 1) {
@@ -781,43 +694,24 @@ async function resolveCatalogSkillId(
   return { skillId: skillsByName[0].id };
 }
 
-/** Set name of a `skills` row embedding `skill_types(name)`: a to-one embed, typed as an array by the generated client. */
-function skillSetName(skill: unknown): string {
-  return (skill as { skill_types: { name: string } | null } | null)?.skill_types?.name ?? '';
-}
-
+/** Whether the fighter has the skill, by id or by name (catalog or custom) */
 async function fighterAlreadyHasSkill(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  db: AppDb,
   fighterId: string,
   skillId: string,
   skillName: string
 ): Promise<boolean> {
-  const [{ data: existingBySkillId }, { data: existingByName }, { data: existingCustomByName }] =
-    await Promise.all([
-      supabase
-        .from('fighter_skills')
-        .select('id')
-        .eq('fighter_id', fighterId)
-        .eq('skill_id', skillId)
-        .limit(1)
-        .maybeSingle(),
-      supabase
-        .from('fighter_skills')
-        .select('id, skills!inner(name)')
-        .eq('fighter_id', fighterId)
-        .eq('skills.name', skillName)
-        .limit(1)
-        .maybeSingle(),
-      supabase
-        .from('fighter_skills')
-        .select('id, custom_skills!inner(skill_name)')
-        .eq('fighter_id', fighterId)
-        .eq('custom_skills.skill_name', skillName)
-        .limit(1)
-        .maybeSingle(),
-    ]);
-
-  return Boolean(existingBySkillId || existingByName || existingCustomByName);
+  const [existing] = await db
+    .select({ id: fighterSkills.id })
+    .from(fighterSkills)
+    .leftJoin(skills, eq(skills.id, fighterSkills.skill_id))
+    .leftJoin(customSkills, eq(customSkills.id, fighterSkills.custom_skill_id))
+    .where(and(
+      eq(fighterSkills.fighter_id, fighterId),
+      or(eq(fighterSkills.skill_id, skillId), eq(skills.name, skillName), eq(customSkills.skill_name, skillName)),
+    ))
+    .limit(1);
+  return !!existing;
 }
 
 /**
@@ -935,24 +829,19 @@ export async function applyN26ProspectPromotion(
 ): Promise<AdvancementResult> {
   try {
     const supabase = await createClient();
-    await getAuthenticatedUser(supabase);
+    const user = await getAuthenticatedUser(supabase);
 
     const specialisation = getN26ProspectSpecialisation(params.fighter_specialisation_id);
     if (!specialisation) {
       return { success: false, error: 'Invalid specialisation for Prospect promotion' };
     }
 
-    const { data: before, error: beforeError } = await supabase
-      .from('fighters')
-      .select(KEEP_TYPE_PROMOTION_FIGHTER_SELECT)
-      .eq('id', params.fighter_id)
-      .single();
-
-    if (beforeError || !before) {
+    const before = await readPromotionFighter(params.fighter_id);
+    if (!before) {
       return { success: false, error: 'Fighter not found' };
     }
 
-    const editionSlug = gangEditionSlug(before.gangs);
+    const editionSlug = gangEditionSlug(before.gang);
     if (!hasProspectSpecialisationPromotion(editionSlug)) {
       return { success: false, error: 'Prospect specialisation promotion is not available for this edition' };
     }
@@ -964,8 +853,9 @@ export async function applyN26ProspectPromotion(
       return { success: false, error: 'Only Prospect fighters can use this promotion' };
     }
 
+    const db = getAppDb();
     const skillResolved = await resolveCatalogSkillId(
-      supabase,
+      db,
       specialisation.preferredSkillId,
       specialisation.skillName
     );
@@ -978,7 +868,7 @@ export async function applyN26ProspectPromotion(
 
     if (
       await fighterAlreadyHasSkill(
-        supabase,
+        db,
         params.fighter_id,
         skillResolved.skillId,
         specialisation.skillName
@@ -1008,11 +898,11 @@ export async function applyN26ProspectPromotion(
     });
 
     if (promotionResult.success) {
-      const { error: flagError } = await supabase
-        .from('fighters')
-        .update({ promoted_from_prospect: true })
-        .eq('id', params.fighter_id);
-      if (flagError) {
+      try {
+        await withUserWrite(user.id, (tx) =>
+          tx.update(fighters).set({ promoted_from_prospect: true }).where(eq(fighters.id, params.fighter_id))
+        );
+      } catch (flagError) {
         console.error('Failed to set promoted_from_prospect after Prospect promotion:', flagError);
       }
     }
@@ -1039,17 +929,12 @@ export async function applyN26GangerChampionPromotion(
     const supabase = await createClient();
     await getAuthenticatedUser(supabase);
 
-    const { data: before, error: beforeError } = await supabase
-      .from('fighters')
-      .select(KEEP_TYPE_PROMOTION_FIGHTER_SELECT)
-      .eq('id', params.fighter_id)
-      .single();
-
-    if (beforeError || !before) {
+    const before = await readPromotionFighter(params.fighter_id);
+    if (!before) {
       return { success: false, error: 'Fighter not found' };
     }
 
-    const editionSlug = gangEditionSlug(before.gangs);
+    const editionSlug = gangEditionSlug(before.gang);
     if (!hasGangerChampionKeepTypePromotion(editionSlug)) {
       return {
         success: false,
@@ -1067,8 +952,9 @@ export async function applyN26GangerChampionPromotion(
       return { success: false, error: 'This fighter is already a Champion' };
     }
 
+    const db = getAppDb();
     const skillResolved = await resolveCatalogSkillId(
-      supabase,
+      db,
       N26_CHAMPION_PROMOTION_SKILL_ID,
       N26_CHAMPION_PROMOTION_SKILL_NAME
     );
@@ -1077,7 +963,7 @@ export async function applyN26GangerChampionPromotion(
     }
 
     const alreadyHasInspiring = await fighterAlreadyHasSkill(
-      supabase,
+      db,
       params.fighter_id,
       skillResolved.skillId,
       N26_CHAMPION_PROMOTION_SKILL_NAME
@@ -1124,17 +1010,12 @@ export async function applyN26ChampionLeaderPromotion(
       return { success: false, error: 'A Leader fighter type is required' };
     }
 
-    const { data: before, error: beforeError } = await supabase
-      .from('fighters')
-      .select(KEEP_TYPE_PROMOTION_FIGHTER_SELECT)
-      .eq('id', params.fighter_id)
-      .single();
-
-    if (beforeError || !before) {
+    const before = await readPromotionFighter(params.fighter_id);
+    if (!before) {
       return { success: false, error: 'Fighter not found' };
     }
 
-    const editionSlug = gangEditionSlug(before.gangs);
+    const editionSlug = gangEditionSlug(before.gang);
     if (!hasChampionLeaderTypePromotion(editionSlug)) {
       return {
         success: false,
@@ -1152,32 +1033,30 @@ export async function applyN26ChampionLeaderPromotion(
       return { success: false, error: 'This fighter is already a Leader' };
     }
 
-    const { data: leaderType, error: leaderTypeError } = await supabase
-      .from('fighter_types')
-      .select('id, fighter_type, fighter_subtypes, editions:edition_id ( slug )')
-      .eq('id', params.fighter_type_id)
-      .maybeSingle();
-
-    if (leaderTypeError || !leaderType) {
+    const leaderType = await getAppDb().query.fighterTypes.findFirst({
+      columns: { id: true, fighter_type: true, fighter_subtypes: true },
+      where: (row, { eq }) => eq(row.id, params.fighter_type_id),
+      with: { editions: { columns: { slug: true } } },
+    });
+    if (!leaderType) {
       return { success: false, error: 'Leader fighter type not found' };
     }
 
-    const leaderEditionSlug = Array.isArray(leaderType.editions)
-      ? leaderType.editions[0]?.slug
-      : (leaderType.editions as { slug?: string } | null)?.slug;
+    const leaderEditionSlug = leaderType.editions?.slug;
     if (editionSlug && leaderEditionSlug && leaderEditionSlug !== editionSlug) {
       return { success: false, error: 'Selected fighter type is not available for this edition' };
     }
 
-    const catalogSubtypes: string[] = Array.isArray(leaderType.fighter_subtypes)
-      ? leaderType.fighter_subtypes
+    const catalogSubtypes = Array.isArray(leaderType.fighter_subtypes)
+      ? leaderType.fighter_subtypes as string[]
       : [];
     if (!catalogSubtypes.includes('Leader')) {
       return { success: false, error: 'Selected fighter type is not a Leader' };
     }
 
+    const db = getAppDb();
     const skillResolved = await resolveCatalogSkillId(
-      supabase,
+      db,
       N26_CHAMPION_PROMOTION_SKILL_ID,
       N26_CHAMPION_PROMOTION_SKILL_NAME
     );
@@ -1186,7 +1065,7 @@ export async function applyN26ChampionLeaderPromotion(
     }
 
     const alreadyHasInspiring = await fighterAlreadyHasSkill(
-      supabase,
+      db,
       params.fighter_id,
       skillResolved.skillId,
       N26_CHAMPION_PROMOTION_SKILL_NAME
@@ -1235,30 +1114,33 @@ export async function applyN26OutcastLeaderPromotion(
     const supabase = await createClient();
     await getAuthenticatedUser(supabase);
 
-    const { data: before, error: beforeError } = await supabase
-      .from('fighters')
-      .select(`
-        ${KEEP_TYPE_PROMOTION_FIGHTER_SELECT},
-        fighter_types:fighter_type_id ( gang_type_id ),
-        custom_fighter_types:custom_fighter_type_id ( gang_type_id )
-      `)
-      .eq('id', params.fighter_id)
-      .single();
-
-    if (beforeError || !before) {
+    const db = getAppDb();
+    const [before, petLinks] = await Promise.all([
+      db.query.fighters.findFirst({
+        columns: PROMOTION_FIGHTER_COLUMNS,
+        where: (row, { eq }) => eq(row.id, params.fighter_id),
+        with: {
+          gang: GANG_EDITION,
+          fighter_types: { columns: { gang_type_id: true } },
+          custom_fighter_type: { columns: { gang_type_id: true } },
+        },
+      }),
+      // A pet from the fighter's wargear is linked to it as owner
+      db
+        .select({ fighter_pet_id: fighterExoticBeasts.fighter_pet_id })
+        .from(fighterExoticBeasts)
+        .where(eq(fighterExoticBeasts.fighter_owner_id, params.fighter_id)),
+    ]);
+    if (!before) {
       return { success: false, error: 'Fighter not found' };
     }
 
     const currentSubtypes: string[] = Array.isArray(before.fighter_subtypes)
       ? before.fighter_subtypes
       : [];
-    // To-one embeds arrive as objects; the inferred types widen them to arrays.
-    type GangTypeRef = { gang_type_id?: string | null } | null;
     if (!canPromoteToN26OutcastLeader({
-      owningGangTypeId: (before.gangs as GangTypeRef)?.gang_type_id,
-      fighterTypeGangTypeId:
-        (before.fighter_types as GangTypeRef)?.gang_type_id ??
-        (before.custom_fighter_types as GangTypeRef)?.gang_type_id,
+      owningGangTypeId: before.gang?.gang_type_id,
+      fighterTypeGangTypeId: before.fighter_types?.gang_type_id ?? before.custom_fighter_type?.gang_type_id,
       subtypes: currentSubtypes,
     })) {
       return {
@@ -1285,14 +1167,8 @@ export async function applyN26OutcastLeaderPromotion(
       return promotionResult;
     }
 
-    // A pet from the fighter's wargear is linked to it as owner.
-    const { data: petLinks, error: petLinksError } = await supabase
-      .from('fighter_exotic_beasts')
-      .select('fighter_pet_id')
-      .eq('fighter_owner_id', params.fighter_id);
-
-    let petFailed = Boolean(petLinksError);
-    for (const link of petLinks ?? []) {
+    let petFailed = false;
+    for (const link of petLinks) {
       if (!link.fighter_pet_id) continue;
       const petResult = await updateFighterDetails({
         fighter_id: link.fighter_pet_id,
@@ -1321,55 +1197,65 @@ export async function deleteAdvancement(
 ): Promise<AdvancementResult> {
   try {
     const supabase = await createClient();
-    
-    // Check authentication with optimized getClaims()
     const user = await getAuthenticatedUser(supabase);
 
-    // Verify fighter ownership
-    const { data: fighter, error: fighterError } = await supabase
-      .from('fighters')
-      .select(`
-        ${FIGHTER_WITH_EDITION_SELECT},
-        fighter_subtypes, fighter_type, fighter_type_id,
-        fighter_specialisation, fighter_specialisation_id, special_rules,
-        promoted_from_prospect
-      `)
-      .eq('id', params.fighter_id)
-      .single();
+    const isSkill = params.advancement_type === 'skill';
+    const db = getAppDb();
+    const [fighter, skillData, effectData] = await Promise.all([
+      db.query.fighters.findFirst({
+        columns: {
+          ...FIGHTER_XP_COLUMNS,
+          ...PROMOTION_FIGHTER_COLUMNS,
+          custom_fighter_type_id: true,
+          promoted_from_prospect: true,
+        },
+        where: (row, { eq }) => eq(row.id, params.fighter_id),
+        with: {
+          gang: GANG_EDITION,
+          fighter_types: { columns: { fighter_subtypes: true, free_skill: true } },
+          custom_fighter_type: { columns: { free_skill: true } },
+        },
+      }),
+      isSkill
+        ? db.query.fighterSkills.findFirst({
+            columns: { id: true, fighter_id: true, skill_id: true, custom_skill_id: true, xp_cost: true, credits_increase: true, is_advance: true },
+            where: (row, { eq }) => eq(row.id, params.advancement_id),
+            with: {
+              skill: { columns: { name: true }, with: { skill_type: { columns: { name: true } } } },
+              custom_skill: { columns: { skill_name: true } },
+            },
+          })
+        : undefined,
+      isSkill
+        ? undefined
+        : db.query.fighterEffects.findFirst({
+            columns: { id: true, fighter_id: true, type_specific_data: true, effect_name: true },
+            where: (row, { eq }) => eq(row.id, params.advancement_id),
+          }),
+    ]);
 
-    if (fighterError || !fighter) {
+    if (!fighter?.gang_id) {
       return { success: false, error: 'Fighter not found' };
     }
-
-    // Note: Authorization is enforced by RLS policies on fighters table
+    const gangId = fighter.gang_id;
+    const fighterXp = fighter.xp ?? 0;
+    const editionSlug = gangEditionSlug(fighter.gang);
 
     // Nothing was spent on an N26 Advancement, so deleting one refunds nothing.
-    const spendsXp = !hasCumulativeXp(gangEditionSlug(fighter.gangs));
+    const spendsXp = !hasCumulativeXp(editionSlug);
 
     let xpToRefund = 0;
     let ratingDelta = 0;
     let refundStash = false; // Whether to refund credits to gang stash (non-advancement skills)
     let newFreeSkillStatus = fighter.free_skill;
-    let deletedSkillName: string = '';
-    let deletedEffectName: string = '';
-    let demotedFighterDetails: AdvancementResult['fighter_details'] | undefined;
+    let advancementName = '';
+    let isProspectPromotionGrant = false;
+    let isGangerChampionPromotionGrant = false;
 
-    if (params.advancement_type === 'skill') {
-      // Handle skill deletion
-      
-      // Check if skill exists and get skill data including credits_increase
-      const { data: skillData, error: skillError } = await supabase
-        .from('fighter_skills')
-        .select('id, fighter_id, skill_id, custom_skill_id, xp_cost, credits_increase, is_advance, skills(name, skill_types(name))')
-        .eq('id', params.advancement_id)
-        .single();
-
-      if (skillError || !skillData) {
+    if (isSkill) {
+      if (!skillData) {
         return { success: false, error: 'Skill not found' };
       }
-      // A to-one embed, typed as an array by the generated client.
-      const deletedSkill = skillData.skills as unknown as { name: string } | null;
-
       if (skillData.fighter_id !== params.fighter_id) {
         return { success: false, error: 'Skill does not belong to this fighter' };
       }
@@ -1377,67 +1263,44 @@ export async function deleteAdvancement(
       xpToRefund = skillData.xp_cost || 0;
       ratingDelta -= (skillData.credits_increase || 0);
       refundStash = !skillData.is_advance; // Non-advancement skills paid from stash, so refund on delete
+      advancementName = skillData.custom_skill_id
+        ? skillData.custom_skill?.skill_name || 'Unknown Custom Skill'
+        : skillData.skill?.name ?? '';
 
-      // Get skill name for logging
-      if (skillData.custom_skill_id) {
-        const { data: customSkillData } = await supabase
-          .from('custom_skills')
-          .select('skill_name')
-          .eq('id', skillData.custom_skill_id)
-          .single();
-        deletedSkillName = customSkillData?.skill_name || 'Unknown Custom Skill';
-      } else {
-        deletedSkillName = deletedSkill?.name ?? '';
-      }
-
-      const currentSubtypesForGrant: string[] = Array.isArray(fighter.fighter_subtypes)
-        ? fighter.fighter_subtypes
+      const currentSubtypes = fighter.fighter_subtypes;
+      // Catalog subtypes for N26 promotion undo checks
+      const catalogSubtypes: string[] = fighter.fighter_type_id && Array.isArray(fighter.fighter_types?.fighter_subtypes)
+        ? fighter.fighter_types.fighter_subtypes as string[]
         : [];
-      const editionSlugForUndo = gangEditionSlug(fighter.gangs);
-
-      // Load catalog subtypes once for N26 promotion undo checks.
-      let catalogSubtypesForUndo: string[] = [];
-      if (fighter.fighter_type_id) {
-        const { data: catalogType } = await supabase
-          .from('fighter_types')
-          .select('fighter_subtypes')
-          .eq('id', fighter.fighter_type_id)
-          .maybeSingle();
-        catalogSubtypesForUndo = Array.isArray(catalogType?.fighter_subtypes)
-          ? catalogType!.fighter_subtypes
-          : [];
-      }
+      const editionAllowsProspectPromotion = hasProspectSpecialisationPromotion(editionSlug);
 
       // N26 Prospect keep-type grant: edition + catalog Prospect + post-promo subtypes.
       // Do not use skill/specialisation match alone — native specialised Gangers share those.
-      let isProspectPromotionGrant = isN26ProspectPromotionUndoCandidate({
-        editionSlug: editionSlugForUndo,
-        currentSubtypes: currentSubtypesForGrant,
-        catalogSubtypes: catalogSubtypesForUndo,
+      isProspectPromotionGrant = !!fighter.fighter_type_id && isN26ProspectPromotionUndoCandidate({
+        editionSlug,
+        currentSubtypes,
+        catalogSubtypes,
         fighterSpecialisationId: fighter.fighter_specialisation_id,
         skillId: skillData.skill_id,
-        skillName: deletedSkillName,
-        editionAllowsProspectPromotion: hasProspectSpecialisationPromotion(editionSlugForUndo),
+        skillName: advancementName,
+        editionAllowsProspectPromotion,
       });
-      if (isProspectPromotionGrant && !fighter.fighter_type_id) {
-        isProspectPromotionGrant = false;
-      }
 
       // Must undo Champion/Leader first — demoting Prospect while promoted would conflict.
       // Does not rely on catalog Prospect alone: Champion→Leader rewrites fighter_type_id.
       if (
         isN26ProspectPromotionSkillBlockedByHigherRank({
-          editionAllowsProspectPromotion: hasProspectSpecialisationPromotion(editionSlugForUndo),
+          editionAllowsProspectPromotion,
           fighterSpecialisationId: fighter.fighter_specialisation_id,
           skillId: skillData.skill_id,
-          skillName: deletedSkillName,
-          currentSubtypes: currentSubtypesForGrant,
-          catalogSubtypes: catalogSubtypesForUndo,
+          skillName: advancementName,
+          currentSubtypes,
+          catalogSubtypes,
         })
       ) {
         return {
           success: false,
-          error: currentSubtypesForGrant.includes('Leader')
+          error: currentSubtypes.includes('Leader')
             ? 'Remove the Leader subtype in Edit Fighter before undoing the Prospect promotion'
             : 'Undo the Champion promotion (Inspiring) before undoing the Prospect promotion',
         };
@@ -1445,275 +1308,153 @@ export async function deleteAdvancement(
 
       // N26 Ganger→Champion keep-type grant: only demote when catalog type is a
       // Ganger row currently wearing Champion (not a starting Champion type).
-      let isGangerChampionPromotionGrant = isN26GangerChampionPromotionSkillGrant(
-        currentSubtypesForGrant,
-        skillData.skill_id,
-        deletedSkillName
-      );
-      if (isGangerChampionPromotionGrant && fighter.fighter_type_id) {
-        isGangerChampionPromotionGrant =
-          catalogSubtypesForUndo.includes('Ganger') &&
-          !catalogSubtypesForUndo.includes('Champion');
-      } else if (isGangerChampionPromotionGrant && !fighter.fighter_type_id) {
-        // Custom fighters have no catalog Ganger row to verify — do not demote.
-        isGangerChampionPromotionGrant = false;
-      }
+      // Custom fighters have no catalog Ganger row to verify, so they are not demoted.
+      isGangerChampionPromotionGrant =
+        isN26GangerChampionPromotionSkillGrant(currentSubtypes, skillData.skill_id, advancementName) &&
+        !!fighter.fighter_type_id &&
+        catalogSubtypes.includes('Ganger') &&
+        !catalogSubtypes.includes('Champion');
 
       // A free N26 Legendary Name (5+ XP in one battle) never came from the stash, so nothing goes back.
       if (
         isProspectPromotionGrant ||
         isGangerChampionPromotionGrant ||
-        (refundStash && isLegendaryNameSkillSet(skillSetName(deletedSkill), editionSlugForUndo))
+        (refundStash && isLegendaryNameSkillSet(skillData.skill?.skill_type?.name ?? '', editionSlug))
       ) {
         refundStash = false;
       }
 
-      // Get fighter type info - handle both regular and custom fighters
-      const { data: fighterTypeData } = await supabase
-        .from('fighters')
-        .select(`
-          fighter_type_id,
-          custom_fighter_type_id,
-          fighter_types(id, free_skill),
-          custom_fighter_types(id, free_skill)
-        `)
-        .eq('id', params.fighter_id)
-        .single();
+      // free_skill for both standard and custom fighter types
+      const fighterType = fighter.fighter_types ?? fighter.custom_fighter_type;
+      const typeColumn = fighter.fighter_type_id ? fighterDefaults.fighter_type_id : fighterDefaults.custom_fighter_type_id;
+      const typeId = fighter.fighter_type_id || fighter.custom_fighter_type_id;
+      if (fighterType && typeId) {
+        const [defaultSkills, remainingSkills] = await Promise.all([
+          db
+            .select({ skill_id: fighterDefaults.skill_id })
+            .from(fighterDefaults)
+            .where(and(eq(typeColumn, typeId), sql`${fighterDefaults.skill_id} is not null`)),
+          // Effect-granted skills (injuries, equipment) and N26 Legendary Names are
+          // not chosen starting skills, so they must not count against the type's
+          // default allowance and strand free_skill at false.
+          db
+            .select({ skill_type_name: skillTypes.name })
+            .from(fighterSkills)
+            .leftJoin(skills, eq(skills.id, fighterSkills.skill_id))
+            .leftJoin(skillTypes, eq(skillTypes.id, skills.skill_type_id))
+            .where(and(
+              eq(fighterSkills.fighter_id, params.fighter_id),
+              isNull(fighterSkills.fighter_effect_id),
+              sql`${fighterSkills.id} <> ${skillData.id}`,
+            )),
+        ]);
+        const remainingSkillCount = remainingSkills
+          .filter((row) => !isLegendaryNameSkillSet(row.skill_type_name ?? '', editionSlug))
+          .length;
+        const wasDefaultSkill = defaultSkills.some((row) => row.skill_id === skillData.skill_id);
 
-      let fighterType = null;
-      if (fighterTypeData?.fighter_types) {
-        fighterType = Array.isArray(fighterTypeData.fighter_types)
-          ? fighterTypeData.fighter_types[0]
-          : fighterTypeData.fighter_types;
-      } else if (fighterTypeData?.custom_fighter_types) {
-        fighterType = Array.isArray(fighterTypeData.custom_fighter_types)
-          ? fighterTypeData.custom_fighter_types[0]
-          : fighterTypeData.custom_fighter_types;
+        // Free while the type gives one, the remaining skills fit in its defaults,
+        // and the deleted skill was not a default
+        newFreeSkillStatus = !!fighterType.free_skill &&
+                             remainingSkillCount <= defaultSkills.length &&
+                             !wasDefaultSkill;
       }
-
-      // Check if this skill has linked effect types (for cache invalidation)
-      // The actual effect rows will be cascade-deleted via fighter_skill_id FK
-      const skillEffectTypes = skillData.skill_id ? (await supabase
-        .from('fighter_effect_types')
-        .select('id')
-        .eq('type_specific_data->>skill_id', skillData.skill_id)).data : null;
-
-      const hasLinkedEffects = skillEffectTypes && skillEffectTypes.length > 0;
-
-      // Delete the skill (cascade deletes linked fighter_effects via fighter_skill_id FK)
-      const { error: deleteError } = await supabase
-        .from('fighter_skills')
-        .delete()
-        .eq('id', params.advancement_id);
-
-      if (deleteError) {
-        return { success: false, error: 'Failed to delete skill' };
-      }
-
-      // Invalidate effect cache if cascade-deleted linked effects
-      if (hasLinkedEffects) {
-        invalidateFighter(params.fighter_id, fighter.gang_id);
-      }
-
-      // Undo N26 promotion grants (subtypes)
-      if (isProspectPromotionGrant || isGangerChampionPromotionGrant) {
-        const currentSubtypes: string[] = Array.isArray(fighter.fighter_subtypes)
-          ? fighter.fighter_subtypes
-          : [];
-        const specialRules = Array.isArray(fighter.special_rules) ? fighter.special_rules : [];
-        const demotedSubtypes = isProspectPromotionGrant
-          ? buildN26ProspectDemotionSubtypes(currentSubtypes)
-          : buildN26GangerChampionDemotionSubtypes(currentSubtypes);
-        const demoteResult = await updateFighterDetails({
-          fighter_id: params.fighter_id,
-          fighter_subtypes: demotedSubtypes,
-          fighter_type: fighter.fighter_type ?? undefined,
-          fighter_type_id: fighter.fighter_type_id ?? undefined,
-          fighter_specialisation: isProspectPromotionGrant
-            ? null
-            : (fighter.fighter_specialisation ?? null),
-          fighter_specialisation_id: isProspectPromotionGrant
-            ? null
-            : (fighter.fighter_specialisation_id ?? null),
-          special_rules: specialRules,
-        });
-        if (!demoteResult.success) {
-          return {
-            success: false,
-            error: demoteResult.error
-              || (isProspectPromotionGrant
-                ? 'Skill removed but Prospect demotion failed — please restore Prospect subtypes in Edit Fighter.'
-                : 'Skill removed but Ganger demotion failed — please restore Ganger subtype in Edit Fighter.'),
-          };
-        }
-        if (isProspectPromotionGrant) {
-          const { error: flagError } = await supabase
-            .from('fighters')
-            .update({ promoted_from_prospect: false })
-            .eq('id', params.fighter_id);
-          if (flagError) {
-            console.error('Failed to clear promoted_from_prospect on Prospect undo:', flagError);
-          }
-        }
-        demotedFighterDetails = {
-          fighter_subtypes: demotedSubtypes,
-          fighter_specialisation: isProspectPromotionGrant
-            ? null
-            : (fighter.fighter_specialisation ?? null),
-          fighter_specialisation_id: isProspectPromotionGrant
-            ? null
-            : (fighter.fighter_specialisation_id ?? null),
-          special_rules: specialRules,
-          promoted_from_prospect: isProspectPromotionGrant
-            ? false
-            : (fighter.promoted_from_prospect ?? false),
-        };
-      }
-
-      // Update free_skill status for both standard and custom fighter types
-      if (fighterType) {
-        const isCustom = !fighterTypeData?.fighter_type_id && !!fighterTypeData?.custom_fighter_type_id;
-        const typeId = fighterTypeData?.fighter_type_id || fighterTypeData?.custom_fighter_type_id;
-
-        if (typeId) {
-          // Count default skills for this fighter type
-          const { count: defaultSkillCount } = await supabase
-            .from('fighter_defaults')
-            .select('*', { count: 'exact', head: true })
-            .eq(isCustom ? 'custom_fighter_type_id' : 'fighter_type_id', typeId)
-            .not('skill_id', 'is', null);
-
-          // Count remaining skills for this fighter. Effect-granted ones (injuries,
-          // equipment) and N26 Legendary Names are not chosen starting skills, so they
-          // must not count against the type's default allowance and strand free_skill at false.
-          const { data: remainingSkills } = await supabase
-            .from('fighter_skills')
-            .select('skills(skill_types(name))')
-            .eq('fighter_id', params.fighter_id)
-            .is('fighter_effect_id', null);
-          const remainingSkillCount = (remainingSkills ?? []).filter(
-            (row) => !isLegendaryNameSkillSet(skillSetName(row.skills), editionSlugForUndo)
-          ).length;
-
-          // Check if deleted skill was a default skill
-          const { count: wasDefaultSkill } = await supabase
-            .from('fighter_defaults')
-            .select('*', { count: 'exact', head: true })
-            .eq(isCustom ? 'custom_fighter_type_id' : 'fighter_type_id', typeId)
-            .eq('skill_id', skillData.skill_id);
-
-          // Determine free_skill status
-          // If fighter type has free_skill = true AND remaining skills <= default skills AND deleted skill was NOT default
-          newFreeSkillStatus = fighterType.free_skill &&
-                              remainingSkillCount <= (defaultSkillCount || 0) &&
-                              (wasDefaultSkill || 0) === 0;
-        }
-      }
-
     } else {
-      // Handle effect deletion
-      
-      // Check if effect exists and get effect data
-      const { data: effectData, error: effectError } = await supabase
-        .from('fighter_effects')
-        .select('id, fighter_id, type_specific_data')
-        .eq('id', params.advancement_id)
-        .single();
-
-      if (effectError || !effectData) {
+      if (!effectData) {
         return { success: false, error: 'Effect not found' };
       }
-
       if (effectData.fighter_id !== params.fighter_id) {
         return { success: false, error: 'Effect does not belong to this fighter' };
       }
 
-      // Extract XP cost and credits_increase from type_specific_data
-      if (effectData.type_specific_data && typeof effectData.type_specific_data === 'object') {
-        const typeData = effectData.type_specific_data as any;
-        xpToRefund = typeData.xp_cost || 0;
-        ratingDelta -= (typeData.credits_increase || 0);
-      }
-
-      // Get the effect details before deleting to know which characteristic to decrease
-      const { data: effectDetails, error: effectDetailsError } = await supabase
-        .from('fighter_effects')
-        .select('effect_name, fighter_effect_modifiers(stat_name)')
-        .eq('id', params.advancement_id)
-        .single();
-
-      if (effectDetails && effectDetails.effect_name) {
-        deletedEffectName = effectDetails.effect_name;
-      }
-
-      if (effectDetailsError || !effectDetails) {
-        return { success: false, error: 'Failed to get effect details' };
-      }
-
-      // Delete the effect (this will cascade delete the modifiers)
-      const { error: deleteError } = await supabase
-        .from('fighter_effects')
-        .delete()
-        .eq('id', params.advancement_id);
-
-      if (deleteError) {
-        return { success: false, error: 'Failed to delete effect' };
-      }
-
-      // Characteristic changes are handled by effect modifiers only
-      // No need to update base fighter characteristics
-
-      // For effects, free_skill status doesn't change
-      newFreeSkillStatus = fighter.free_skill;
+      const typeData = effectData.type_specific_data as { xp_cost?: number; credits_increase?: number } | null;
+      xpToRefund = typeData?.xp_cost || 0;
+      ratingDelta -= (typeData?.credits_increase || 0);
+      advancementName = effectData.effect_name ?? '';
     }
 
-    // Update fighter's XP and free_skill status
-    const { data: updatedFighter, error: updateError } = await supabase
-      .from('fighters')
-      .update({
-        xp: spendsXp ? fighter.xp + xpToRefund : fighter.xp,
-        free_skill: newFreeSkillStatus,
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', params.fighter_id)
-      .select('id, xp')
-      .single();
+    // The skill (with the effects and gear it brought, by cascade) or the effect
+    // (with its modifiers), and the XP back, together
+    const updatedFighter = await withUserWrite(user.id, async (tx) => {
+      await (isSkill
+        ? tx.delete(fighterSkills).where(eq(fighterSkills.id, params.advancement_id))
+        : tx.delete(fighterEffects).where(eq(fighterEffects.id, params.advancement_id)));
+      const [updated] = await tx
+        .update(fighters)
+        .set({
+          xp: spendsXp ? fighterXp + xpToRefund : fighterXp,
+          free_skill: newFreeSkillStatus,
+          updated_at: new Date().toISOString(),
+        })
+        .where(eq(fighters.id, params.fighter_id))
+        .returning({ id: fighters.id, xp: fighters.xp });
+      if (!updated) throw new Error('Failed to update fighter');
+      return { id: updated.id, xp: updated.xp ?? 0 };
+    });
 
-    if (updateError || !updatedFighter) {
-      return { success: false, error: 'Failed to update fighter' };
-    }
+    invalidateFighter(params.fighter_id, gangId);
+    // If this is a beast fighter, also invalidate owner's cache
+    await invalidateBeastOwnerCache(params.fighter_id, gangId, supabase, fighter.fighter_pet_id ?? null);
 
     // Update gang rating and wealth (apply ratingDelta which is negative when deleting)
-    if (ratingDelta !== 0) {
-      if (refundStash) {
-        // Non-advancement skill: refund credits to gang stash AND decrease rating
-        await updateGangFinancials(supabase, {
-          gangId: fighter.gang_id,
-          ratingDelta: countsTowardRating(fighter) ? ratingDelta : 0,
-          creditsDelta: -ratingDelta // ratingDelta is negative, so -ratingDelta is positive (refund)
-        });
-        invalidateGangFinancials(fighter.gang_id);
-      } else {
-        // Advancement skill or effect: only decrease rating (XP was the currency)
-        if (countsTowardRating(fighter)) {
-          await updateGangRatingSimple(supabase, fighter.gang_id, ratingDelta);
-        }
-      }
-
+    if (ratingDelta !== 0 && (refundStash || countsTowardRating(fighter))) {
+      // A non-advancement skill was paid from the stash, so it is refunded there too;
+      // for an Advancement or effect XP was the currency
+      await updateGangFinancials(supabase, {
+        gangId,
+        ratingDelta: countsTowardRating(fighter) ? ratingDelta : 0,
+        creditsDelta: refundStash ? -ratingDelta : 0
+      });
     }
 
-    // Invalidate fighter cache
-    invalidateFighter(params.fighter_id, fighter.gang_id);
-    
-    // If this is a beast fighter, also invalidate owner's cache
-    await invalidateBeastOwnerCache(params.fighter_id, fighter.gang_id, supabase, fighter.fighter_pet_id ?? null);
+    // Undo N26 promotion grants (subtypes)
+    let demotedFighterDetails: AdvancementResult['fighter_details'] | undefined;
+    if (isProspectPromotionGrant || isGangerChampionPromotionGrant) {
+      const specialRules = fighter.special_rules ?? [];
+      const demotedSubtypes = isProspectPromotionGrant
+        ? buildN26ProspectDemotionSubtypes(fighter.fighter_subtypes)
+        : buildN26GangerChampionDemotionSubtypes(fighter.fighter_subtypes);
+      const specialisation = isProspectPromotionGrant
+        ? { fighter_specialisation: null, fighter_specialisation_id: null }
+        : { fighter_specialisation: fighter.fighter_specialisation ?? null, fighter_specialisation_id: fighter.fighter_specialisation_id ?? null };
+      const demoteResult = await updateFighterDetails({
+        fighter_id: params.fighter_id,
+        fighter_subtypes: demotedSubtypes,
+        fighter_type: fighter.fighter_type ?? undefined,
+        fighter_type_id: fighter.fighter_type_id ?? undefined,
+        ...specialisation,
+        special_rules: specialRules,
+      });
+      if (!demoteResult.success) {
+        return {
+          success: false,
+          error: demoteResult.error
+            || (isProspectPromotionGrant
+              ? 'Skill removed but Prospect demotion failed — please restore Prospect subtypes in Edit Fighter.'
+              : 'Skill removed but Ganger demotion failed — please restore Ganger subtype in Edit Fighter.'),
+        };
+      }
+      if (isProspectPromotionGrant) {
+        try {
+          await withUserWrite(user.id, (tx) =>
+            tx.update(fighters).set({ promoted_from_prospect: false }).where(eq(fighters.id, params.fighter_id))
+          );
+        } catch (flagError) {
+          console.error('Failed to clear promoted_from_prospect on Prospect undo:', flagError);
+        }
+      }
+      demotedFighterDetails = {
+        fighter_subtypes: demotedSubtypes,
+        ...specialisation,
+        special_rules: specialRules,
+        promoted_from_prospect: isProspectPromotionGrant ? false : fighter.promoted_from_prospect,
+      };
+    }
 
-    let advancementName = deletedSkillName ? deletedSkillName : deletedEffectName
-    // Log the advancement deletion
     await logSkillAdvancementDeletion({
-      gang_id: fighter.gang_id,
+      gang_id: gangId,
       fighter_id: params.fighter_id,
-      fighter_name: fighter.fighter_name,
+      fighter_name: fighter.fighter_name ?? '',
       advancement_name: advancementName || 'Unknown Effect/Skill name',
       advancement_type: params.advancement_type,
       xp_refunded: xpToRefund,
@@ -1722,9 +1463,6 @@ export async function deleteAdvancement(
       spends_xp: spendsXp,
       ...(refundStash && Math.abs(ratingDelta) > 0 ? { credits_refunded: Math.abs(ratingDelta) } : {})
     });
-
-    // Invalidate cache for fighter advancement
-    invalidateFighter(params.fighter_id, fighter.gang_id);
 
     return {
       success: true,
@@ -1738,12 +1476,16 @@ export async function deleteAdvancement(
     console.error('Error deleting advancement:', error);
     return { 
       success: false, 
-      error: error instanceof Error ? error.message : 'Unknown error occurred' 
+      error: clientErrorMessage(error, 'Unknown error occurred') 
     };
   }
 }
 
 // Power Boost operations for Spyrers
+
+const POWER_BOOST_FIGHTER_COLUMNS = {
+  gang_id: true, kill_count: true, killed: true, retired: true, enslaved: true, captured: true, fighter_pet_id: true,
+} as const;
 export interface AddPowerBoostParams {
   fighter_id: string;
   power_boost_type_id: string;
@@ -1762,16 +1504,21 @@ export async function addPowerBoost(
 
     const user = await getAuthenticatedUser(supabase);
 
-    // Verify fighter ownership and get fighter data
-    const { data: fighter, error: fighterError} = await supabase
-      .from('fighters')
-      .select('id, user_id, gang_id, kill_count, fighter_name, killed, retired, enslaved, captured, fighter_pet_id')
-      .eq('id', params.fighter_id)
-      .single();
+    const selectedModifierIds = params.selected_modifier_ids ?? [];
+    const childIds = params.selected_effect_ids ?? [];
+    const db = getAppDb();
+    const [fighter, effectTypes] = await Promise.all([
+      db.query.fighters.findFirst({
+        columns: POWER_BOOST_FIGHTER_COLUMNS,
+        where: (row, { eq }) => eq(row.id, params.fighter_id),
+      }),
+      readEffectTypes(db, inArray(fighterEffectTypes.id, [params.power_boost_type_id, ...childIds])),
+    ]);
 
-    if (fighterError || !fighter) {
+    if (!fighter?.gang_id) {
       return { success: false, error: 'Fighter not found' };
     }
+    const gangId = fighter.gang_id;
 
     // Check if fighter has enough kills
     const currentKillCount = fighter.kill_count || 0;
@@ -1779,20 +1526,17 @@ export async function addPowerBoost(
       return { success: false, error: 'Insufficient kills' };
     }
 
+    const effectType = effectTypes.find((type) => type.id === params.power_boost_type_id);
+    if (!effectType) throw new Error('Power boost type not found');
+    const children = childIds.map((childId) => {
+      const child = effectTypes.find((type) => type.id === childId);
+      if (!child) throw new Error('Selected effect type not found');
+      return child;
+    });
+
     // The power boost with the chosen modifiers (all when none are chosen), its chosen
     // child effects and the kills it costs, together
-    const selectedModifierIds = params.selected_modifier_ids ?? [];
-    const childIds = params.selected_effect_ids ?? [];
-    const { effectType, insertedEffect } = await withUserWrite(user.id, async (tx) => {
-      const effectTypes = await readEffectTypes(tx, inArray(fighterEffectTypes.id, [params.power_boost_type_id, ...childIds]));
-      const effectType = effectTypes.find((type) => type.id === params.power_boost_type_id);
-      if (!effectType) throw new Error('Power boost type not found');
-      const children = childIds.map((childId) => {
-        const child = effectTypes.find((type) => type.id === childId);
-        if (!child) throw new Error('Selected effect type not found');
-        return child;
-      });
-
+    const insertedEffect = await withUserWrite(user.id, async (tx) => {
       const [insertedEffect] = await insertEffectsFromTypes(tx, [
         {
           effectType,
@@ -1814,28 +1558,22 @@ export async function addPowerBoost(
         .returning({ id: fighters.id });
       if (!updatedFighter) throw new Error('Failed to update fighter');
 
-      return { effectType, insertedEffect };
+      return insertedEffect;
     });
 
     const creditsIncrease = (effectType.type_specific_data as PowerBoostTypeData | null)?.credits_increase || 0;
 
     // Update gang rating and wealth (+credits_increase) — only for active fighters
     if (creditsIncrease > 0 && countsTowardRating(fighter)) {
-      const result = await updateGangRatingSimple(supabase, fighter.gang_id, creditsIncrease);
+      const result = await updateGangRatingSimple(supabase, gangId, creditsIncrease);
       if (!result.success) {
         return { success: false, error: 'Failed to update gang rating/wealth: ' + result.error };
       }
-
     }
 
-    // Invalidate fighter cache
-    invalidateFighter(params.fighter_id, fighter.gang_id);
-
+    invalidateFighter(params.fighter_id, gangId);
     // If this is a beast fighter, also invalidate owner's cache
-    await invalidateBeastOwnerCache(params.fighter_id, fighter.gang_id, supabase, fighter.fighter_pet_id ?? null);
-
-    // Invalidate cache for fighter advancement (effects for power boosts)
-    invalidateFighter(params.fighter_id, fighter.gang_id);
+    await invalidateBeastOwnerCache(params.fighter_id, gangId, supabase, fighter.fighter_pet_id ?? null);
 
     return {
       success: true,
@@ -1868,85 +1606,55 @@ export async function deletePowerBoost(
 
     const user = await getAuthenticatedUser(supabase);
 
-    // Verify fighter ownership
-    const { data: fighter, error: fighterError } = await supabase
-      .from('fighters')
-      .select('id, user_id, gang_id, kill_count, fighter_name, killed, retired, enslaved, captured, fighter_pet_id')
-      .eq('id', params.fighter_id)
-      .single();
+    const db = getAppDb();
+    const [fighter, effectData] = await Promise.all([
+      db.query.fighters.findFirst({
+        columns: POWER_BOOST_FIGHTER_COLUMNS,
+        where: (row, { eq }) => eq(row.id, params.fighter_id),
+      }),
+      db.query.fighterEffects.findFirst({
+        columns: { fighter_id: true, type_specific_data: true },
+        where: (row, { eq }) => eq(row.id, params.power_boost_id),
+      }),
+    ]);
 
-    if (fighterError || !fighter) {
+    if (!fighter?.gang_id) {
       return { success: false, error: 'Fighter not found' };
     }
-
-    // Check if effect exists and get effect data
-    const { data: effectData, error: effectError } = await supabase
-      .from('fighter_effects')
-      .select('id, fighter_id, type_specific_data, effect_name')
-      .eq('id', params.power_boost_id)
-      .single();
-
-    if (effectError || !effectData) {
+    const gangId = fighter.gang_id;
+    if (!effectData) {
       return { success: false, error: 'Power boost not found' };
     }
-
     if (effectData.fighter_id !== params.fighter_id) {
       return { success: false, error: 'Power boost does not belong to this fighter' };
     }
 
-    // Extract kill cost and credits from type_specific_data
-    let killCostToRefund = 0;
-    let creditsToDeduct = 0;
-    if (effectData.type_specific_data && typeof effectData.type_specific_data === 'object') {
-      const typeData = effectData.type_specific_data as PowerBoostTypeData;
-      killCostToRefund = typeData.kill_cost || 0;
-      creditsToDeduct = typeData.credits_increase || 0;
-    }
+    const typeData = effectData.type_specific_data as PowerBoostTypeData | null;
+    const killCostToRefund = typeData?.kill_cost || 0;
+    const creditsToDeduct = typeData?.credits_increase || 0;
 
-    // Delete the effect (this will cascade delete the modifiers)
-    const { error: deleteError } = await supabase
-      .from('fighter_effects')
-      .delete()
-      .eq('id', params.power_boost_id);
-
-    if (deleteError) {
-      return { success: false, error: 'Failed to delete power boost' };
-    }
-
-    // Update fighter's kill_count (refund kills) - credits are calculated from effects
-    const newKillCount = (fighter.kill_count || 0) + killCostToRefund;
-
-    const { data: updatedFighter, error: updateError } = await supabase
-      .from('fighters')
-      .update({
-        kill_count: newKillCount,
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', params.fighter_id)
-      .select('id, kill_count, credits')
-      .single();
-
-    if (updateError || !updatedFighter) {
-      return { success: false, error: 'Failed to update fighter' };
-    }
+    // The effect (with its modifiers) and the kills back, together; credits come from the effects
+    await withUserWrite(user.id, async (tx) => {
+      await tx.delete(fighterEffects).where(eq(fighterEffects.id, params.power_boost_id));
+      const [updatedFighter] = await tx
+        .update(fighters)
+        .set({ kill_count: (fighter.kill_count || 0) + killCostToRefund, updated_at: new Date().toISOString() })
+        .where(eq(fighters.id, params.fighter_id))
+        .returning({ id: fighters.id });
+      if (!updatedFighter) throw new Error('Failed to update fighter');
+    });
 
     // Update gang rating and wealth (-credits_increase) — only for active fighters
     if (creditsToDeduct > 0 && countsTowardRating(fighter)) {
-      const result = await updateGangRatingSimple(supabase, fighter.gang_id, -creditsToDeduct);
+      const result = await updateGangRatingSimple(supabase, gangId, -creditsToDeduct);
       if (!result.success) {
         return { success: false, error: 'Failed to update gang rating/wealth: ' + result.error };
       }
-
     }
 
-    // Invalidate fighter cache
-    invalidateFighter(params.fighter_id, fighter.gang_id);
-
+    invalidateFighter(params.fighter_id, gangId);
     // If this is a beast fighter, also invalidate owner's cache
-    await invalidateBeastOwnerCache(params.fighter_id, fighter.gang_id, supabase, fighter.fighter_pet_id ?? null);
-
-    // Invalidate cache for fighter advancement
-    invalidateFighter(params.fighter_id, fighter.gang_id);
+    await invalidateBeastOwnerCache(params.fighter_id, gangId, supabase, fighter.fighter_pet_id ?? null);
 
     return {
       success: true,
@@ -1960,7 +1668,7 @@ export async function deletePowerBoost(
     console.error('Error deleting power boost:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown error occurred'
+      error: clientErrorMessage(error, 'Unknown error occurred')
     };
   }
 }
@@ -1992,7 +1700,7 @@ const GANGER_ELIGIBLE_SUBTYPES = new Set(['Ganger', 'Exotic Beast']);
  * rescue an N26 fighter.
  */
 const routesRollsBySubtype = (fighter: any): boolean =>
-  !hasSharedAdvancementTable(gangEditionSlug(fighter.gangs));
+  !hasSharedAdvancementTable(gangEditionSlug(fighter.gang));
 
 const isGangerEligible = (fighter: any): boolean =>
   !!fighter.fighter_subtypes?.some((subtype: string) => GANGER_ELIGIBLE_SUBTYPES.has(subtype));
@@ -2004,13 +1712,8 @@ export async function verifyAndLogRolledGangerAdvancementRoll(
     const supabase = await createClient();
     await getAuthenticatedUser(supabase);
 
-    const { data: fighter, error: fighterError } = await supabase
-      .from('fighters')
-      .select(ROLL_LOGGER_FIGHTER_SELECT)
-      .eq('id', params.fighter_id)
-      .single();
-
-    if (fighterError || !fighter) {
+    const fighter = await readRollLoggerFighter(params.fighter_id);
+    if (!fighter?.gang_id) {
       throw new Error('Fighter not found');
     }
 
@@ -2021,7 +1724,7 @@ export async function verifyAndLogRolledGangerAdvancementRoll(
     return await logRolledGangerAdvancement({
       gang_id: fighter.gang_id,
       fighter_id: params.fighter_id,
-      fighter_name: fighter.fighter_name,
+      fighter_name: fighter.fighter_name ?? '',
       advancement_table: params.advancement_table,
       outcome_label: params.outcome_label,
       dice_data: params.dice_data
@@ -2068,13 +1771,8 @@ export async function verifyAndLogRolledSkillAdvancementRoll(
     const supabase = await createClient();
     await getAuthenticatedUser(supabase);
 
-    const { data: fighter, error: fighterError } = await supabase
-      .from('fighters')
-      .select(ROLL_LOGGER_FIGHTER_SELECT)
-      .eq('id', params.fighter_id)
-      .single();
-
-    if (fighterError || !fighter) {
+    const fighter = await readRollLoggerFighter(params.fighter_id);
+    if (!fighter?.gang_id) {
       throw new Error('Fighter not found');
     }
 
@@ -2085,7 +1783,7 @@ export async function verifyAndLogRolledSkillAdvancementRoll(
     return await logRolledSkillAdvancement({
       gang_id: fighter.gang_id,
       fighter_id: params.fighter_id,
-      fighter_name: fighter.fighter_name,
+      fighter_name: fighter.fighter_name ?? '',
       skill_set_name: params.skill_set_name,
       skill_set_access_label: params.skill_set_access_label,
       acquisition_type_label: params.acquisition_type_label,

@@ -162,6 +162,19 @@ export function vehicleCostTarget(crew: FighterStatus | null | undefined): Fight
   return crew ? fighterCostTarget(crew) : 'stash';
 }
 
+/** The fighters columns fighterCostTarget reads, for a Drizzle query */
+export const STATUS_COLUMNS = { killed: true, retired: true, enslaved: true, captured: true } as const;
+
+/** With STATUS_COLUMNS, the rest of what fighterCostTarget reads: an exotic beast's owner */
+export const BEAST_OWNER_STATUS = { beast_link: { columns: {}, with: { fighters: { columns: STATUS_COLUMNS } } } } as const;
+
+/** fighterCostTarget for a fighter read with BEAST_OWNER_STATUS, which names the owner `fighters` */
+export function fighterRowCostTarget(
+  fighter: (FighterStatus & { beast_link: { fighters: FighterStatus | null } | null }) | null | undefined
+): FighterCostTarget {
+  return fighterCostTarget(fighter && { ...fighter, beast_link: fighter.beast_link && { owner: fighter.beast_link.fighters } });
+}
+
 export function hasKilledStatusFlag(typeSpecificData: any): boolean {
   return typeSpecificData?.killed === 'true' || typeSpecificData?.killed === true;
 }

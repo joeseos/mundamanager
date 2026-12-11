@@ -4,7 +4,9 @@ import { invalidateGang, invalidateGangRoster, invalidateFighter, invalidateGang
 import { createClient } from '@/utils/supabase/server';
 
 import { getAuthenticatedUser } from '@/utils/auth';
-import { withUserWrite } from '@/utils/db/client';
+import { eq } from 'drizzle-orm';
+import { clientErrorMessage, getAppDb, withUserWrite } from '@/utils/db/client';
+import { fighters, vehicles } from '@/utils/db/schema';
 import { insertStatAdjustments } from '@/utils/fighter-effect-inserts';
 import { logVehicleAction } from './logs/vehicle-logs';
 
@@ -19,7 +21,6 @@ interface UpdateVehicleParams {
 
 interface UpdateVehicleResult {
   success: boolean;
-  data?: any;
   error?: string;
 }
 
@@ -30,77 +31,54 @@ export async function updateVehicle(params: UpdateVehicleParams): Promise<Update
     // Get the current user with optimized getClaims()
     const user = await getAuthenticatedUser(supabase);
 
-    // Get current vehicle data to compare name
-    const { data: currentVehicle, error: currentError } = await supabase
-      .from('vehicles')
-      .select('vehicle_name, fighter_id, gang_id')
-      .eq('id', params.vehicleId)
-      .single();
+    // Every signed-in user may read these tables, so they are read with no claims
+    const [currentVehicle] = await getAppDb()
+      .select({
+        vehicle_name: vehicles.vehicle_name,
+        fighter_id: vehicles.fighter_id,
+        gang_id: vehicles.gang_id,
+        fighter_name: fighters.fighter_name,
+      })
+      .from(vehicles)
+      .leftJoin(fighters, eq(fighters.id, vehicles.fighter_id))
+      .where(eq(vehicles.id, params.vehicleId));
 
-    if (currentError || !currentVehicle) {
+    if (!currentVehicle?.gang_id) {
       throw new Error('Vehicle not found');
     }
 
+    const vehicleName = params.vehicleName.trimEnd();
     const oldVehicleName = currentVehicle.vehicle_name;
-    const nameChanged = oldVehicleName !== params.vehicleName.trimEnd();
+    const nameChanged = oldVehicleName !== vehicleName;
 
-    // Update the vehicle
-    const { data, error } = await supabase
-      .from('vehicles')
-      .update({
-        vehicle_name: params.vehicleName.trimEnd(),
-        special_rules: params.specialRules,
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', params.vehicleId)
-      .select()
-      .single();
+    // The vehicle and its stat adjustments ('user' effects holding the typed values)
+    // are saved together, as the user, so the RLS policies decide who may edit it
+    await withUserWrite(user.id, async (tx) => {
+      const [updated] = await tx
+        .update(vehicles)
+        .set({ vehicle_name: vehicleName, special_rules: params.specialRules, updated_at: new Date().toISOString() })
+        .where(eq(vehicles.id, params.vehicleId))
+        .returning({ id: vehicles.id });
+      if (!updated) throw new Error('Failed to update vehicle');
 
-    if (error) {
-      console.error('Error updating vehicle:', error);
-      throw new Error(error.message || 'Failed to update vehicle');
-    }
-
-    // Stat adjustments are 'user' effects holding the typed values, as on fighters
-    if (params.statAdjustments && Object.keys(params.statAdjustments).length > 0) {
-      try {
-        await withUserWrite(user.id, (tx) =>
-          insertStatAdjustments(tx, {
-            fighterId: null,
-            vehicleId: params.vehicleId,
-            adjustments: params.statAdjustments!,
-          })
-        );
-      } catch (error) {
-        // Don't throw - allow the vehicle update to succeed even if stat adjustments fail
-        console.error('Error applying stat adjustments:', error);
+      if (params.statAdjustments && Object.keys(params.statAdjustments).length > 0) {
+        await insertStatAdjustments(tx, { fighterId: null, vehicleId: params.vehicleId, adjustments: params.statAdjustments });
       }
-    }
+    });
 
     // Log name change if applicable
     if (nameChanged) {
       try {
-        // Fetch fighter name if vehicle is assigned
-        let fighterName: string | undefined;
-        if (currentVehicle.fighter_id) {
-          const { data: fighterData } = await supabase
-            .from('fighters')
-            .select('fighter_name')
-            .eq('id', currentVehicle.fighter_id)
-            .single();
-          fighterName = fighterData?.fighter_name;
-        }
-
         // Name changes don't affect financials, so we don't pass financial fields
         // This prevents them from being displayed in the log description
         await logVehicleAction({
           gang_id: currentVehicle.gang_id,
           vehicle_id: params.vehicleId,
-          vehicle_name: params.vehicleName.trimEnd(), // Required: pass new vehicle name
+          vehicle_name: vehicleName,
           fighter_id: currentVehicle.fighter_id || undefined,
-          fighter_name: fighterName, // Optional: pass to avoid extra fetch
+          fighter_name: currentVehicle.fighter_name ?? undefined,
           action_type: 'vehicle_name_changed',
-          old_name: oldVehicleName,
+          old_name: oldVehicleName ?? undefined,
           user_id: user.id
           // Financial fields omitted - name changes don't affect financials
         });
@@ -121,16 +99,13 @@ export async function updateVehicle(params: UpdateVehicleParams): Promise<Update
       invalidateFighter(params.assignedFighterId, currentVehicle.gang_id);
     }
 
-    return {
-      success: true,
-      data
-    };
+    return { success: true };
 
   } catch (error) {
     console.error('Error in updateVehicle server action:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'An unknown error occurred'
+      error: clientErrorMessage(error, 'Failed to update vehicle')
     };
   }
 } 

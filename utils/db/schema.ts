@@ -269,6 +269,14 @@ export const fighterTypeSkillAccess = pgTable('fighter_type_skill_access', {
   custom_skill_type_id: uuid('custom_skill_type_id'),
 });
 
+export const fighterSubtypes = pgTable('fighter_subtypes', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  subtype_name: text('subtype_name'),
+  standard_subtype: boolean('standard_subtype').default(false),
+  edition_id: uuid('edition_id').notNull(),
+});
+
 // A fighter's own skill set access, over its type's (set by archetypes and the
 // Skill Access editor). One of skill_type_id / custom_skill_type_id is set.
 export const fighterSkillAccessOverride = pgTable('fighter_skill_access_override', {
@@ -277,6 +285,7 @@ export const fighterSkillAccessOverride = pgTable('fighter_skill_access_override
   skill_type_id: uuid('skill_type_id'),
   custom_skill_type_id: uuid('custom_skill_type_id'),
   access_level: text('access_level').$type<'primary' | 'secondary' | 'allowed' | 'denied'>().notNull(),
+  user_id: uuid('user_id'),
 });
 
 export const fighterDefaults = pgTable('fighter_defaults', {
@@ -342,6 +351,30 @@ export const vehicles = pgTable('vehicles', {
   gang_id: uuid('gang_id'),
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }).defaultNow(),
   hardpoints: numeric('hardpoints', { mode: 'number' }),
+});
+
+export const vehicleTypes = pgTable('vehicle_types', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  vehicle_type: text('vehicle_type'),
+  movement: numeric('movement', { mode: 'number' }),
+  front: numeric('front', { mode: 'number' }),
+  side: numeric('side', { mode: 'number' }),
+  rear: numeric('rear', { mode: 'number' }),
+  hull_points: numeric('hull_points', { mode: 'number' }),
+  handling: numeric('handling', { mode: 'number' }),
+  save: numeric('save', { mode: 'number' }),
+  body_slots: numeric('body_slots', { mode: 'number' }),
+  drive_slots: numeric('drive_slots', { mode: 'number' }),
+  engine_slots: numeric('engine_slots', { mode: 'number' }),
+  special_rules: json('special_rules'),
+  body_slots_occupied: numeric('body_slots_occupied', { mode: 'number' }),
+  drive_slots_occupied: numeric('drive_slots_occupied', { mode: 'number' }),
+  engine_slots_occupied: numeric('engine_slots_occupied', { mode: 'number' }),
+  gang_type_id: uuid('gang_type_id'),
+  cost: numeric('cost', { mode: 'number' }),
+  hardpoints: json('hardpoints'),
+  edition_id: uuid('edition_id').notNull(),
 });
 
 export const fighterEquipment = pgTable('fighter_equipment', {
@@ -809,6 +842,24 @@ export const customTradingPosts = pgTable('custom_trading_posts', {
   custom_trading_post_name: text('custom_trading_post_name').notNull(),
   description: text('description'),
   edition_id: uuid('edition_id').notNull(),
+});
+
+export const customTradingPostEquipment = pgTable('custom_trading_post_equipment', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
+  user_id: uuid('user_id').notNull(),
+  custom_trading_post_id: uuid('custom_trading_post_id').notNull(),
+  equipment_id: uuid('equipment_id'),
+  custom_equipment_id: uuid('custom_equipment_id'),
+  cost_override: numeric('cost_override', { mode: 'number' }),
+  availability_override: text('availability_override'),
+  sort_order: integer('sort_order'),
+  cost_type_resource_id: uuid('cost_type_resource_id'),
+  cost_campaign_resource_id: uuid('cost_campaign_resource_id'),
+  cost_reputation: boolean('cost_reputation').default(false).notNull(),
+  cost_resource_amount: numeric('cost_resource_amount', { mode: 'number' }),
+  banned: boolean('banned').default(false).notNull(),
 });
 
 export const campaignAllegiances = pgTable('campaign_allegiances', {
@@ -1540,6 +1591,7 @@ export const fighterEquipmentRelations = relations(fighterEquipment, ({ one, man
   }),
   // The fighters the item comes with (a beast, or the Trazior Pattern Sentry Gun's card)
   granted_fighters: many(fighterExoticBeasts),
+  fighter_effects: many(fighterEffects),
 }));
 
 export const equipmentRelations = relations(equipment, ({ many }) => ({
@@ -1573,6 +1625,13 @@ export const customWeaponProfilesRelations = relations(customWeaponProfiles, ({ 
   custom_equipment: one(customEquipment, {
     fields: [customWeaponProfiles.custom_equipment_id],
     references: [customEquipment.id],
+  }),
+}));
+
+export const skillsRelations = relations(skills, ({ one }) => ({
+  skill_type: one(skillTypes, {
+    fields: [skills.skill_type_id],
+    references: [skillTypes.id],
   }),
 }));
 
@@ -1632,6 +1691,11 @@ export const fighterEffectsRelations = relations(fighterEffects, ({ one, many })
   fighter_effect_type: one(fighterEffectTypes, {
     fields: [fighterEffects.fighter_effect_type_id],
     references: [fighterEffectTypes.id],
+  }),
+  // The item the effect comes with, not target_equipment_id
+  fighter_equipment: one(fighterEquipment, {
+    fields: [fighterEffects.fighter_equipment_id],
+    references: [fighterEquipment.id],
   }),
   fighter_effect_modifiers: many(fighterEffectModifiers),
 }));

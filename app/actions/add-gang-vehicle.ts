@@ -3,7 +3,9 @@
 import { invalidateGang, invalidateGangFinancials } from '@/utils/cache-tags';
 import { createClient } from "@/utils/supabase/server";
 import { getAuthenticatedUser } from "@/utils/auth";
-import { revalidatePath } from "next/cache";
+import { eq } from 'drizzle-orm';
+import { clientErrorMessage, getAppDb, withUserWrite } from '@/utils/db/client';
+import { fighterEffects, gangs, vehicles, vehicleTypes } from '@/utils/db/schema';
 
 import { updateGangFinancials } from "@/utils/gang-rating-and-wealth";
 import { logVehicleAction } from "./logs/vehicle-logs";
@@ -28,37 +30,29 @@ interface AddGangVehicleResult {
   baseCost?: number;
 }
 
+// The 'Weapon hardpoint' effect type every new vehicle's hardpoints are made from
+const HARDPOINT_EFFECT_TYPE_ID = '4a203d9c-b47b-4c29-9e17-b687fd50b8e9';
+
 export async function addGangVehicle(params: AddGangVehicleParams): Promise<AddGangVehicleResult> {
   try {
     const supabase = await createClient();
-    
-    // Get the current user with optimized getClaims()
     const user = await getAuthenticatedUser(supabase);
 
-    // Get gang information to verify ownership and get credits
-    const { data: gang, error: gangError } = await supabase
-      .from('gangs')
-      .select('user_id, credits')
-      .eq('id', params.gangId)
-      .single();
-    
-    if (gangError || !gang) {
+    // Every signed-in user may read these tables, so they are read with no claims
+    const db = getAppDb();
+    const [[gang], [vehicleType]] = await Promise.all([
+      db.select({ user_id: gangs.user_id, credits: gangs.credits }).from(gangs).where(eq(gangs.id, params.gangId)),
+      db.select().from(vehicleTypes).where(eq(vehicleTypes.id, params.vehicleTypeId)),
+    ]);
+
+    if (!gang) {
       return {
         success: false,
         error: 'Gang not found'
       };
     }
 
-    // Note: Authorization is enforced by RLS policies on vehicles table
-
-    // Get vehicle type details
-    const { data: vehicleType, error: vehicleTypeError } = await supabase
-      .from('vehicle_types')
-      .select('*')
-      .eq('id', params.vehicleTypeId)
-      .single();
-
-    if (vehicleTypeError || !vehicleType) {
+    if (!vehicleType) {
       return {
         success: false,
         error: 'Vehicle type not found'
@@ -66,11 +60,12 @@ export async function addGangVehicle(params: AddGangVehicleParams): Promise<AddG
     }
 
     // Calculate costs
-    const vehicleCost = params.cost === 0 ? 0 : (params.cost || vehicleType.cost);
+    const vehicleCost = params.cost === 0 ? 0 : (params.cost || vehicleType.cost || 0);
     const vehicleBaseCost = params.baseCost !== undefined ? params.baseCost : vehicleCost;
+    const gangCredits = gang.credits ?? 0;
 
     // Check if gang has enough credits (only if vehicle cost > 0)
-    if (vehicleCost > 0 && gang.credits < vehicleCost) {
+    if (vehicleCost > 0 && gangCredits < vehicleCost) {
       return {
         success: false,
         error: 'Not enough credits'
@@ -79,7 +74,7 @@ export async function addGangVehicle(params: AddGangVehicleParams): Promise<AddG
 
     // Validate locomotionChoice against the type-specific allowed set
     if (params.locomotionChoice !== undefined) {
-      const allowed = getAllowedLocomotionOptions(vehicleType.vehicle_type);
+      const allowed = getAllowedLocomotionOptions(vehicleType.vehicle_type ?? '');
       if (!(allowed as readonly string[]).includes(params.locomotionChoice)) {
         return { success: false, error: 'Invalid locomotion choice for this vehicle type' };
       }
@@ -92,74 +87,64 @@ export async function addGangVehicle(params: AddGangVehicleParams): Promise<AddG
       return { success: false, error: 'Locomotion choice is required for this vehicle type' };
     }
 
-    // Create the vehicle in vehicles table
-    const { data: vehicle, error: vehicleError } = await supabase
-      .from('vehicles')
-      .insert({
-        vehicle_name: (params.vehicleName || vehicleType.vehicle_type).trimEnd(),
-        movement: vehicleType.movement,
-        front: vehicleType.front,
-        side: vehicleType.side,
-        rear: vehicleType.rear,
-        hull_points: vehicleType.hull_points,
-        handling: vehicleType.handling,
-        save: vehicleType.save,
-        body_slots: vehicleType.body_slots,
-        drive_slots: vehicleType.drive_slots,
-        engine_slots: vehicleType.engine_slots,
-        special_rules: hasLocomotionRule && params.locomotionChoice
-          ? vehicleSpecialRules.map(r => r === 'Locomotion' ? params.locomotionChoice! : r)
-          : vehicleSpecialRules,
-        body_slots_occupied: 0,
-        drive_slots_occupied: 0,
-        engine_slots_occupied: 0,
-        vehicle_type_id: params.vehicleTypeId,
-        cost: vehicleBaseCost,
-        vehicle_type: vehicleType.vehicle_type,
-        gang_id: params.gangId,
-        fighter_id: null // Explicitly set as unassigned
-      })
-      .select()
-      .single();
+    const hardpointTemplates = (Array.isArray(vehicleType.hardpoints) ? vehicleType.hardpoints : []) as {
+      operated_by?: string;
+      arcs?: string[];
+      location?: string;
+    }[];
 
-    if (vehicleError) {
-      console.error('Vehicle creation error:', vehicleError);
-      return {
-        success: false,
-        error: `Vehicle creation failed: ${vehicleError.message}`
-      };
-    }
+    // The vehicle, its hardpoints and the gang's last update are saved together, as
+    // the user, so the RLS policies decide who may add it
+    const vehicle = await withUserWrite(user.id, async (tx) => {
+      const [vehicle] = await tx
+        .insert(vehicles)
+        .values({
+          vehicle_name: (params.vehicleName || vehicleType.vehicle_type || '').trimEnd(),
+          movement: vehicleType.movement,
+          front: vehicleType.front,
+          side: vehicleType.side,
+          rear: vehicleType.rear,
+          hull_points: vehicleType.hull_points,
+          handling: vehicleType.handling,
+          save: vehicleType.save,
+          body_slots: vehicleType.body_slots,
+          drive_slots: vehicleType.drive_slots,
+          engine_slots: vehicleType.engine_slots,
+          special_rules: hasLocomotionRule && params.locomotionChoice
+            ? vehicleSpecialRules.map(r => r === 'Locomotion' ? params.locomotionChoice! : r)
+            : vehicleSpecialRules,
+          body_slots_occupied: 0,
+          drive_slots_occupied: 0,
+          engine_slots_occupied: 0,
+          vehicle_type_id: params.vehicleTypeId,
+          cost: vehicleBaseCost,
+          vehicle_type: vehicleType.vehicle_type,
+          gang_id: params.gangId,
+          fighter_id: null // Explicitly set as unassigned
+        })
+        .returning();
 
-    // --- Create default hardpoints from vehicle type template ---
-    // HARDPOINT_EFFECT_TYPE_ID: insert into fighter_effect_types (effect_name = 'Weapon hardpoint',
-    // fighter_effect_category_id = hardpoint category) in Supabase, then paste the generated id here.
-    const HARDPOINT_EFFECT_TYPE_ID = '4a203d9c-b47b-4c29-9e17-b687fd50b8e9';
-
-    if (Array.isArray(vehicleType.hardpoints) && vehicleType.hardpoints.length > 0) {
-      for (let i = 0; i < vehicleType.hardpoints.length; i++) {
-        const config = vehicleType.hardpoints[i] as { operated_by?: string; arcs?: string[]; location?: string };
-        const templateArcs: string[] = config.arcs || [];
-
-        const { error: hpError } = await supabase.from('fighter_effects').insert({
+      if (hardpointTemplates.length > 0) {
+        await tx.insert(fighterEffects).values(hardpointTemplates.map((config, i) => ({
           vehicle_id: vehicle.id,
           fighter_id: null,
           fighter_effect_type_id: HARDPOINT_EFFECT_TYPE_ID,
           effect_name: `Hardpoint ${i + 1}`,
           type_specific_data: {
             operated_by: config.operated_by ?? '',
-            arcs: templateArcs,
-            default_arcs: templateArcs,
+            arcs: config.arcs || [],
+            default_arcs: config.arcs || [],
             credits_increase: 0,
             location: config.location || ''
           },
           sort_order: i + 1,
           user_id: gang.user_id
-        });
-        if (hpError) {
-          console.error(`Failed to create hardpoint ${i + 1}:`, hpError);
-        }
+        })));
       }
-    }
+
+      await tx.update(gangs).set({ last_updated: new Date().toISOString() }).where(eq(gangs.id, params.gangId));
+      return vehicle;
+    });
 
     // Update credits, rating and wealth using centralized helper
     // For unassigned vehicle: credits down by vehicleCost, stash value up by vehicleBaseCost
@@ -170,26 +155,20 @@ export async function addGangVehicle(params: AddGangVehicleParams): Promise<AddG
     });
 
     if (!financialResult.success) {
-      // Clean up if gang update fails
-      await supabase.from('vehicles').delete().eq('id', vehicle.id);
+      // Remove the vehicle if the gang can't pay; its hardpoints cascade
+      await withUserWrite(user.id, (tx) => tx.delete(vehicles).where(eq(vehicles.id, vehicle.id)));
       return {
         success: false,
         error: financialResult.error || 'Failed to update gang financials'
       };
     }
 
-    // Update last_updated separately (not part of financials)
-    await supabase
-      .from('gangs')
-      .update({ last_updated: new Date().toISOString() })
-      .eq('id', params.gangId);
-
     // Log vehicle addition
     try {
       await logVehicleAction({
         gang_id: params.gangId,
         vehicle_id: vehicle.id,
-        vehicle_name: vehicle.vehicle_name, // Required: pass vehicle name
+        vehicle_name: vehicle.vehicle_name ?? '',
         fighter_id: undefined, // Vehicle is created unassigned
         action_type: 'vehicle_added',
         cost: vehicleBaseCost,
@@ -206,15 +185,11 @@ export async function addGangVehicle(params: AddGangVehicleParams): Promise<AddG
       // Don't fail the main operation for logging errors
     }
 
-    // Invalidate relevant cache tags
+    // The gang bundle holds its vehicles and their count
     invalidateGangFinancials(params.gangId);
     invalidateGang(params.gangId);
-    // NOTE: No need to invalidate COMPOSITE_GANG_FIGHTERS_LIST - gang page uses BASE_GANG_VEHICLES
 
-    // Also invalidate computed gang vehicle count
-    invalidateGang(params.gangId);
-
-    const newCredits = financialResult.newValues?.credits ?? (gang.credits - vehicleCost);
+    const newCredits = financialResult.newValues?.credits ?? (gangCredits - vehicleCost);
     const newWealth = financialResult.newValues?.wealth;
 
     return {
@@ -234,59 +209,7 @@ export async function addGangVehicle(params: AddGangVehicleParams): Promise<AddG
     console.error('Error in addGangVehicle server action:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'An unknown error occurred'
-    };
-  }
-}
-
-// Helper function to get vehicle types for a gang
-export async function getGangVehicleTypes(gangId: string) {
-  try {
-    const supabase = await createClient();
-    
-    // Get the current user with optimized getClaims()
-    const user = await getAuthenticatedUser(supabase);
-
-    // First get the gang's type_id
-    const { data: gang, error: gangError } = await supabase
-      .from('gangs')
-      .select('gang_type_id')
-      .eq('id', gangId)
-      .single();
-
-    if (gangError) {
-      return {
-        success: false,
-        error: 'Gang not found'
-      };
-    }
-
-    // Then get vehicle types that match the gang type or are universal (null gang_type_id)
-    const gangTypeFilter = gang.gang_type_id
-      ? `gang_type_id.eq.${gang.gang_type_id},gang_type_id.is.null`
-      : `gang_type_id.is.null`;
-    const { data: vehicleTypes, error } = await supabase
-      .from('vehicle_types')
-      .select('*')
-      .or(gangTypeFilter)
-      .order('vehicle_type');
-
-    if (error) {
-      return {
-        success: false,
-        error: 'Failed to fetch vehicle types'
-      };
-    }
-
-    return {
-      success: true,
-      vehicleTypes
-    };
-  } catch (error) {
-    console.error('Error fetching vehicle types:', error);
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'An unknown error occurred'
+      error: clientErrorMessage(error, 'Failed to add vehicle')
     };
   }
 }
