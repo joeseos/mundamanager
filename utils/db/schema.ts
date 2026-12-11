@@ -277,6 +277,7 @@ export const fighterSkillAccessOverride = pgTable('fighter_skill_access_override
   skill_type_id: uuid('skill_type_id'),
   custom_skill_type_id: uuid('custom_skill_type_id'),
   access_level: text('access_level').$type<'primary' | 'secondary' | 'allowed' | 'denied'>().notNull(),
+  user_id: uuid('user_id'),
 });
 
 export const fighterDefaults = pgTable('fighter_defaults', {
@@ -342,6 +343,30 @@ export const vehicles = pgTable('vehicles', {
   gang_id: uuid('gang_id'),
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }).defaultNow(),
   hardpoints: numeric('hardpoints', { mode: 'number' }),
+});
+
+export const vehicleTypes = pgTable('vehicle_types', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  vehicle_type: text('vehicle_type'),
+  movement: numeric('movement', { mode: 'number' }),
+  front: numeric('front', { mode: 'number' }),
+  side: numeric('side', { mode: 'number' }),
+  rear: numeric('rear', { mode: 'number' }),
+  hull_points: numeric('hull_points', { mode: 'number' }),
+  handling: numeric('handling', { mode: 'number' }),
+  save: numeric('save', { mode: 'number' }),
+  body_slots: numeric('body_slots', { mode: 'number' }),
+  drive_slots: numeric('drive_slots', { mode: 'number' }),
+  engine_slots: numeric('engine_slots', { mode: 'number' }),
+  special_rules: json('special_rules'),
+  body_slots_occupied: numeric('body_slots_occupied', { mode: 'number' }),
+  drive_slots_occupied: numeric('drive_slots_occupied', { mode: 'number' }),
+  engine_slots_occupied: numeric('engine_slots_occupied', { mode: 'number' }),
+  gang_type_id: uuid('gang_type_id'),
+  cost: numeric('cost', { mode: 'number' }),
+  hardpoints: json('hardpoints'),
+  edition_id: uuid('edition_id').notNull(),
 });
 
 export const fighterEquipment = pgTable('fighter_equipment', {

@@ -12,6 +12,7 @@ import {
   fighterDefaults,
   fighterEquipment,
   fighters,
+  fighterSkillAccessOverride,
   fighterSkills,
   fighterTypeGangCost,
   gangs,
@@ -24,7 +25,7 @@ import { syncSubtypeGrants } from '@/utils/fighter-subtype-grants';
 import { grantedSkillNames, insertEffectsFromTypes } from '@/utils/fighter-effect-inserts';
 import { updateGangFinancials } from '@/utils/gang-rating-and-wealth';
 import { logFighterAction } from '@/app/actions/logs/fighter-logs';
-import { mapArchetypeSkillAccessToOverrides } from '@/utils/archetypeEligibility';
+import { mapArchetypeSkillAccessToOverrides, type ArchetypeSkillAccessOverride } from '@/utils/archetypeEligibility';
 import { assertArchetypeAssignable } from '@/utils/assertArchetypeAssignable';
 import { gangEditionSlug } from '@/types/edition';
 import { isVenatorGang } from '@/utils/venatorSkillAccess';
@@ -333,13 +334,20 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
 
     // Server-side archetype eligibility (UI check is not sufficient)
     let archetypeIdToPersist: string | null = null;
+    let archetypeOverrides: ArchetypeSkillAccessOverride[] = [];
     if (params.selected_archetype_id) {
-      const assignable = await assertArchetypeAssignable(supabase, {
-        gangTypeId: gang.gang_type_id,
-        fighterSubtypes,
-        archetypeId: params.selected_archetype_id,
-        editionSlug,
-      });
+      const [assignable, archetype] = await Promise.all([
+        assertArchetypeAssignable(supabase, {
+          gangTypeId: gang.gang_type_id,
+          fighterSubtypes,
+          archetypeId: params.selected_archetype_id,
+          editionSlug,
+        }),
+        db.query.skillAccessArchetypes.findFirst({
+          columns: { skill_access: true },
+          where: (archetype, { eq }) => eq(archetype.id, params.selected_archetype_id!),
+        }),
+      ]);
       if (!assignable.ok) {
         return {
           success: false,
@@ -348,6 +356,9 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
       }
 
       archetypeIdToPersist = params.selected_archetype_id;
+      if (Array.isArray(archetype?.skill_access)) {
+        archetypeOverrides = mapArchetypeSkillAccessToOverrides(archetype.skill_access as { skill_type_id: string; access_level: string }[]);
+      }
     }
 
     let archetypeSkillAccessWarning: string | undefined;
@@ -397,6 +408,16 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
     try {
       created = await withUserWrite(user.id, async (tx) => {
         const [fighter] = await tx.insert(fighters).values(fighterValues).returning();
+
+        // The archetype's skill set access
+        if (archetypeOverrides.length > 0) {
+          await tx.insert(fighterSkillAccessOverride).values(archetypeOverrides.map(sa => ({
+            fighter_id: fighter.id,
+            skill_type_id: sa.skill_type_id,
+            access_level: sa.access_level,
+            user_id: gangOwnerId,
+          })));
+        }
 
         // Skills before equipment: gear a skill comes with links to its fighter_skills row
         const insertedSkills = defaultSkills.length > 0
@@ -469,48 +490,6 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
 
     const { fighter: insertedFighter, insertedSkills, insertedEquipment, appliedEffects, grantedSkills } = created;
     const fighterId = insertedFighter.id;
-
-    // Apply archetype skill-access overrides when an archetype is selected
-    if (archetypeIdToPersist) {
-      try {
-        const { data: archetypeData, error: archetypeFetchError } = await supabase
-          .from('skill_access_archetypes')
-          .select('skill_access')
-          .eq('id', archetypeIdToPersist)
-          .single();
-
-        if (archetypeFetchError || !archetypeData) {
-          console.error('Failed to fetch archetype for skill-access overrides:', archetypeFetchError);
-          archetypeSkillAccessWarning =
-            'Fighter added but skill access save failed. Please try again via Customise Skill Set Access.';
-        } else if (archetypeData.skill_access && Array.isArray(archetypeData.skill_access)) {
-          const overrides = mapArchetypeSkillAccessToOverrides(archetypeData.skill_access);
-
-          if (overrides.length > 0) {
-            const overrideRows = overrides.map(sa => ({
-              fighter_id: fighterId,
-              skill_type_id: sa.skill_type_id,
-              access_level: sa.access_level,
-              user_id: gangOwnerId,
-            }));
-
-            const { error: overrideError } = await supabase
-              .from('fighter_skill_access_override')
-              .insert(overrideRows);
-
-            if (overrideError) {
-              console.error('Failed to insert archetype skill-access overrides:', overrideError);
-              archetypeSkillAccessWarning =
-                'Fighter added but skill access save failed. Please try again via Customise Skill Set Access.';
-            }
-          }
-        }
-      } catch (archetypeError) {
-        console.error('Error applying archetype skill-access overrides:', archetypeError);
-        archetypeSkillAccessWarning =
-          'Fighter added but skill access save failed. Please try again via Customise Skill Set Access.';
-      }
-    }
 
     // Default gear can grant a subtype, e.g. a type shipping a Dirt bike
     const grantedSubtypes = await syncSubtypeGrants(supabase, fighterId, { granted: appliedEffects });
