@@ -12,7 +12,11 @@
  * (fighter_specialisations / fighter_defaults) if these ever drift.
  */
 
-import { hasFighterSpecialisations, hasProspectSpecialisationPromotion } from '@/types/edition';
+import {
+  hasFighterSpecialisations,
+  hasGangerChampionKeepTypePromotion,
+  hasProspectSpecialisationPromotion,
+} from '@/types/edition';
 import { N26_UNDERHIVE_OUTCASTS_GANG_TYPE_ID } from '@/utils/archetypeEligibility';
 
 export const N26_PROSPECT_PROMOTION_CREDITS = 15;
@@ -332,5 +336,29 @@ export function canPromoteToN26OutcastLeader(args: {
     args.owningGangTypeId === N26_UNDERHIVE_OUTCASTS_GANG_TYPE_ID &&
     args.fighterTypeGangTypeId === N26_HIRED_GUNS_GANG_TYPE_ID &&
     !args.subtypes.includes('Leader')
+  );
+}
+
+// --- Promotion reached by XP ---------------------------------------------------
+
+/** A Prospect reaching 13 XP is promoted to Ganger, instead of rolling that Advancement. */
+const N26_PROSPECT_PROMOTION_XP = 13;
+/** A Ganger reaching 37 XP is promoted to Champion, after rolling that Advancement. */
+const N26_GANGER_PROMOTION_XP = 37;
+
+/** True when the fighter's XP has reached its N26 Prospect→Ganger or Ganger→Champion promotion. */
+export function hasN26PromotionAvailable(
+  editionSlug: string | null | undefined,
+  subtypes: string[],
+  xp: number,
+): boolean {
+  if (hasProspectSpecialisationPromotion(editionSlug) && subtypes.includes('Prospect')) {
+    return xp >= N26_PROSPECT_PROMOTION_XP;
+  }
+  return (
+    hasGangerChampionKeepTypePromotion(editionSlug) &&
+    subtypes.includes('Ganger') &&
+    !subtypes.includes('Champion') &&
+    xp >= N26_GANGER_PROMOTION_XP
   );
 }
