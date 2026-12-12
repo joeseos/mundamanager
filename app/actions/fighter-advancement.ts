@@ -52,9 +52,10 @@ import type { EquipmentGrants } from '@/types/equipment';
 import { formatFighterSubtypeDisplay } from '@/utils/fighterSubtypeDisplay';
 import { isLegendaryNameSkillSet } from '@/utils/skillSetRank';
 
-// A fighter's gang type, and its edition via the gang's (custom) gang type.
+// A fighter's gang owner and type, and its edition via the gang's (custom) gang type.
 const GANG_EDITION_EMBED = `
   gangs!gang_id (
+    user_id,
     gang_type_id,
     gang_types!gang_type_id ( editions:edition_id ( slug ) ),
     custom_gang_types!custom_gang_type_id ( editions:edition_id ( slug ) )
@@ -245,7 +246,7 @@ export async function addCharacteristicAdvancement(
       return { success: false, error: blockedReason };
     }
 
-    // The advancement as an effect, owned by the fighter's owner, with only this
+    // The advancement as an effect, with only this
     // characteristic's modifier, and the XP it costs, together
     const { effectType, insertedEffect, updatedFighter } = await withUserWrite(user.id, async (tx) => {
       const [effectType, [{ existing }]] = await Promise.all([
@@ -261,7 +262,6 @@ export async function addCharacteristicAdvancement(
         effectType,
         fighterId: params.fighter_id,
         vehicleId: null,
-        userId: fighter.user_id,
         typeSpecificData: {
           ...(effectType.type_specific_data as object | null),
           times_increased: existing + 1,
@@ -379,13 +379,14 @@ async function addSkillAdvancementInternal(
       return { success: false, error: blockedReason };
     }
 
-    // Insert the new skill advancement with fighter owner's user_id
+    // Owned by the gang owner, whoever adds it (e.g. an arbitrator). The embed is one row.
+    const gangOwnerId = (fighter.gangs as unknown as { user_id: string }).user_id;
     const insertData = {
       fighter_id: params.fighter_id,
       credits_increase: params.credits_increase,
       xp_cost: params.xp_cost,
       is_advance: params.is_advance ?? true,
-      user_id: fighter.user_id,
+      user_id: gangOwnerId,
       updated_at: new Date().toISOString(),
       ...(params.skill_id ? { skill_id: params.skill_id } : {}),
       ...(params.custom_skill_id ? { custom_skill_id: params.custom_skill_id } : {}),
@@ -418,7 +419,6 @@ async function addSkillAdvancementInternal(
             effectType,
             fighterId: params.fighter_id,
             vehicleId: null,
-            userId: fighter.user_id,
             fighterSkillId: insertedSkill.id,
           })));
           return linkedEffectTypes.length;
@@ -545,7 +545,7 @@ async function addSkillAdvancementInternal(
                 original_cost: grantedEquip.cost,
                 purchase_cost: 0,
                 fighter_skill_id: insertedSkill.id,
-                user_id: fighter.user_id
+                user_id: gangOwnerId
               });
 
             if (grantError) {
@@ -1780,7 +1780,7 @@ export async function addPowerBoost(
     }
 
     // The power boost with the chosen modifiers (all when none are chosen), its chosen
-    // child effects, all owned by the fighter's owner, and the kills it costs, together
+    // child effects and the kills it costs, together
     const selectedModifierIds = params.selected_modifier_ids ?? [];
     const childIds = params.selected_effect_ids ?? [];
     const { effectType, insertedEffect } = await withUserWrite(user.id, async (tx) => {
@@ -1798,13 +1798,12 @@ export async function addPowerBoost(
           effectType,
           fighterId: params.fighter_id,
           vehicleId: null,
-          userId: fighter.user_id,
           typeSpecificData: { ...(effectType.type_specific_data as object | null), kill_cost: params.kill_cost },
           modifiers: (defaults) => selectedModifierIds.length > 0
             ? defaults.filter((modifier) => selectedModifierIds.includes(modifier.id))
             : defaults,
         },
-        ...children.map((child) => ({ effectType: child, fighterId: params.fighter_id, vehicleId: null, userId: fighter.user_id })),
+        ...children.map((child) => ({ effectType: child, fighterId: params.fighter_id, vehicleId: null })),
       ]);
 
       // Credits come from the effects; only the kill count changes here

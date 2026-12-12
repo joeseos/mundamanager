@@ -4,7 +4,7 @@ import { invalidateGang, invalidateFighter } from '@/utils/cache-tags';
 import { createClient } from '@/utils/supabase/server';
 import { eq } from 'drizzle-orm';
 import { clientErrorMessage, getAppDb, withUserWrite } from '@/utils/db/client';
-import { fighterEffectTypes, fighters, gangs, vehicles } from '@/utils/db/schema';
+import { fighterEffectTypes, fighters, vehicles } from '@/utils/db/schema';
 import { insertEffectFromType, readEffectType } from '@/utils/fighter-effect-inserts';
 import type { FighterEffect } from '@/types/fighter-effect';
 
@@ -89,9 +89,8 @@ export async function addVehicleDamage(params: AddVehicleDamageParams): Promise<
     // The insert runs as the user, so the RLS policies decide who may damage the vehicle.
     const db = getAppDb();
     const [[vehicle], [fighter]] = await Promise.all([
-      db.select({ fighter_id: vehicles.fighter_id, vehicle_name: vehicles.vehicle_name, owner_id: gangs.user_id })
+      db.select({ fighter_id: vehicles.fighter_id, vehicle_name: vehicles.vehicle_name })
         .from(vehicles)
-        .innerJoin(gangs, eq(gangs.id, vehicles.gang_id))
         .where(eq(vehicles.id, params.vehicleId)),
       db.select({ fighter_name: fighters.fighter_name }).from(fighters).where(eq(fighters.id, params.fighterId)),
     ]);
@@ -105,7 +104,7 @@ export async function addVehicleDamage(params: AddVehicleDamageParams): Promise<
       if (effectType.fighter_effect_category_id !== VEHICLE_DAMAGE_CATEGORY_ID) {
         throw new Error('The provided fighter effect type does not belong to the specified category');
       }
-      return insertEffectFromType(tx, { effectType, fighterId: null, vehicleId: params.vehicleId, userId: vehicle.owner_id! });
+      return insertEffectFromType(tx, { effectType, fighterId: null, vehicleId: params.vehicleId });
     });
 
     // Damage adds to the rating only while the vehicle has crew

@@ -444,7 +444,6 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
           effectType,
           fighterId: fighter.id,
           vehicleId: null,
-          userId: user.id,
           fighterEquipmentId,
         })));
         const appliedEffects = insertedEffects.map((effect, index) => ({

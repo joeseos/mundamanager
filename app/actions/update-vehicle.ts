@@ -68,7 +68,6 @@ export async function updateVehicle(params: UpdateVehicleParams): Promise<Update
           insertStatAdjustments(tx, {
             fighterId: null,
             vehicleId: params.vehicleId,
-            userId: user.id,
             adjustments: params.statAdjustments!,
           })
         );
