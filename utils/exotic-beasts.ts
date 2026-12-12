@@ -218,6 +218,7 @@ export async function createExoticBeastsForEquipment(
           // and a type that is no beast (the Trazior Pattern Sentry Gun) gets none.
           fighter_subtypes: fighterType.fighter_subtypes ?? [],
           gang_id: params.gangId,
+          user_id: params.userId, // Gang owner, not the buyer (e.g. an arbitrator)
           credits: 0,
           movement: fighterType.movement,
           weapon_skill: fighterType.weapon_skill,
