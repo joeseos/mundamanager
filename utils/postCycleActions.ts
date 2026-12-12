@@ -103,8 +103,13 @@ export function postCycleDiscount(fighter: PostCycleFighter, action: PostCycleAc
 
 const discounted = (cost: number, discount: number) => Math.max(cost - discount, 0);
 
-export const medicalEscortCost = (performer: PostCycleFighter): number =>
-  discounted(MEDICAL_ESCORT_COST, postCycleDiscount(performer, 'medical_escort'));
+/** I'll Use the Good Stuff: +1 to the escort roll per 50 credits, past the Doc discount. +3 already makes every roll a 4. */
+export const GOOD_STUFF_COST_PER_STEP = 50;
+const MAX_GOOD_STUFF = 3;
+
+export const medicalEscortCost = (performer: PostCycleFighter, goodStuff = 0): number =>
+  discounted(MEDICAL_ESCORT_COST, postCycleDiscount(performer, 'medical_escort')) +
+  goodStuff * GOOD_STUFF_COST_PER_STEP;
 
 /** The discount comes off the total, not each injury. */
 export const fitBionicsCost = (performer: PostCycleFighter, injuries: number): number =>
@@ -484,7 +489,8 @@ export type SuitEvolutionPick =
   | { kind: 'augment'; itemId: string; upgradeId: string };
 
 export type PostCycleAssignment =
-  | { fighterId: string; action: 'medical_escort'; targetFighterId: string }
+  /** goodStuff: the +1s bought for the roll, 0 to MAX_GOOD_STUFF; missing means 0. */
+  | { fighterId: string; action: 'medical_escort'; targetFighterId: string; goodStuff?: number }
   | { fighterId: string; action: 'fit_bionics'; targetFighterId: string; injuryIds: string[] }
   /** A tactics_cards id; the server checks it is one of the gang's packs. */
   | { fighterId: string; action: 'develop_tactics'; tacticsCardId: string }
@@ -519,7 +525,7 @@ export function assignmentCreditsDelta(
   performer: PostCycleFighter
 ): number {
   if (assignment.action === 'medical_escort') {
-    return -medicalEscortCost(performer);
+    return -medicalEscortCost(performer, assignment.goodStuff);
   }
   if (assignment.action === 'fit_bionics') {
     return -fitBionicsCost(performer, assignment.injuryIds.length);
@@ -562,6 +568,11 @@ export function validatePostCycleAssignment(
         issues.push(`${label} cannot take that fighter to the Doc.`);
       } else if (assignment.action === 'medical_escort' && !hasCriticalInjury(target)) {
         issues.push(`${target.fighter_name} has no Critical Injury to treat.`);
+      } else if (assignment.action === 'medical_escort') {
+        const goodStuff = assignment.goodStuff ?? 0;
+        if (!(Number.isInteger(goodStuff) && goodStuff >= 0 && goodStuff <= MAX_GOOD_STUFF)) {
+          issues.push(`Good Stuff can add +0 to +${MAX_GOOD_STUFF}.`);
+        }
       } else if (assignment.action === 'fit_bionics') {
         const removable = new Set(removableLastingInjuriesOf(target).map((e) => e.id));
         if (assignment.injuryIds.length === 0 || !assignment.injuryIds.every((id) => removable.has(id))) {
