@@ -27,7 +27,9 @@ import {
   canPromoteToN26OutcastLeader,
   getN26ProspectSpecialisation,
   hasN26ProspectPromotionOccurred,
+  hasN26PromotionAvailable,
 } from '@/utils/keepTypePromotionN26';
+import { CountBubble } from '@/components/ui/count-bubble';
 
 const AdvancementModal = dynamic(
   () => import('@/components/fighter/advancement-modal').then((mod) => mod.AdvancementModal),
@@ -497,20 +499,13 @@ export function AdvancementsList({
     { prospectPromotionConsumed },
   );
 
+  const promotionAvailable = hasN26PromotionAvailable(editionSlug, fighterSubtypes, fighterXp);
+
   const title = (
     <>
       <span className="sm:hidden">Advanc.</span>
       <span className="hidden sm:inline">Advancements</span>
-      {isCumulativeXp ? (
-        openAdvancements > 0 ? (
-          <span className="ml-auto inline-flex items-center gap-1 mr-1 whitespace-nowrap">
-            <span className="align-middle inline-flex items-center rounded-full bg-green-500 px-2 py-0.5 text-xs font-semibold text-white">
-              <span className="sm:hidden">Avail: {openAdvancements}</span>
-              <span className="hidden sm:inline">Available: {openAdvancements}</span>
-            </span>
-          </span>
-        ) : null
-      ) : advancementCount > 0 ? (
+      {!isCumulativeXp && advancementCount > 0 ? (
         <span className="ml-auto whitespace-nowrap">
           <span className="text-sm sm:hidden">({advancementCount})</span>
           <span className="text-sm hidden sm:inline">(Adv. count: {advancementCount})</span>
@@ -574,14 +569,19 @@ export function AdvancementsList({
               variant="outline"
               disabled={!userPermissions.canEdit || standalonePromotionMutation.isPending}
               onClick={() => setIsStandalonePromotionOpen(true)}
+              className="relative"
             >
               Promote
+              <CountBubble count={promotionAvailable ? 1 : 0} label="Promotion available" />
             </Button>
           ) : undefined
         }
         onAdd={() => setIsAdvancementModalOpen(true)}
         addButtonDisabled={!userPermissions.canEdit}
         addButtonText="Add"
+        addButtonBadge={isCumulativeXp ? (
+          <CountBubble count={openAdvancements} label={`${openAdvancements} Advancement${openAdvancements === 1 ? '' : 's'} available`} />
+        ) : undefined}
         emptyMessage="No advancements yet."
       />
 

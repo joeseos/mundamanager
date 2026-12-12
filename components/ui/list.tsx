@@ -36,6 +36,8 @@ export interface ListProps<T = any> {
   onAdd?: () => void;
   addButtonText?: string;
   addButtonDisabled?: boolean;
+  /** Shown on the Add button, e.g. a CountBubble. */
+  addButtonBadge?: React.ReactNode;
   emptyMessage?: string;
   /** Full-width last row of the table, shown in place of the empty message when there are no items. */
   footer?: React.ReactNode;
@@ -56,6 +58,7 @@ export function List<T = any>({
   onAdd,
   addButtonText = "Add",
   addButtonDisabled,
+  addButtonBadge,
   emptyMessage = "No items yet.",
   footer,
   className = "",
@@ -102,10 +105,11 @@ export function List<T = any>({
             {onAdd && (
               <Button
                 onClick={onAdd}
-                className="bg-neutral-900 hover:bg-gray-800 text-white"
+                className="relative bg-neutral-900 hover:bg-gray-800 text-white"
                 disabled={isLoading || (addButtonDisabled === true)}
               >
                 {addButtonText}
+                {addButtonBadge}
               </Button>
             )}
           </div>
