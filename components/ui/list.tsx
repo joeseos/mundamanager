@@ -36,7 +36,7 @@ export interface ListProps<T = any> {
   onAdd?: () => void;
   addButtonText?: string;
   addButtonDisabled?: boolean;
-  /** Shown on the Add button, e.g. a CountBubble. */
+  /** Shown inside the Add button, e.g. a count bubble. */
   addButtonBadge?: React.ReactNode;
   emptyMessage?: string;
   /** Full-width last row of the table, shown in place of the empty message when there are no items. */

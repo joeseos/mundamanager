@@ -29,7 +29,6 @@ import {
   hasN26ProspectPromotionOccurred,
   hasN26PromotionAvailable,
 } from '@/utils/keepTypePromotionN26';
-import { CountBubble } from '@/components/ui/count-bubble';
 
 const AdvancementModal = dynamic(
   () => import('@/components/fighter/advancement-modal').then((mod) => mod.AdvancementModal),
@@ -39,6 +38,17 @@ const FighterPromotionModal = dynamic(
   () => import('@/components/fighter/edit-fighter/fighter-promotion-modal').then((mod) => mod.FighterPromotionModal),
   { ssr: false }
 );
+
+/** Green count on a header button's top-right corner; the button needs `relative`. */
+function CountBubble({ count, label }: { count: number; label: string }) {
+  if (count <= 0) return null;
+  return (
+    <span className="pointer-events-none absolute -right-2 -top-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-green-500 px-1 text-xs font-semibold leading-none text-white ring-2 ring-card">
+      <span aria-hidden="true">{count}</span>
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
 
 // AdvancementsList Interfaces
 interface AdvancementsListProps {
