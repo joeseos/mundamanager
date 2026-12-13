@@ -423,7 +423,6 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
             effectType,
             fighterId: params.fighter_id || null,
             vehicleId: params.vehicle_id || null,
-            userId: user.id,
             fighterEquipmentId: newEquipmentId,
           })));
           return effects.map((effect, index) => ({ ...effect, category_name: effectTypes[index].fighter_effect_category?.category_name ?? null }));
@@ -714,7 +713,6 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
               effectTypeId: chosenEffectTypeId,
               fighterId: params.fighter_id || null,
               vehicleId: null,
-              userId: user.id,
               fighterEquipmentId: newEquipmentId,
               targetEquipmentId: chosenTargetId,
               checkDuplicate: true,
@@ -1023,7 +1021,6 @@ export async function applyEquipmentEffect(params: {
         effectTypeId: params.effect_type_id,
         fighterId: params.fighter_id,
         vehicleId: null,
-        userId: user.id,
         fighterEquipmentId: params.modifier_equipment_id,
         targetEquipmentId: params.target_equipment_id,
         checkDuplicate: true,
@@ -1136,7 +1133,6 @@ export async function applySelfUpgradesToEquipment(params: {
             effectTypeId: effect_type_id,
             fighterId: params.fighter_id,
             vehicleId: null,
-            userId: user.id,
             fighterEquipmentId: params.fighter_equipment_id,
             checkDuplicate: !params.allow_repeats,
           })

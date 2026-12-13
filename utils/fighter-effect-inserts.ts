@@ -15,6 +15,7 @@ import {
   gangs,
   gangTypes,
   skills,
+  vehicles,
 } from '@/utils/db/schema';
 import { grantedSkillsFromEffect } from '@/utils/effect-modifiers';
 import { requiredHatredTarget } from '@/utils/injuryTarget';
@@ -45,8 +46,6 @@ type EffectToInsert = {
   effectType: EffectTypeWithModifiers;
   fighterId: string | null;
   vehicleId: string | null;
-  /** Usually the gang owner, so they can edit and remove the effect */
-  userId: string;
   fighterEquipmentId?: string | null;
   targetEquipmentId?: string | null;
   fighterSkillId?: string | null;
@@ -72,6 +71,13 @@ export async function readEffectType(tx: AppDb | AppTx, effectTypeId: string) {
   const [effectType] = await readEffectTypes(tx, eq(fighterEffectTypes.id, effectTypeId));
   if (!effectType) throw new Error('The provided fighter effect type ID does not exist');
   return effectType;
+}
+
+/** The gang owner, whoever adds the effect (e.g. an arbitrator), so they can edit and remove it */
+function gangOwner(effect: { fighterId: string | null; vehicleId: string | null }) {
+  return effect.fighterId
+    ? sql`(select ${gangs.user_id} from ${gangs} join ${fighters} on ${fighters.gang_id} = ${gangs.id} where ${fighters.id} = ${effect.fighterId})`
+    : sql`(select ${gangs.user_id} from ${gangs} join ${vehicles} on ${vehicles.gang_id} = ${gangs.id} where ${vehicles.id} = ${effect.vehicleId})`;
 }
 
 /**
@@ -105,7 +111,7 @@ export async function insertEffectsFromTypes(tx: AppTx, effects: EffectToInsert[
     ? grantedSkillsFromEffect(effect.effectType).map((skillId) => ({
         fighter_id: effect.fighterId,
         skill_id: skillId,
-        user_id: effect.userId,
+        user_id: gangOwner(effect),
         credits_increase: 0,
         xp_cost: 0,
         is_advance: false,
@@ -127,7 +133,7 @@ export async function insertEffectsFromTypes(tx: AppTx, effects: EffectToInsert[
       effect_name: effect.effectType.effect_name,
       type_specific_data: effect.typeSpecificData !== undefined ? effect.typeSpecificData : effect.effectType.type_specific_data,
       sort_order: effect.effectType.sort_order,
-      user_id: effect.userId,
+      user_id: gangOwner(effect),
       fighter_equipment_id: effect.fighterEquipmentId ?? null,
       target_equipment_id: effect.targetEquipmentId ?? null,
       fighter_skill_id: effect.fighterSkillId ?? null,
@@ -192,7 +198,6 @@ export async function insertEquipmentEffect(
     effectTypeId: string;
     fighterId: string | null;
     vehicleId: string | null;
-    userId: string;
     fighterEquipmentId: string;
     targetEquipmentId?: string | null;
     checkDuplicate?: boolean;
@@ -218,7 +223,6 @@ export async function insertEquipmentEffect(
     effectType,
     fighterId: params.fighterId,
     vehicleId: params.vehicleId,
-    userId: params.userId,
     fighterEquipmentId: params.fighterEquipmentId,
     targetEquipmentId: params.targetEquipmentId,
   });
@@ -234,7 +238,6 @@ export async function insertStatAdjustments(
   params: {
     fighterId: string | null;
     vehicleId: string | null;
-    userId: string;
     adjustments: Record<string, number>;
   }
 ): Promise<number> {
@@ -251,7 +254,6 @@ export async function insertStatAdjustments(
       effectType,
       fighterId: params.fighterId,
       vehicleId: params.vehicleId,
-      userId: params.userId,
       typeSpecificData: null,
       modifiers: () => [{ stat_name: statName, numeric_value: value, operation: null }],
     }];
@@ -330,13 +332,12 @@ async function hatredTargetData(
   };
 }
 
-/** The injured fighter's gang and owner, and the injury type, checked to be one */
+/** The injured fighter's gang, and the injury type, checked to be one */
 export async function readInjuryContext(tx: AppDb | AppTx, fighterId: string, injuryTypeId: string) {
   const [[fighter], effectType] = await Promise.all([
     tx
       .select({
         gangId: gangs.id,
-        ownerId: gangs.user_id,
         sameInjuries: sql<number>`(select count(*)::int from ${fighterEffects} where ${fighterEffects.fighter_id} = ${fighters.id} and ${fighterEffects.fighter_effect_type_id} = ${injuryTypeId})`,
       })
       .from(fighters)
@@ -380,7 +381,6 @@ export async function insertFighterInjury(
     effectType,
     fighterId: params.fighterId,
     vehicleId: null,
-    userId: fighter.ownerId!,
     fighterEquipmentId: params.targetEquipmentId,
     typeSpecificData,
     modifiers: (defaults) => defaults.filter((modifier) => !(isFirstPartiallyDeafened && modifier.stat_name === 'leadership')),
