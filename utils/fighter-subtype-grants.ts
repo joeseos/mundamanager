@@ -1,5 +1,5 @@
 import { revalidateTag } from 'next/cache';
-import { allowsMultipleSubtypes, editionSlugFromJoin, gangEditionSlug } from '@/types/edition';
+import { allowsMultipleSubtypes, editionSlugFromJoin, gangEditionSlug, type EditionJoin } from '@/types/edition';
 import { subtypeGrantsFromEffects } from '@/utils/effect-modifiers';
 import { TAGS } from '@/utils/cache-tags';
 import type { TraitModificationData } from '@/types/fighter-effect';
@@ -45,11 +45,12 @@ export async function resolveFighterEditionSlug(
 
   if (error || !data) return null;
 
-  return (
-    gangEditionSlug(data.gangs) ??
-    editionSlugFromJoin(data.fighter_types?.editions) ??
-    editionSlugFromJoin(data.custom_fighter_types?.editions)
-  );
+  return fighterEditionSlug(data.gangs, data.fighter_types?.editions, data.custom_fighter_types?.editions);
+}
+
+/** A fighter's edition: its gang's, else its (custom) fighter type's */
+export function fighterEditionSlug(gang: unknown, fighterTypeEditions: EditionJoin, customFighterTypeEditions: EditionJoin): string | null {
+  return gangEditionSlug(gang) ?? editionSlugFromJoin(fighterTypeEditions) ?? editionSlugFromJoin(customFighterTypeEditions);
 }
 
 /**

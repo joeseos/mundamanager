@@ -9,12 +9,13 @@ import { updateGangFinancials } from '@/utils/gang-rating-and-wealth';
 import { logEquipmentAction } from './logs/equipment-logs';
 import type { GrantedSkill } from './equipment';
 import { inArray, or, sql } from 'drizzle-orm';
-import { withUserWrite } from '@/utils/db/client';
-import { fighterEffectTypes } from '@/utils/db/schema';
-import { grantedSkillNames, insertEffectsFromTypes, insertEquipmentEffect, readEffectTypes, type InsertedEffect } from '@/utils/fighter-effect-inserts';
+import { clientErrorMessage, getAppDb, withUserWrite } from '@/utils/db/client';
+import { fighterEffectTypes, fighterEquipment, fighterExoticBeasts } from '@/utils/db/schema';
+import { grantedSkillNames, insertEffectsFromTypes, readEffectTypes } from '@/utils/fighter-effect-inserts';
+import { WEAPON_PROFILE_COLUMNS } from '@/app/lib/shared/gang-data';
 import type { TypeSpecificData } from '@/types/fighter-effect';
 import { syncSubtypeGrants } from '@/utils/fighter-subtype-grants';
-import { fighterCostTarget, FighterCostTarget, FighterStatus, RATING_STATUS_COLUMNS, vehicleCostTarget } from '@/utils/fighter-status';
+import { BEAST_OWNER_STATUS, FighterCostTarget, fighterRowCostTarget, STATUS_COLUMNS, vehicleCostTarget } from '@/utils/fighter-status';
 import { invalidateBeastOwnerCache } from '@/utils/exotic-beasts';
 import { isBeastWargear } from '@/types/equipment';
 import { EQUIPMENT_LOCKED_IN_TRADE, equipmentLockedInTrade } from '@/utils/campaign-trade-locks';
@@ -67,337 +68,227 @@ export async function moveEquipmentFromStash(params: MoveFromStashParams): Promi
     }
 
     const user = await getAuthenticatedUser(supabase);
-
-    // Fetch all stash items in one query
     const stashIds = params.items.map(i => i.stash_id);
-    const { data: allStashData, error: stashError } = await supabase
-      .from('fighter_equipment')
-      .select(`
-        id,
-        gang_id,
-        equipment_id,
-        custom_equipment_id,
-        purchase_cost,
-        is_master_crafted,
-        granted_by_equipment_id,
-        equipment:equipment_id (equipment_category, stash_only),
-        granted_fighters:fighter_exotic_beasts!fk_fighter_equipment_cascade (fighter_pet_id)
-      `)
-      .in('id', stashIds)
-      .eq('gang_stash', true);
-
-    if (stashError || !allStashData || allStashData.length === 0) {
-      throw new Error('No valid stash items found');
+    if (new Set(stashIds).size !== stashIds.length) {
+      throw new Error('Each stash item can only be moved once');
     }
 
-    const stashDataMap = new Map(allStashData.map(s => [s.id, s]));
+    // Every signed-in user may read these tables, so they are read with no claims.
+    // The writes run as the user, so the RLS policies decide who may move the items.
+    const db = getAppDb();
+    const [stashRows, fighter, vehicle, lockedInTrade] = await Promise.all([
+      // The items, their names and weapon profiles, and the beasts they come with
+      // (with the beasts' own gear, whose value moves with them)
+      db.query.fighterEquipment.findMany({
+        columns: {
+          id: true,
+          gang_id: true,
+          equipment_id: true,
+          custom_equipment_id: true,
+          purchase_cost: true,
+          is_master_crafted: true,
+          granted_by_equipment_id: true,
+        },
+        where: (row, { and, eq, inArray }) => and(inArray(row.id, stashIds), eq(row.gang_stash, true)),
+        with: {
+          equipment: {
+            columns: { equipment_name: true, equipment_category: true, stash_only: true },
+            with: {
+              weapon_profiles: {
+                columns: { ...WEAPON_PROFILE_COLUMNS, equipment_id: true },
+                orderBy: (row, { asc }) => [sql`${row.sort_order} asc nulls last`, asc(row.profile_name)],
+              },
+            },
+          },
+          custom_equipment: { columns: { equipment_name: true } },
+          granted_fighters: {
+            columns: { fighter_pet_id: true },
+            with: { pet: { columns: STATUS_COLUMNS, with: { fighter_equipment: { columns: { purchase_cost: true } } } } },
+          },
+        },
+      }),
+      params.fighter_id
+        ? db.query.fighters.findFirst({
+            columns: { gang_id: true, fighter_pet_id: true, ...STATUS_COLUMNS },
+            where: (row, { eq }) => eq(row.id, params.fighter_id!),
+            with: {
+              gang: { columns: { user_id: true } },
+              ...BEAST_OWNER_STATUS,
+            },
+          })
+        : undefined,
+      params.vehicle_id
+        ? db.query.vehicles.findFirst({
+            columns: { gang_id: true, fighter_id: true },
+            where: (row, { eq }) => eq(row.id, params.vehicle_id!),
+            with: { gang: { columns: { user_id: true } }, fighter: { columns: STATUS_COLUMNS } },
+          })
+        : undefined,
+      equipmentLockedInTrade(supabase, stashIds),
+    ]);
 
-    // Validate all items exist
+    if (stashRows.length === 0) {
+      throw new Error('No valid stash items found');
+    }
+    const stashById = new Map(stashRows.map(s => [s.id, s]));
     for (const item of params.items) {
-      if (!stashDataMap.has(item.stash_id)) {
+      if (!stashById.has(item.stash_id)) {
         throw new Error(`Stash item with ID ${item.stash_id} not found`);
       }
     }
-    if (await equipmentLockedInTrade(supabase, stashIds)) {
+    if (lockedInTrade) {
       throw new Error(EQUIPMENT_LOCKED_IN_TRADE);
     }
 
-    // Use first item's gang_id (all must belong to same gang)
-    const gangId = allStashData[0].gang_id;
-    for (const s of allStashData) {
-      if (s.gang_id !== gangId) {
-        throw new Error('All stash items must belong to the same gang');
-      }
+    // All items must belong to one gang, the target's
+    const gangId = stashRows[0].gang_id!;
+    if (stashRows.some(s => s.gang_id !== gangId)) {
+      throw new Error('All stash items must belong to the same gang');
     }
 
-    // Validate target belongs to same gang and check its active status (once)
-    let fighterOwnerId: string | null = null;
-    let costTarget: FighterCostTarget = 'none';
-    let vehicleFighterId: string | null = null;
-    /** From the fighters row below; undefined means "unknown" and falls back to a lookup. */
-    let fighterPetId: string | null | undefined;
-
+    let costTarget: FighterCostTarget;
     if (params.fighter_id) {
-      const { data: fighter, error: fighterError } = await supabase
-        .from('fighters')
-        .select(`gang_id, user_id, fighter_pet_id, ${RATING_STATUS_COLUMNS}`)
-        .eq('id', params.fighter_id)
-        .single();
-
-      if (fighterError || !fighter) throw new Error('Fighter not found');
+      if (!fighter) throw new Error('Fighter not found');
       if (fighter.gang_id !== gangId) throw new Error('Fighter does not belong to the same gang');
-      fighterOwnerId = fighter.user_id;
-      fighterPetId = fighter.fighter_pet_id ?? null;
-      costTarget = fighterCostTarget(fighter);
-    } else if (params.vehicle_id) {
-      const { data: vehicle, error: vehicleError } = await supabase
-        .from('vehicles')
-        .select('gang_id, fighter_id, fighters (killed, retired, enslaved, captured)')
-        .eq('id', params.vehicle_id)
-        .single();
-
-      if (vehicleError || !vehicle) throw new Error('Vehicle not found');
+      costTarget = fighterRowCostTarget(fighter);
+    } else {
+      if (!vehicle) throw new Error('Vehicle not found');
       if (vehicle.gang_id !== gangId) throw new Error('Vehicle does not belong to the same gang');
-      vehicleFighterId = vehicle.fighter_id;
-      costTarget = vehicleCostTarget(vehicle.fighters as FighterStatus | null);
-
-      const { data: gang, error: gangError } = await supabase
-        .from('gangs')
-        .select('user_id')
-        .eq('id', gangId)
-        .single();
-
-      if (gangError || !gang) throw new Error('Gang not found');
-      fighterOwnerId = gang.user_id;
+      costTarget = vehicleCostTarget(vehicle.fighter);
     }
+    const gangOwnerId = (fighter ?? vehicle)?.gang?.user_id;
+    const vehicleFighterId = vehicle?.fighter_id ?? null;
+    /** null only when the row says the fighter is not a pet; undefined falls back to a lookup. */
+    const fighterPetId = fighter ? fighter.fighter_pet_id ?? null : undefined;
 
-    if (!fighterOwnerId) throw new Error('Could not determine equipment owner');
-
-    // Separate items into pass1 (no batch dependency) and pass2 (depends on batch item)
+    // Which items can move. An item whose target is in the same batch moves only
+    // if that target does, so those come second.
     const batchStashIds = new Set(stashIds);
-    const pass1Items: MoveFromStashItem[] = [];
-    const pass2Items: MoveFromStashItem[] = [];
+    const dependsOnBatch = (item: MoveFromStashItem) =>
+      !!item.equipment_target && batchStashIds.has(item.equipment_target.target_equipment_id);
+    const ordered = [...params.items.filter(i => !dependsOnBatch(i)), ...params.items.filter(dependsOnBatch)];
 
-    for (const item of params.items) {
-      if (item.equipment_target && batchStashIds.has(item.equipment_target.target_equipment_id)) {
-        pass2Items.push(item);
+    const errors = new Map<string, string>();
+    const moving: MoveFromStashItem[] = [];
+    for (const item of ordered) {
+      const stashData = stashById.get(item.stash_id)!;
+      if (dependsOnBatch(item) && !moving.some(m => m.stash_id === item.equipment_target!.target_equipment_id)) {
+        errors.set(item.stash_id, 'Target weapon from batch failed to move');
+      } else if (!stashData.equipment_id && !stashData.custom_equipment_id) {
+        errors.set(item.stash_id, 'Item has neither equipment_id nor custom_equipment_id');
+      } else if (
+        // A stash-only item, or one that keeps its fighter in the stash (the Trazior Pattern Sentry Gun), stays there
+        stashData.equipment?.stash_only ||
+        (!isBeastWargear(stashData.equipment?.equipment_category) && stashData.granted_fighters.length > 0)
+      ) {
+        errors.set(item.stash_id, 'This item stays in the gang stash');
       } else {
-        pass1Items.push(item);
+        moving.push(item);
       }
     }
 
-    // Process items and collect results
-    const itemResults: MoveFromStashItemResult[] = [];
-    const stashIdToRealId = new Map<string, string>();
-    let totalEquipmentValue = 0;
-    const allAffectedBeastIds: string[] = [];
-    let hasAppliedEffects = false;
-    let hasExoticBeastEquipment = false;
-    let fighterSubtypes: string[] | undefined;
-    const grantedSkills: GrantedSkill[] = [];
+    // Catalog items bring their effects; custom ones have none
+    const isCatalogItem = (item: MoveFromStashItem) => {
+      const stashData = stashById.get(item.stash_id)!;
+      return !stashData.custom_equipment_id && !!stashData.equipment_id;
+    };
+    const catalogItems = moving.filter(isCatalogItem);
+    const upgradeItems = params.fighter_id ? moving.filter(i => i.equipment_target) : [];
+    // A beast's owner becomes the fighter it moves to
+    const beastItems = params.fighter_id ? catalogItems.filter(i => stashById.get(i.stash_id)!.granted_fighters.length > 0) : [];
 
-    const processItem = async (item: MoveFromStashItem): Promise<MoveFromStashItemResult> => {
-      const stashData = stashDataMap.get(item.stash_id)!;
-      const isCustomEquipment = !!stashData.custom_equipment_id;
-
-      if (!stashData.equipment_id && !stashData.custom_equipment_id) {
-        return { stash_id: item.stash_id, success: false, error: 'Item has neither equipment_id nor custom_equipment_id' };
-      }
-      // A stash-only item, or one that keeps its fighter in the stash (the Trazior Pattern Sentry Gun), stays there
-      const equipment = (stashData as any).equipment;
-      if (equipment?.stash_only || (!isBeastWargear(equipment?.equipment_category) && stashData.granted_fighters.length > 0)) {
-        return { stash_id: item.stash_id, success: false, error: 'This item stays in the gang stash' };
-      }
-
-      // Move equipment from stash
-      const { data: equipmentData, error: updateError } = await supabase
-        .from('fighter_equipment')
-        .update({
+    // The items, their effects and upgrades, and their beasts' new owner are saved together
+    const written = moving.length === 0 ? null : await withUserWrite(user.id, async (tx) => {
+      const movingIds = moving.map(i => i.stash_id);
+      // Granted equipment moved without the item that granted it no longer goes with it
+      const unlinkIds = movingIds.filter(id => {
+        const grantedBy = stashById.get(id)!.granted_by_equipment_id;
+        return grantedBy && !batchStashIds.has(grantedBy);
+      });
+      const moved = await tx
+        .update(fighterEquipment)
+        .set({
           fighter_id: params.fighter_id || null,
           vehicle_id: params.vehicle_id || null,
           gang_stash: false,
-          // Granted equipment moved without the item that granted it no longer goes with it
-          ...(stashData.granted_by_equipment_id && !batchStashIds.has(stashData.granted_by_equipment_id)
-            && { granted_by_equipment_id: null })
+          ...(unlinkIds.length > 0 && {
+            granted_by_equipment_id: sql`case when ${inArray(fighterEquipment.id, unlinkIds)} then null else ${fighterEquipment.granted_by_equipment_id} end`,
+          }),
         })
-        .eq('id', item.stash_id)
-        .select('id')
-        .single();
+        .where(inArray(fighterEquipment.id, movingIds))
+        .returning({ id: fighterEquipment.id });
+      if (moved.length !== movingIds.length) throw new Error('Failed to move the equipment');
 
-      if (updateError || !equipmentData) {
-        return { stash_id: item.stash_id, success: false, error: `Failed to move: ${updateError?.message || 'No data returned'}` };
-      }
+      // Each catalog item's fixed effects plus the ones picked from its selectable ones,
+      // and each upgrade's effect on its target
+      const equipmentIds = [...new Set(catalogItems.map(i => stashById.get(i.stash_id)!.equipment_id!))];
+      const typeIds = [
+        ...catalogItems.flatMap(i => i.selected_effect_ids ?? []),
+        ...upgradeItems.map(i => i.equipment_target!.effect_type_id),
+      ];
+      const effectTypes = equipmentIds.length + typeIds.length === 0 ? [] : await readEffectTypes(tx, or(
+        equipmentIds.length > 0 ? inArray(sql`${fighterEffectTypes.type_specific_data}->>'equipment_id'`, equipmentIds) : undefined,
+        typeIds.length > 0 ? inArray(fighterEffectTypes.id, typeIds) : undefined,
+      ));
 
-      // Apply equipment effects
-      const appliedEffects: (InsertedEffect & { target_equipment_id?: string })[] = [];
-      let effectsCreditsDelta = 0;
-
-      if ((params.fighter_id || params.vehicle_id) && !isCustomEquipment && stashData.equipment_id) {
-        try {
-          const equipmentId = stashData.equipment_id;
+      const plan = [
+        ...catalogItems.flatMap(item => {
+          const equipmentId = stashById.get(item.stash_id)!.equipment_id;
           const selectedIds = item.selected_effect_ids ?? [];
-          const added = await withUserWrite(user.id, async (tx) => {
-            // The item's fixed effects plus the ones picked from its selectable ones
-            const effectTypes = (await readEffectTypes(tx, or(
-              sql`${fighterEffectTypes.type_specific_data}->>'equipment_id' = ${equipmentId}`,
-              selectedIds.length > 0 ? inArray(fighterEffectTypes.id, selectedIds) : undefined,
-            ))).filter((effectType) => {
-              const selection = (effectType.type_specific_data as TypeSpecificData | null)?.effect_selection;
-              return selectedIds.includes(effectType.id) || (selection !== 'single_select' && selection !== 'multiple_select');
-            });
-
-            const effects = await insertEffectsFromTypes(tx, effectTypes.map((effectType) => ({
-              effectType,
-              fighterId: params.fighter_id || null,
-              vehicleId: params.vehicle_id || null,
-              fighterEquipmentId: equipmentData.id,
-            })));
-            const skillNames = params.fighter_id ? await grantedSkillNames(tx, effects) : [];
-            return { effects, skillNames };
-          });
-
-          if (added.effects.length > 0) {
-            fighterSubtypes = await syncSubtypeGrants(supabase, params.fighter_id, { granted: added.effects }) ?? fighterSubtypes;
-            grantedSkills.push(...added.skillNames);
-            appliedEffects.push(...added.effects);
-            effectsCreditsDelta += added.effects.reduce(
-              (sum, effect) => sum + ((effect.type_specific_data as TypeSpecificData | null)?.credits_increase || 0),
-              0
-            );
-          }
-        } catch (error) {
-          console.error(`Failed to apply effects for ${item.stash_id}:`, error);
-        }
-      }
-
-      // Handle equipment-to-equipment upgrades
-      if (item.equipment_target && params.fighter_id) {
-        try {
-          const { target_equipment_id, effect_type_id } = item.equipment_target;
-          const effect = await withUserWrite(user.id, (tx) =>
-            insertEquipmentEffect(tx, {
-              effectTypeId: effect_type_id,
-              fighterId: params.fighter_id!,
-              vehicleId: null,
-              fighterEquipmentId: equipmentData.id,
-              targetEquipmentId: target_equipment_id,
-              checkDuplicate: true,
+          return effectTypes
+            .filter(effectType => {
+              const data = effectType.type_specific_data as TypeSpecificData | null;
+              const selectable = data?.effect_selection === 'single_select' || data?.effect_selection === 'multiple_select';
+              return selectedIds.includes(effectType.id) || (data?.equipment_id === equipmentId && !selectable);
             })
-          );
-          appliedEffects.push({ ...effect, target_equipment_id });
-        } catch (error) {
-          console.error('Failed to apply equipment upgrade effect:', error);
-        }
+            .map(effectType => ({ stashId: item.stash_id, targetEquipmentId: undefined, effectType }));
+        }),
+        ...upgradeItems.map(item => {
+          const { target_equipment_id, effect_type_id } = item.equipment_target!;
+          const effectType = effectTypes.find(type => type.id === effect_type_id);
+          if (!effectType) throw new Error('The provided fighter effect type ID does not exist');
+          return { stashId: item.stash_id, targetEquipmentId: target_equipment_id, effectType };
+        }),
+      ];
+
+      const effects = await insertEffectsFromTypes(tx, plan.map(({ stashId, targetEquipmentId, effectType }) => ({
+        effectType,
+        fighterId: params.fighter_id || null,
+        vehicleId: params.vehicle_id || null,
+        fighterEquipmentId: stashId,
+        targetEquipmentId,
+      })));
+      const skillNames = params.fighter_id ? await grantedSkillNames(tx, effects) : [];
+
+      if (beastItems.length > 0) {
+        await tx
+          .update(fighterExoticBeasts)
+          .set({ fighter_owner_id: params.fighter_id })
+          .where(inArray(fighterExoticBeasts.fighter_equipment_id, beastItems.map(i => i.stash_id)));
       }
 
-      // Fetch weapon profiles
-      let weaponProfiles: any[] = [];
-      if (!isCustomEquipment && stashData.equipment_id) {
-        const { data: profiles, error: profilesError } = await supabase
-          .from('weapon_profiles')
-          .select(`
-            id,
-            profile_name,
-            range_short,
-            range_long,
-            acc_short,
-            acc_long,
-            strength,
-            damage,
-            lethality,
-            ap,
-            ammo,
-            traits,
-            equipment_id,
-            created_at,
-            weapon_group_id
-          `)
-          .eq('equipment_id', stashData.equipment_id);
+      return { steps: plan.map((step, index) => ({ ...step, effect: effects[index] })), skillNames };
+    });
 
-        if (!profilesError && profiles) {
-          weaponProfiles = profiles.map(profile => ({
-            ...profile,
-            is_master_crafted: stashData.is_master_crafted || false
-          }));
-        }
-      }
+    const applied = written?.steps ?? [];
+    const grantedSkills: GrantedSkill[] = written?.skillNames ?? [];
+    // An upgrade's effect changes its target, not the item, so only the items' own effects grant subtypes and cost
+    const itemEffects = applied.filter(step => !step.targetEquipmentId).map(step => step.effect);
+    const fighterSubtypes = itemEffects.length > 0
+      ? await syncSubtypeGrants(supabase, params.fighter_id, { granted: itemEffects })
+      : undefined;
 
-      // Beast equipment cost
-      let beastEquipmentCost = 0;
-      let beastOwnershipData: any[] | null = null;
-      const isExoticBeast = isBeastWargear((stashData as any).equipment?.equipment_category);
-
-      if (params.fighter_id && !isCustomEquipment && stashData.equipment_id && isExoticBeast) {
-        hasExoticBeastEquipment = true;
-        const { data } = await supabase
-          .from('fighter_exotic_beasts')
-          .select(`
-            id, fighter_pet_id,
-            fighters!fighter_pet_id!inner (
-              fighter_equipment!fighter_id (purchase_cost)
-            )
-          `)
-          .eq('fighter_equipment_id', item.stash_id)
-          .eq('fighters.killed', false)
-          .eq('fighters.retired', false)
-          .eq('fighters.enslaved', false)
-          .eq('fighters.captured', false);
-
-        beastOwnershipData = data;
-        if (data && data.length > 0) {
-          beastEquipmentCost = data.reduce((sum: number, beast: any) => {
-            const equipCost = (beast.fighters?.fighter_equipment as any[])?.reduce(
-              (s: number, eq: any) => s + (eq.purchase_cost || 0), 0
-            ) || 0;
-            return sum + equipCost;
-          }, 0);
-        }
-      }
-
-      // Accumulate financial deltas
-      const itemPurchaseCost = stashData.purchase_cost || 0;
-      totalEquipmentValue += itemPurchaseCost + effectsCreditsDelta + beastEquipmentCost;
-
-      // Beast ownership updates
-      if (params.fighter_id && !isCustomEquipment && stashData.equipment_id) {
-        let ownershipData = beastOwnershipData;
-        if (!ownershipData) {
-          const { data } = await supabase
-            .from('fighter_exotic_beasts')
-            .select('id, fighter_pet_id')
-            .eq('fighter_equipment_id', item.stash_id);
-          ownershipData = data;
-        }
-
-        if (ownershipData && ownershipData.length > 0) {
-          await supabase
-            .from('fighter_exotic_beasts')
-            .update({ fighter_owner_id: params.fighter_id })
-            .eq('fighter_equipment_id', item.stash_id);
-
-          ownershipData.forEach((b: any) => allAffectedBeastIds.push(b.fighter_pet_id));
-        }
-      }
-
-      if (appliedEffects.length > 0) hasAppliedEffects = true;
-
-      stashIdToRealId.set(item.stash_id, equipmentData.id);
-
-      return {
-        stash_id: item.stash_id,
-        success: true,
-        equipment_id: equipmentData.id,
-        weapon_profiles: weaponProfiles,
-        applied_effects: appliedEffects.length > 0 ? appliedEffects : undefined
-      };
-    }
-
-    // Pass 1: items without batch dependencies
-    for (const item of pass1Items) {
-      const result = await processItem(item);
-      itemResults.push(result);
-    }
-
-    // Pass 2: items that depend on batch weapons — resolve temp IDs
-    for (const item of pass2Items) {
-      if (item.equipment_target) {
-        const realId = stashIdToRealId.get(item.equipment_target.target_equipment_id);
-        if (!realId) {
-          itemResults.push({
-            stash_id: item.stash_id,
-            success: false,
-            error: 'Target weapon from batch failed to move'
-          });
-          continue;
-        }
-        item.equipment_target = {
-          ...item.equipment_target,
-          target_equipment_id: realId
-        };
-      }
-      const result = await processItem(item);
-      itemResults.push(result);
-    }
+    // A beast's gear counts while the beast is active
+    const beastGearCost = (item: MoveFromStashItem) => {
+      const stashData = stashById.get(item.stash_id)!;
+      if (!params.fighter_id || !isCatalogItem(item) || !isBeastWargear(stashData.equipment?.equipment_category)) return 0;
+      return stashData.granted_fighters
+        .filter(beast => beast.pet && !beast.pet.killed && !beast.pet.retired && !beast.pet.enslaved && !beast.pet.captured)
+        .reduce((sum, beast) => sum + beast.pet!.fighter_equipment.reduce((s, item) => s + (item.purchase_cost || 0), 0), 0);
+    };
+    const totalEquipmentValue = moving.reduce((sum, item) => sum + (stashById.get(item.stash_id)!.purchase_cost || 0) + beastGearCost(item), 0)
+      + itemEffects.reduce((sum, effect) => sum + ((effect.type_specific_data as TypeSpecificData | null)?.credits_increase || 0), 0);
+    const affectedBeastIds = beastItems.flatMap(i => stashById.get(i.stash_id)!.granted_fighters.map(beast => beast.fighter_pet_id!));
 
     // Single financial update: the items leave stash value and join the fighter's cost
     const financialResult = await updateGangFinancials(supabase, {
@@ -407,82 +298,37 @@ export async function moveEquipmentFromStash(params: MoveFromStashParams): Promi
       stashValueDelta: -totalEquipmentValue
     });
 
-    const updatedGangWealth = financialResult.newValues?.wealth;
-
-    // Rating comes straight from the financials update (fresh by
-    // construction — no cache read mid-mutation)
-    const updatedGangRating: number | undefined = financialResult.newValues?.rating;
-
     // Single cache invalidation pass
     if (params.fighter_id) {
       invalidateFighter(params.fighter_id, gangId);
-      if (hasAppliedEffects) {
-        invalidateFighter(params.fighter_id, gangId);
-      }
-      if (hasExoticBeastEquipment) {
+      if (catalogItems.some(i => isBeastWargear(stashById.get(i.stash_id)!.equipment?.equipment_category))) {
         revalidateTag(TAGS.fighter(params.fighter_id), { expire: 0 });
       }
       await invalidateBeastOwnerCache(params.fighter_id, gangId, supabase, fighterPetId);
     }
-
     if (vehicleFighterId) {
-      invalidateFighter(vehicleFighterId, gangId); invalidateGangFinancials(gangId);
+      invalidateFighter(vehicleFighterId, gangId);
+      invalidateGangFinancials(gangId);
     }
-
     invalidateGangStash(gangId);
     invalidateGang(gangId);
-
-    if (fighterOwnerId) {
-      invalidateUser(fighterOwnerId);
+    if (gangOwnerId) {
+      invalidateUser(gangOwnerId);
     }
+    affectedBeastIds.forEach(beastId => invalidateFighter(beastId, gangId));
 
-    if (allAffectedBeastIds.length > 0) {
-      allAffectedBeastIds.forEach(beastId => {
-        invalidateFighter(beastId, gangId);
-      });
-    }
-
-    // Log batch move as a single entry
-    const successItems = params.items.filter(i => itemResults.find(r => r.stash_id === i.stash_id)?.success);
-    if (successItems.length > 0) {
+    // Log the batch as a single entry
+    if (moving.length > 0) {
       try {
-        const equipmentNames: string[] = [];
-        let totalPurchaseCost = 0;
-
-        const standardIds = successItems.map(i => stashDataMap.get(i.stash_id)!).filter(s => s.equipment_id).map(s => s.equipment_id);
-        const customIds = successItems.map(i => stashDataMap.get(i.stash_id)!).filter(s => !s.equipment_id && s.custom_equipment_id).map(s => s.custom_equipment_id);
-
-        const nameMap = new Map<string, string>();
-
-        if (standardIds.length > 0) {
-          const { data: equipment } = await supabase
-            .from('equipment')
-            .select('id, equipment_name')
-            .in('id', standardIds);
-          equipment?.forEach(e => nameMap.set(e.id, e.equipment_name));
-        }
-
-        if (customIds.length > 0) {
-          const { data: customEquipment } = await supabase
-            .from('custom_equipment')
-            .select('id, equipment_name')
-            .in('id', customIds);
-          customEquipment?.forEach(e => nameMap.set(e.id, e.equipment_name));
-        }
-
-        for (const item of successItems) {
-          const stashData = stashDataMap.get(item.stash_id)!;
-          const lookupId = stashData.equipment_id || stashData.custom_equipment_id;
-          equipmentNames.push(nameMap.get(lookupId) || 'Unknown Equipment');
-          totalPurchaseCost += stashData.purchase_cost || 0;
-        }
-
         await logEquipmentAction({
           gang_id: gangId,
           fighter_id: params.fighter_id,
           vehicle_id: params.vehicle_id,
-          equipment_name: equipmentNames.join(', '),
-          purchase_cost: totalPurchaseCost,
+          equipment_name: moving.map(i => {
+            const stashData = stashById.get(i.stash_id)!;
+            return stashData.equipment?.equipment_name || stashData.custom_equipment?.equipment_name || 'Unknown Equipment';
+          }).join(', '),
+          purchase_cost: moving.reduce((sum, i) => sum + (stashById.get(i.stash_id)!.purchase_cost || 0), 0),
           action_type: 'moved_from_stash',
           user_id: user.id,
           oldCredits: financialResult.oldValues?.credits,
@@ -497,14 +343,29 @@ export async function moveEquipmentFromStash(params: MoveFromStashParams): Promi
       }
     }
 
-    const anySuccess = itemResults.some(r => r.success);
+    const itemResults: MoveFromStashItemResult[] = ordered.map(item => {
+      const error = errors.get(item.stash_id);
+      if (error) return { stash_id: item.stash_id, success: false, error };
+      const stashData = stashById.get(item.stash_id)!;
+      const appliedEffects = applied
+        .filter(step => step.stashId === item.stash_id)
+        .map(step => step.targetEquipmentId ? { ...step.effect, target_equipment_id: step.targetEquipmentId } : step.effect);
+      return {
+        stash_id: item.stash_id,
+        success: true,
+        equipment_id: item.stash_id,
+        weapon_profiles: (isCatalogItem(item) ? stashData.equipment?.weapon_profiles ?? [] : [])
+          .map(profile => ({ ...profile, is_master_crafted: stashData.is_master_crafted || false })),
+        applied_effects: appliedEffects.length > 0 ? appliedEffects : undefined
+      };
+    });
 
     return {
-      success: anySuccess,
+      success: moving.length > 0,
       item_results: itemResults,
-      updated_gang_rating: updatedGangRating,
-      updated_gang_wealth: updatedGangWealth,
-      ...(allAffectedBeastIds.length > 0 && { affected_beast_ids: allAffectedBeastIds }),
+      updated_gang_rating: financialResult.newValues?.rating,
+      updated_gang_wealth: financialResult.newValues?.wealth,
+      ...(affectedBeastIds.length > 0 && { affected_beast_ids: affectedBeastIds }),
       ...(fighterSubtypes && { fighter_subtypes: fighterSubtypes }),
       ...(grantedSkills.length > 0 && { granted_skills: grantedSkills })
     };
@@ -514,7 +375,7 @@ export async function moveEquipmentFromStash(params: MoveFromStashParams): Promi
     return {
       success: false,
       item_results: [],
-      error: error instanceof Error ? error.message : 'An unknown error occurred'
+      error: clientErrorMessage(error, 'Failed to move the equipment')
     };
   }
 }

@@ -3,7 +3,24 @@
 import { fighterLockedInTradeNote } from '@/types/campaign-trade';
 import { TAGS, invalidateGang, invalidateFighter, invalidateGangOverview, invalidateGangCampaignMembership, invalidateGangFinancials, invalidateCampaignResources } from '@/utils/cache-tags';
 import { createClient } from "@/utils/supabase/server";
-import { clientErrorMessage, withUserWrite } from '@/utils/db/client';
+import { and, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { clientErrorMessage, getAppDb, withUserWrite, type AppDb, type AppTx } from '@/utils/db/client';
+import {
+  campaignGangResources,
+  campaignGangs,
+  campaigns,
+  campaignTradeItems,
+  campaignTypeResources,
+  editions,
+  fighterEffects,
+  fighterEffectTypes,
+  fighterEquipment,
+  fighterExoticBeasts,
+  fighters,
+  fighterSkillAccessOverride,
+  fighterSubtypes,
+  gangs,
+} from '@/utils/db/schema';
 import { insertFighterInjury, insertStatAdjustments } from '@/utils/fighter-effect-inserts';
 
 import { revalidateTag } from 'next/cache';
@@ -15,7 +32,7 @@ import { countsTowardRating, hasKilledStatusFlag } from '@/utils/fighter-status'
 import { updateGangFinancials, updateGangRatingSimple, GangFinancialUpdateResult } from '@/utils/gang-rating-and-wealth';
 import { insertFighterOoaRecords } from './fighter-ooa-records';
 import { allowsMultipleSubtypes, hasStartingXp, namedTypeKeepsSubtypes } from '@/types/edition';
-import { resolveFighterEditionSlug } from '@/utils/fighter-subtype-grants';
+import { fighterEditionSlug } from '@/utils/fighter-subtype-grants';
 import { shouldClearSpecialisationForSubtypes } from '@/utils/keepTypePromotionN26';
 import { assertArchetypeAssignable } from '@/utils/assertArchetypeAssignable';
 import { mapArchetypeSkillAccessToOverrides } from '@/utils/archetypeEligibility';
@@ -25,48 +42,17 @@ import { gangEditionSlug } from '@/types/edition';
 import { invalidateBeastOwnerCache } from '@/utils/exotic-beasts';
 import { xpAfterStartingXpChange } from '@/utils/advancementRanks';
 
-async function getKilledStatusEffects(supabase: any, fighterId: string) {
-  const { data: effects, error } = await supabase
-    .from('fighter_effects')
-    .select('id, effect_name, type_specific_data')
-    .eq('fighter_id', fighterId);
+// Every signed-in user may read these tables, so they are read with no claims.
+// The writes run as the user, so the tables' RLS policies decide who may make them.
 
-  if (error) throw error;
-
-  return (effects || []).filter((effect: any) => hasKilledStatusFlag(effect.type_specific_data));
+/** Effects that came with the fighter's death, removed when it comes back */
+async function readKilledStatusEffects(db: AppDb, fighterId: string) {
+  const effects = await db
+    .select({ id: fighterEffects.id, effect_name: fighterEffects.effect_name, type_specific_data: fighterEffects.type_specific_data })
+    .from(fighterEffects)
+    .where(eq(fighterEffects.fighter_id, fighterId));
+  return effects.filter((effect) => hasKilledStatusFlag(effect.type_specific_data));
 }
-
-async function deleteKilledStatusEffects(
-  supabase: any,
-  fighterId: string,
-  gangId: string,
-  fighterName: string
-): Promise<{ removedCount: number }> {
-  const killedStatusEffects = await getKilledStatusEffects(supabase, fighterId);
-
-  for (const effect of killedStatusEffects) {
-    // Granted skills go with the effect (fighter_skills.fighter_effect_id cascade)
-    const { error: deleteError } = await supabase
-      .from('fighter_effects')
-      .delete()
-      .eq('id', effect.id);
-
-    if (deleteError) throw deleteError;
-
-    await logFighterRecovery({
-      gang_id: gangId,
-      fighter_id: fighterId,
-      fighter_name: fighterName,
-      recovery_type: 'injury_removed',
-      recovered_from: effect.effect_name
-    });
-  }
-
-  return {
-    removedCount: killedStatusEffects.length
-  };
-}
-
 interface EditFighterStatusParams {
   fighter_id: string;
   action: 'kill' | 'retire' | 'sell' | 'release' | 'rescue' | 'starve' | 'recover' | 'capture' | 'delete';
@@ -114,22 +100,19 @@ function normalizeFighterSubtypeNames(subtypes: string[]): string[] {
 }
 
 
+/** editionSlug is nullable: an unresolved edition is legacy N23, not a failure */
 async function validateFighterSubtypesForUpdate(
-  supabase: any,
-  fighterId: string,
+  editionSlug: string | null,
   subtypes: string[],
   currentSubtypes?: string[] | null
 ): Promise<
-  // Nullable: an unresolved edition is legacy N23, not a failure
-  | { ok: true; subtypes: string[]; editionSlug: string | null }
+  | { ok: true; subtypes: string[] }
   | { ok: false; error: string }
 > {
   const normalized = normalizeFighterSubtypeNames(subtypes);
   const previous = normalizeFighterSubtypeNames(
     Array.isArray(currentSubtypes) ? currentSubtypes : []
   );
-
-  const editionSlug = await resolveFighterEditionSlug(supabase, fighterId);
 
   // N23 cannot wipe a non-empty list. N26 may store [].
   // allowsMultipleSubtypes(null) is false, so an unresolved edition keeps the
@@ -152,16 +135,13 @@ async function validateFighterSubtypesForUpdate(
 
   // No edition means no catalog to check against; legacy rows keep their names.
   if (editionSlug && normalized.length > 0) {
-    const { data: catalog, error: catalogError } = await supabase
-      .from('fighter_subtypes')
-      .select('subtype_name, editions!inner ( slug )')
-      .eq('editions.slug', editionSlug);
+    const catalog = await getAppDb()
+      .select({ subtype_name: fighterSubtypes.subtype_name })
+      .from(fighterSubtypes)
+      .innerJoin(editions, eq(editions.id, fighterSubtypes.edition_id))
+      .where(eq(editions.slug, editionSlug));
 
-    if (catalogError) {
-      return { ok: false, error: 'Failed to validate fighter subtypes.' };
-    }
-
-    const validNames = new Set((catalog ?? []).map((row: { subtype_name: string }) => row.subtype_name));
+    const validNames = new Set(catalog.map((row) => row.subtype_name));
     // Names the fighter already carries are grandfathered — 133 fighters hold
     // alliance-crew subtypes that were never rows in fighter_subtypes.
     const unknown = normalized.filter(
@@ -175,8 +155,9 @@ async function validateFighterSubtypesForUpdate(
     }
   }
 
-  return { ok: true, subtypes: normalized, editionSlug };
+  return { ok: true, subtypes: normalized };
 }
+
 
 interface EditFighterResult {
   success: boolean;
@@ -207,70 +188,58 @@ interface EditFighterResult {
   };
 }
 
-async function fighterLockedInTrade(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  fighterId: string
-): Promise<boolean> {
-  const { data, error } = await supabase
-    .from('campaign_trade_items')
-    .select('id')
-    .eq('fighter_id', fighterId)
-    .eq('locked', true)
-    .limit(1)
-    .maybeSingle();
-  if (error) throw error;
-  return !!data;
-}
-
 export async function editFighterStatus(params: EditFighterStatusParams): Promise<EditFighterResult> {
   try {
     const supabase = await createClient();
-    
-    // Authenticate user (RLS handles permissions)
     const user = await getAuthenticatedUser(supabase);
-    
 
-    // Get fighter information (RLS will handle permissions)
-    const { data: fighter, error: fighterError } = await supabase
-      .from('fighters')
-      .select(`
-        id,
-        fighter_name,
-        gang_id,
-        credits,
-        killed,
-        retired,
-        enslaved,
-        starved,
-        recovery,
-        captured,
-        captured_by_gang_id,
-        fighter_pet_id
-      `)
-      .eq('id', params.fighter_id)
-      .single();
+    const db = getAppDb();
+    const [fighter, [lockedInTrade]] = await Promise.all([
+      db.query.fighters.findFirst({
+        columns: {
+          id: true, fighter_name: true, gang_id: true, credits: true,
+          killed: true, retired: true, enslaved: true, starved: true, recovery: true, captured: true,
+          captured_by_gang_id: true, fighter_pet_id: true,
+        },
+        where: (row, { eq }) => eq(row.id, params.fighter_id),
+        with: { gang: { columns: { credits: true, rating: true, wealth: true } } },
+      }),
+      db
+        .select({ id: campaignTradeItems.id })
+        .from(campaignTradeItems)
+        .where(and(eq(campaignTradeItems.fighter_id, params.fighter_id), eq(campaignTradeItems.locked, true)))
+        .limit(1),
+    ]);
 
-    if (fighterError || !fighter) {
+    if (!fighter?.gang_id) {
       throw new Error('Fighter not found');
     }
-
-    if (await fighterLockedInTrade(supabase, params.fighter_id)) {
+    if (!fighter.gang) {
+      throw new Error('Gang not found');
+    }
+    if (lockedInTrade) {
       return { success: false, error: fighterLockedInTradeNote };
     }
 
-    // Get gang information
-    const { data: gang, error: gangError } = await supabase
-      .from('gangs')
-      .select('id, user_id, credits, rating, wealth')
-      .eq('id', fighter.gang_id)
-      .single();
-
-    if (gangError || !gang) {
-      throw new Error('Gang not found');
-    }
-
+    const gang = fighter.gang;
     const gangId = fighter.gang_id;
-    const gangCredits = gang.credits;
+    const fighterName = fighter.fighter_name ?? '';
+
+    /** Sets the fighter's columns, in `tx` when other writes go with it; `where` narrows the row */
+    const setFighter = async (
+      tx: AppTx | null,
+      values: Partial<typeof fighters.$inferInsert>,
+      where?: SQL
+    ) => {
+      const update = (t: AppTx) => t
+        .update(fighters)
+        .set({ ...values, updated_at: new Date().toISOString() })
+        .where(and(eq(fighters.id, params.fighter_id), where))
+        .returning();
+      const [updated] = await (tx ? update(tx) : withUserWrite(user.id, update));
+      if (!updated) throw new Error('Failed to update fighter');
+      return updated;
+    };
 
     // Helper to adjust rating and wealth by delta - uses centralized helper
     // Returns financial result for logging
@@ -292,6 +261,27 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
       }
     };
 
+    const logStatusChange = async (actionType: Parameters<typeof logFighterAction>[0]['action_type'], financialResult?: GangFinancialUpdateResult) => {
+      try {
+        await logFighterAction({
+          gang_id: gangId,
+          fighter_id: params.fighter_id,
+          fighter_name: fighterName,
+          action_type: actionType,
+          ...(financialResult && {
+            oldCredits: financialResult.oldValues?.credits,
+            oldRating: financialResult.oldValues?.rating,
+            oldWealth: financialResult.oldValues?.wealth,
+            newCredits: financialResult.newValues?.credits,
+            newRating: financialResult.newValues?.rating,
+            newWealth: financialResult.newValues?.wealth
+          })
+        });
+      } catch (logError) {
+        console.error(`Failed to log ${actionType}:`, logError);
+      }
+    };
+
     // Handle different actions
     switch (params.action) {
       case 'kill': {
@@ -299,9 +289,10 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
         const wasActive = countsTowardRating(fighter);
 
         const willBeKilled = !fighter.killed;
-        const killedStatusEffects = willBeKilled ? [] : await getKilledStatusEffects(supabase, params.fighter_id);
-        const removedKilledStatusEffectCredits = killedStatusEffects.reduce((sum: number, effect: any) => {
-          return sum + (effect.type_specific_data?.credits_increase || 0);
+        // Coming back removes the effects its death brought
+        const killedStatusEffects = willBeKilled ? [] : await readKilledStatusEffects(db, params.fighter_id);
+        const removedKilledStatusEffectCredits = killedStatusEffects.reduce((sum: number, effect) => {
+          return sum + ((effect.type_specific_data as { credits_increase?: number } | null)?.credits_increase || 0);
         }, 0);
 
         // Check if fighter WILL BE active (after kill toggle)
@@ -316,68 +307,32 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
         }
         // else: stayed inactive, delta = 0
 
-        const { data: updatedFighter, error: updateError } = await supabase
-          .from('fighters')
-          .update({
+        // Granted skills go with the effects (fighter_skills.fighter_effect_id cascade)
+        const updatedFighter = await withUserWrite(user.id, async (tx) => {
+          if (killedStatusEffects.length > 0) {
+            await tx.delete(fighterEffects).where(inArray(fighterEffects.id, killedStatusEffects.map((effect) => effect.id)));
+          }
+          return setFighter(tx, {
             killed: willBeKilled,
             recovery: willBeKilled ? false : fighter.recovery, // Clear recovery if killing
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', params.fighter_id)
-          .select()
-          .single();
-
-        if (updateError) throw updateError;
+          });
+        });
 
         const financialResult = await adjustRating(delta);
 
-        const removedKilledStatusEffects = !willBeKilled
-          ? await deleteKilledStatusEffects(supabase, params.fighter_id, gangId, fighter.fighter_name)
-          : { removedCount: 0 };
-
         invalidateFighter(params.fighter_id, gangId);
         await invalidateBeastOwnerCache(params.fighter_id, gangId, supabase, fighter.fighter_pet_id ?? null);
-        if (removedKilledStatusEffects.removedCount > 0) {
-          revalidateTag(TAGS.fighter(params.fighter_id), { expire: 0 });
-        }
 
-        // Log fighter status change
-        if (willBeKilled) {
-          try {
-            await logFighterAction({
-              gang_id: gangId,
-              fighter_id: params.fighter_id,
-              fighter_name: fighter.fighter_name,
-              action_type: 'fighter_killed',
-              oldCredits: financialResult.oldValues?.credits,
-              oldRating: financialResult.oldValues?.rating,
-              oldWealth: financialResult.oldValues?.wealth,
-              newCredits: financialResult.newValues?.credits,
-              newRating: financialResult.newValues?.rating,
-              newWealth: financialResult.newValues?.wealth
-            });
-          } catch (logError) {
-            console.error('Failed to log fighter killed:', logError);
-          }
-        } else {
-          try {
-            await logFighterAction({
-              gang_id: gangId,
-              fighter_id: params.fighter_id,
-              fighter_name: fighter.fighter_name,
-              action_type: 'fighter_resurrected',
-              oldCredits: financialResult.oldValues?.credits,
-              oldRating: financialResult.oldValues?.rating,
-              oldWealth: financialResult.oldValues?.wealth,
-              newCredits: financialResult.newValues?.credits,
-              newRating: financialResult.newValues?.rating,
-              newWealth: financialResult.newValues?.wealth
-            });
-          } catch (logError) {
-            console.error('Failed to log fighter resurrected:', logError);
-          }
+        for (const effect of killedStatusEffects) {
+          await logFighterRecovery({
+            gang_id: gangId,
+            fighter_id: params.fighter_id,
+            fighter_name: fighterName,
+            recovery_type: 'injury_removed',
+            recovered_from: effect.effect_name ?? ''
+          });
         }
-        
+        await logStatusChange(willBeKilled ? 'fighter_killed' : 'fighter_resurrected', financialResult);
 
         return {
           success: true,
@@ -385,9 +340,9 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
             fighter: updatedFighter,
             gang: {
               id: gangId,
-              credits: financialResult.newValues?.credits ?? gang.credits,
-              rating: financialResult.newValues?.rating ?? gang.rating,
-              wealth: financialResult.newValues?.wealth ?? gang.wealth
+              credits: financialResult.newValues?.credits ?? gang.credits ?? 0,
+              rating: financialResult.newValues?.rating ?? gang.rating ?? undefined,
+              wealth: financialResult.newValues?.wealth ?? gang.wealth ?? undefined
             }
           }
         };
@@ -411,59 +366,16 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
         }
         // else: stayed inactive, delta = 0
 
-        const { data: updatedFighter, error: updateError } = await supabase
-          .from('fighters')
-          .update({
-            retired: willBeRetired,
-            recovery: willBeRetired ? false : fighter.recovery, // Clear recovery if retiring
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', params.fighter_id)
-          .select()
-          .single();
-
-        if (updateError) throw updateError;
+        const updatedFighter = await setFighter(null, {
+          retired: willBeRetired,
+          recovery: willBeRetired ? false : fighter.recovery, // Clear recovery if retiring
+        });
 
         const financialResult = await adjustRating(delta);
         invalidateFighter(params.fighter_id, gangId);
         await invalidateBeastOwnerCache(params.fighter_id, gangId, supabase, fighter.fighter_pet_id ?? null);
 
-        // Log fighter status change
-        if (willBeRetired) {
-          try {
-            await logFighterAction({
-              gang_id: gangId,
-              fighter_id: params.fighter_id,
-              fighter_name: fighter.fighter_name,
-              action_type: 'fighter_retired',
-              oldCredits: financialResult.oldValues?.credits,
-              oldRating: financialResult.oldValues?.rating,
-              oldWealth: financialResult.oldValues?.wealth,
-              newCredits: financialResult.newValues?.credits,
-              newRating: financialResult.newValues?.rating,
-              newWealth: financialResult.newValues?.wealth
-            });
-          } catch (logError) {
-            console.error('Failed to log fighter retired:', logError);
-          }
-        } else {
-          try {
-            await logFighterAction({
-              gang_id: gangId,
-              fighter_id: params.fighter_id,
-              fighter_name: fighter.fighter_name,
-              action_type: 'fighter_unretired',
-              oldCredits: financialResult.oldValues?.credits,
-              oldRating: financialResult.oldValues?.rating,
-              oldWealth: financialResult.oldValues?.wealth,
-              newCredits: financialResult.newValues?.credits,
-              newRating: financialResult.newValues?.rating,
-              newWealth: financialResult.newValues?.wealth
-            });
-          } catch (logError) {
-            console.error('Failed to log fighter unretired:', logError);
-          }
-        }
+        await logStatusChange(willBeRetired ? 'fighter_retired' : 'fighter_unretired', financialResult);
 
         return {
           success: true,
@@ -480,19 +392,14 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
         const isActive = countsTowardRating(fighter);
         const delta = isActive ? -(await getEffectiveCost()) : 0;
 
-        // Update fighter to enslaved and add credits to gang
-        const { data: updatedFighter, error: fighterUpdateError } = await supabase
-          .from('fighters')
-          .update({ 
-            enslaved: true,
-            recovery: false, // Clear recovery when enslaving
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', params.fighter_id)
-          .select()
-          .single();
-
-        if (fighterUpdateError) throw fighterUpdateError;
+        // Enslave the fighter (clearing recovery) and touch the gang
+        const updatedFighter = await withUserWrite(user.id, async (tx) => {
+          const [updated] = await Promise.all([
+            setFighter(tx, { enslaved: true, recovery: false }),
+            tx.update(gangs).set({ last_updated: new Date().toISOString() }).where(eq(gangs.id, gangId)),
+          ]);
+          return updated;
+        });
 
         // Update credits, rating and wealth using centralized helper (credits delta is positive for sell)
         const financialResult = await adjustRating(delta, params.sell_value);
@@ -500,44 +407,21 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
         if (!financialResult.success) {
           throw new Error(financialResult.error || 'Failed to update gang financials');
         }
-        
-        // Update last_updated separately (not part of financials)
-        await supabase
-          .from('gangs')
-          .update({ last_updated: new Date().toISOString() })
-          .eq('id', gangId);
-        
-        const updatedGang = {
-          id: gangId,
-          credits: financialResult.newValues?.credits ?? 0
-        };
+
         invalidateFighter(params.fighter_id, gangId);
         invalidateGangFinancials(gangId);
         await invalidateBeastOwnerCache(params.fighter_id, gangId, supabase, fighter.fighter_pet_id ?? null);
 
-        // Log fighter enslaved
-        try {
-          await logFighterAction({
-            gang_id: gangId,
-            fighter_id: params.fighter_id,
-            fighter_name: fighter.fighter_name,
-            action_type: 'fighter_enslaved',
-            oldCredits: financialResult.oldValues?.credits,
-            oldRating: financialResult.oldValues?.rating,
-            oldWealth: financialResult.oldValues?.wealth,
-            newCredits: financialResult.newValues?.credits,
-            newRating: financialResult.newValues?.rating,
-            newWealth: financialResult.newValues?.wealth
-          });
-        } catch (logError) {
-          console.error('Failed to log fighter enslaved:', logError);
-        }
+        await logStatusChange('fighter_enslaved', financialResult);
 
         return {
           success: true,
           data: { 
             fighter: updatedFighter,
-            gang: updatedGang
+            gang: {
+              id: gangId,
+              credits: financialResult.newValues?.credits ?? 0
+            }
           }
         };
       }
@@ -553,17 +437,7 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
           };
         }
 
-        const { data: updatedFighter, error: updateError } = await supabase
-          .from('fighters')
-          .update({
-            enslaved: false,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', params.fighter_id)
-          .select()
-          .single();
-
-        if (updateError) throw updateError;
+        const updatedFighter = await setFighter(null, { enslaved: false });
 
         // Check if fighter WILL BE active (after release)
         const willBeActive = countsTowardRating({ ...fighter, enslaved: false });
@@ -577,23 +451,7 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
 
         const financialResult = await adjustRating(delta);
 
-        // Log fighter release
-        try {
-          await logFighterAction({
-            gang_id: gangId,
-            fighter_id: params.fighter_id,
-            fighter_name: fighter.fighter_name,
-            action_type: 'fighter_released',
-            oldCredits: financialResult.oldValues?.credits,
-            oldRating: financialResult.oldValues?.rating,
-            oldWealth: financialResult.oldValues?.wealth,
-            newCredits: financialResult.newValues?.credits,
-            newRating: financialResult.newValues?.rating,
-            newWealth: financialResult.newValues?.wealth
-          });
-        } catch (logError) {
-          console.error('Failed to log fighter release:', logError);
-        }
+        await logStatusChange('fighter_released', financialResult);
 
         invalidateFighter(params.fighter_id, gangId);
         await invalidateBeastOwnerCache(params.fighter_id, gangId, supabase, fighter.fighter_pet_id ?? null);
@@ -606,119 +464,60 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
 
       case 'starve': {
         if (fighter.starved) {
-          // Feeding the fighter: find a meat-enabled campaign and consume 1 meat
+          // Feeding the fighter takes 1 Meat from one of the gang's accepted
+          // campaigns that has it, the one with the most first
+          const [meat] = await db
+            .select({
+              campaign_id: campaignGangs.campaign_id,
+              meat_resource_id: campaignTypeResources.id,
+              gang_resource_id: campaignGangResources.id,
+              quantity: campaignGangResources.quantity,
+            })
+            .from(campaignGangs)
+            .innerJoin(campaigns, eq(campaigns.id, campaignGangs.campaign_id))
+            .leftJoin(campaignTypeResources, and(
+              eq(campaignTypeResources.campaign_type_id, campaigns.campaign_type_id),
+              ilike(campaignTypeResources.resource_name, 'meat'),
+            ))
+            .leftJoin(campaignGangResources, and(
+              eq(campaignGangResources.campaign_gang_id, campaignGangs.id),
+              eq(campaignGangResources.campaign_type_resource_id, campaignTypeResources.id),
+            ))
+            .where(and(eq(campaignGangs.gang_id, gangId), eq(campaignGangs.status, 'ACCEPTED')))
+            .orderBy(sql`${campaignTypeResources.id} is null`, desc(sql`coalesce(${campaignGangResources.quantity}, 0)`))
+            .limit(1);
 
-          // Find accepted campaign_gangs for this gang
-          const { data: campaignGangs, error: cgError } = await supabase
-            .from('campaign_gangs')
-            .select('id, campaign_id, campaigns!inner(campaign_type_id)')
-            .eq('gang_id', gangId)
-            .eq('status', 'ACCEPTED');
-
-          if (cgError) throw cgError;
-
-          if (!campaignGangs || campaignGangs.length === 0) {
-            return {
-              success: false,
-              error: 'No accepted campaign found for this gang'
-            };
+          if (!meat) {
+            return { success: false, error: 'No accepted campaign found for this gang' };
           }
-
-          // Find a Meat resource across these campaign types
-          const campaignTypeIds = Array.from(new Set(
-            campaignGangs.map(cg => (cg.campaigns as unknown as { campaign_type_id: string }).campaign_type_id)
-          ));
-
-          const { data: meatResource, error: meatResError } = await supabase
-            .from('campaign_type_resources')
-            .select('id, campaign_type_id')
-            .in('campaign_type_id', campaignTypeIds)
-            .ilike('resource_name', 'meat')
-            .limit(1)
-            .maybeSingle();
-
-          if (meatResError || !meatResource) {
-            return {
-              success: false,
-              error: 'Meat resource not found for this campaign type'
-            };
+          if (!meat.meat_resource_id) {
+            return { success: false, error: 'Meat resource not found for this campaign type' };
           }
-
-          // Match back to the correct campaign_gang
-          const campaignGang = campaignGangs.find(
-            cg => (cg.campaigns as unknown as { campaign_type_id: string }).campaign_type_id === meatResource.campaign_type_id
-          );
-          if (!campaignGang) {
-            return { success: false, error: 'Could not match meat resource to campaign' };
-          }
-          const campaignId = campaignGang.campaign_id;
-
-          // Find the gang's meat resource row and check quantity
-          const { data: gangMeatResource, error: gangMeatError } = await supabase
-            .from('campaign_gang_resources')
-            .select('id, quantity')
-            .eq('campaign_gang_id', campaignGang.id)
-            .eq('campaign_type_resource_id', meatResource.id)
-            .single();
-
-          if (gangMeatError || !gangMeatResource) {
-            return {
-              success: false,
-              error: 'Not enough meat to feed fighter'
-            };
-          }
-
-          if ((gangMeatResource.quantity ?? 0) < 1) {
-            return {
-              success: false,
-              error: 'Not enough meat to feed fighter'
-            };
-          }
-
-          // Decrement meat quantity
-          const { error: meatUpdateError, count: meatUpdateCount } = await supabase
-            .from('campaign_gang_resources')
-            .update({
-              quantity: gangMeatResource.quantity - 1,
-              updated_at: new Date().toISOString()
-            }, { count: 'exact' })
-            .eq('id', gangMeatResource.id)
-            .gte('quantity', 1);
-
-          if (meatUpdateError) throw meatUpdateError;
-          if (meatUpdateCount === 0) {
+          const gangResourceId = meat.gang_resource_id;
+          if (!gangResourceId || (meat.quantity ?? 0) < 1) {
             return { success: false, error: 'Not enough meat to feed fighter' };
           }
 
-          const { data: updatedFighter, error: updateError } = await supabase
-            .from('fighters')
-            .update({
-              starved: false,
-              updated_at: new Date().toISOString()
-            })
-            .eq('id', params.fighter_id)
-            .select()
-            .single();
-
-          if (updateError) throw updateError;
-
-          // Log fighter feeding
-          try {
-            await logFighterAction({
-              gang_id: gangId,
-              fighter_id: params.fighter_id,
-              fighter_name: fighter.fighter_name,
-              action_type: 'fighter_fed'
-            });
-          } catch (logError) {
-            console.error('Failed to log fighter feeding:', logError);
+          // The Meat and the fighter's hunger, together
+          const updatedFighter = await withUserWrite(user.id, async (tx) => {
+            const [spent] = await tx
+              .update(campaignGangResources)
+              .set({ quantity: sql`${campaignGangResources.quantity} - 1`, updated_at: new Date().toISOString() })
+              .where(and(eq(campaignGangResources.id, gangResourceId), sql`${campaignGangResources.quantity} >= 1`))
+              .returning({ id: campaignGangResources.id });
+            return spent ? setFighter(tx, { starved: false }) : null;
+          });
+          if (!updatedFighter) {
+            return { success: false, error: 'Not enough meat to feed fighter' };
           }
+
+          await logStatusChange('fighter_fed');
 
           invalidateFighter(params.fighter_id, gangId);
           await invalidateBeastOwnerCache(params.fighter_id, gangId, supabase, fighter.fighter_pet_id ?? null);
           // Feeding spends a Meat row in campaign_gang_resources; the standings show
           // per-gang resource quantities, and that entry rides campaign-resources-{id}.
-          invalidateCampaignResources(campaignId);
+          if (meat.campaign_id) invalidateCampaignResources(meat.campaign_id);
           invalidateGangCampaignMembership(gangId);
 
           return {
@@ -727,29 +526,9 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
           };
         } else {
           // Starving the fighter (no meat logic)
-          const { data: updatedFighter, error: updateError } = await supabase
-            .from('fighters')
-            .update({ 
-              starved: true,
-              updated_at: new Date().toISOString()
-            })
-            .eq('id', params.fighter_id)
-            .select()
-            .single();
+          const updatedFighter = await setFighter(null, { starved: true });
 
-          if (updateError) throw updateError;
-
-          // Log fighter starving
-          try {
-            await logFighterAction({
-              gang_id: gangId,
-              fighter_id: params.fighter_id,
-              fighter_name: fighter.fighter_name,
-              action_type: 'fighter_starved'
-            });
-          } catch (logError) {
-            console.error('Failed to log fighter starving:', logError);
-          }
+          await logStatusChange('fighter_starved');
 
           invalidateFighter(params.fighter_id, gangId);
           await invalidateBeastOwnerCache(params.fighter_id, gangId, supabase, fighter.fighter_pet_id ?? null);
@@ -762,25 +541,14 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
       }
 
       case 'recover': {
-        const { data: updatedFighter, error: updateError } = await supabase
-          .from('fighters')
-          .update({ 
-            recovery: !fighter.recovery,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', params.fighter_id)
-          .select()
-          .single();
-
-        if (updateError) throw updateError;
+        const updatedFighter = await setFighter(null, { recovery: !fighter.recovery });
 
         // Log the recovery status change
-        const recoveryType = !!fighter.recovery ? 'recovered' : 'sent_to_recovery';
         await logFighterRecovery({
           gang_id: gangId,
           fighter_id: params.fighter_id,
-          fighter_name: fighter.fighter_name,
-          recovery_type: recoveryType
+          fighter_name: fighterName,
+          recovery_type: fighter.recovery ? 'recovered' : 'sent_to_recovery'
         });
 
         invalidateFighter(params.fighter_id, gangId);
@@ -800,85 +568,45 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
           };
         }
 
-        const { data: updatedFighter, error: updateError } = await supabase
-          .from('fighters')
-          .update({ 
+        // A captured fighter carries the Captured lasting injury, once
+        const [[existingCaptured], [capturedType]] = await Promise.all([
+          db
+            .select({ id: fighterEffects.id })
+            .from(fighterEffects)
+            .where(and(eq(fighterEffects.fighter_id, params.fighter_id), eq(fighterEffects.effect_name, 'Captured')))
+            .limit(1),
+          db
+            .select({ id: fighterEffectTypes.id })
+            .from(fighterEffectTypes)
+            .where(eq(fighterEffectTypes.effect_name, 'Captured'))
+            .limit(1),
+        ]);
+        if (!existingCaptured && !capturedType) {
+          throw new Error('Captured lasting injury type not found');
+        }
+
+        // The status and the injury, together
+        const updatedFighter = await withUserWrite(user.id, async (tx) => {
+          const updated = await setFighter(tx, {
             captured: true,
             captured_by_gang_id: params.captured_by_gang_id ?? null,
             recovery: false,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', params.fighter_id)
-          .eq('captured', false)
-          .select()
-          .single();
-
-        if (updateError) throw updateError;
-
-        try {
-          const { data: existingCapturedInjuries, error: existingCapturedInjuriesError } = await supabase
-            .from('fighter_effects')
-            .select('id')
-            .eq('fighter_id', params.fighter_id)
-            .eq('effect_name', 'Captured')
-            .limit(1);
-
-          if (existingCapturedInjuriesError) throw existingCapturedInjuriesError;
-
-          if (!existingCapturedInjuries || existingCapturedInjuries.length === 0) {
-            const { data: capturedInjuryTypes, error: capturedInjuryTypeError } = await supabase
-              .from('fighter_effect_types')
-              .select('id')
-              .eq('effect_name', 'Captured')
-              .limit(1);
-
-            if (capturedInjuryTypeError) throw capturedInjuryTypeError;
-
-            const capturedInjuryTypeId = capturedInjuryTypes?.[0]?.id;
-            if (!capturedInjuryTypeId) {
-              throw new Error('Captured lasting injury type not found');
-            }
-
-            await withUserWrite(user.id, (tx) =>
-              insertFighterInjury(tx, { fighterId: params.fighter_id, injuryTypeId: capturedInjuryTypeId })
-            );
-
-            await logFighterInjury({
-              gang_id: gangId,
-              fighter_id: params.fighter_id,
-              fighter_name: fighter.fighter_name,
-              injury_name: 'Captured'
-            });
+          }, eq(fighters.captured, false));
+          if (!existingCaptured) {
+            await insertFighterInjury(tx, { fighterId: params.fighter_id, injuryTypeId: capturedType.id });
           }
-        } catch (syncError) {
-          const { error: rollbackError } = await supabase
-            .from('fighters')
-            .update({
-              captured: fighter.captured,
-              captured_by_gang_id: fighter.captured_by_gang_id ?? null,
-              recovery: fighter.recovery,
-              updated_at: new Date().toISOString()
-            })
-            .eq('id', params.fighter_id);
+          return updated;
+        });
 
-          if (rollbackError) {
-            console.error('Failed to roll back fighter capture status after injury sync failure:', rollbackError);
-          }
-
-          throw syncError;
-        }
-
-        // Log fighter capture
-        try {
-          await logFighterAction({
+        if (!existingCaptured) {
+          await logFighterInjury({
             gang_id: gangId,
             fighter_id: params.fighter_id,
-            fighter_name: fighter.fighter_name,
-            action_type: 'fighter_captured'
+            fighter_name: fighterName,
+            injury_name: 'Captured'
           });
-        } catch (logError) {
-          console.error('Failed to log fighter capture:', logError);
         }
+        await logStatusChange('fighter_captured');
 
         invalidateFighter(params.fighter_id, gangId);
         await invalidateBeastOwnerCache(params.fighter_id, gangId, supabase, fighter.fighter_pet_id ?? null);
@@ -901,68 +629,17 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
           };
         }
 
-        const { data: updatedFighter, error: updateError } = await supabase
-          .from('fighters')
-          .update({ 
-            captured: false,
-            captured_by_gang_id: null,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', params.fighter_id)
-          .eq('captured', true)
-          .select()
-          .single();
-
-        if (updateError) throw updateError;
-
-        try {
-          const { data: capturedInjuries, error: capturedInjuriesError } = await supabase
-            .from('fighter_effects')
-            .select('id')
-            .eq('fighter_id', params.fighter_id)
-            .eq('effect_name', 'Captured');
-
-          if (capturedInjuriesError) throw capturedInjuriesError;
-
-          const capturedInjuryIds = capturedInjuries?.map((injury: { id: string }) => injury.id) ?? [];
-
-          if (capturedInjuryIds.length > 0) {
-            const { error: deleteCapturedInjuriesError } = await supabase
-              .from('fighter_effects')
-              .delete()
-              .in('id', capturedInjuryIds);
-
-            if (deleteCapturedInjuriesError) throw deleteCapturedInjuriesError;
-          }
-        } catch (syncError) {
-          const { error: rollbackError } = await supabase
-            .from('fighters')
-            .update({
-              captured: fighter.captured,
-              captured_by_gang_id: fighter.captured_by_gang_id ?? null,
-              recovery: fighter.recovery,
-              updated_at: new Date().toISOString()
-            })
-            .eq('id', params.fighter_id);
-
-          if (rollbackError) {
-            console.error('Failed to roll back fighter capture status after injury sync failure:', rollbackError);
-          }
-
-          throw syncError;
-        }
+        // The status and the Captured injury, together
+        const updatedFighter = await withUserWrite(user.id, async (tx) => {
+          const [updated] = await Promise.all([
+            setFighter(tx, { captured: false, captured_by_gang_id: null }, eq(fighters.captured, true)),
+            tx.delete(fighterEffects).where(and(eq(fighterEffects.fighter_id, params.fighter_id), eq(fighterEffects.effect_name, 'Captured'))),
+          ]);
+          return updated;
+        });
 
         // Log fighter rescue from captivity
-        try {
-          await logFighterAction({
-            gang_id: gangId,
-            fighter_id: params.fighter_id,
-            fighter_name: fighter.fighter_name,
-            action_type: 'fighter_released'
-          });
-        } catch (logError) {
-          console.error('Failed to log fighter rescue from captivity:', logError);
-        }
+        await logStatusChange('fighter_released');
 
         invalidateFighter(params.fighter_id, gangId);
         await invalidateBeastOwnerCache(params.fighter_id, gangId, supabase, fighter.fighter_pet_id ?? null);
@@ -982,66 +659,31 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
         // Captured fighters still count toward rating (their cost was never subtracted,
         // unlike killed/retired/enslaved which had cost subtracted at status change time)
         const shouldSubtractCost = countsTowardRating(fighter) || fighter.captured;
-        const effectiveCost = shouldSubtractCost ? await getEffectiveCost() : 0;
-        const delta = -effectiveCost;
 
-        // Get vehicle cost before deletion (vehicle will become unassigned via cascade)
-        let vehicleCost = 0;
-        const { data: vehicleData } = await supabase
-          .from('vehicles')
-          .select('id')
-          .eq('fighter_id', params.fighter_id)
-          .maybeSingle();
+        // Refund: base cost + equipment cost. For Exotic Beasts owned by this fighter,
+        // also the beast's own equipment (the beast's base cost is already covered by the
+        // owner's beast-granting equipment row). Exotic Beast Advancements (skills/effects
+        // credits_increase + cost_adjustment) are intentionally NOT refunded.
+        // Read before the delete, which cascades to the equipment.
+        const ownedBeasts = db
+          .select({ id: fighterExoticBeasts.fighter_pet_id })
+          .from(fighterExoticBeasts)
+          .where(eq(fighterExoticBeasts.fighter_owner_id, params.fighter_id));
+        const [effectiveCost, vehicle, [equipment]] = await Promise.all([
+          shouldSubtractCost ? getEffectiveCost() : 0,
+          // Its vehicle stays in the gang, unassigned (the delete cascades)
+          db.query.vehicles.findFirst({ columns: { id: true }, where: (row, { eq }) => eq(row.fighter_id, params.fighter_id) }),
+          params.refund
+            ? db
+                .select({ cost: sql<number>`coalesce(sum(${fighterEquipment.purchase_cost}), 0)`.mapWith(Number) })
+                .from(fighterEquipment)
+                .where(or(eq(fighterEquipment.fighter_id, params.fighter_id), inArray(fighterEquipment.fighter_id, ownedBeasts)))
+            : [{ cost: 0 }],
+        ]);
+        const vehicleCost = vehicle ? await getVehicleTotalCost(vehicle.id) : 0;
+        const refundAmount = params.refund ? (fighter.credits || 0) + equipment.cost : 0;
 
-        if (vehicleData?.id) {
-          vehicleCost = await getVehicleTotalCost(vehicleData.id);
-        }
-
-        // Compute refund amount server-side: base cost + equipment cost
-        // For Exotic Beasts owned by this fighter, we also refund the beast's own equipment
-        // (beast's base cost is already covered by the owner's beast-granting equipment row).
-        // Exotic Beast Advancements (skills/effects credits_increase + cost_adjustment) are
-        // intentionally NOT refunded.
-        // Must be calculated BEFORE deleting the fighter (cascade deletes fighter_equipment)
-        let refundAmount = 0;
-        if (params.refund) {
-          const { data: equipmentRows } = await supabase
-            .from('fighter_equipment')
-            .select('purchase_cost')
-            .eq('fighter_id', params.fighter_id);
-
-          const equipmentCost = (equipmentRows || []).reduce(
-            (sum: number, row: { purchase_cost: number }) => sum + (row.purchase_cost || 0), 0
-          );
-
-          // Add owned beasts' own equipment cost (but NOT advancements)
-          const { data: ownedBeasts } = await supabase
-            .from('fighter_exotic_beasts')
-            .select('fighter_pet_id')
-            .eq('fighter_owner_id', params.fighter_id);
-
-          const beastIds = (ownedBeasts || []).map((b: { fighter_pet_id: string }) => b.fighter_pet_id).filter(Boolean);
-          let beastEquipmentCost = 0;
-          if (beastIds.length > 0) {
-            const { data: beastEquipmentRows } = await supabase
-              .from('fighter_equipment')
-              .select('purchase_cost')
-              .in('fighter_id', beastIds);
-            beastEquipmentCost = (beastEquipmentRows || []).reduce(
-              (sum: number, row: { purchase_cost: number }) => sum + (row.purchase_cost || 0), 0
-            );
-          }
-
-          refundAmount = (fighter.credits || 0) + equipmentCost + beastEquipmentCost;
-        }
-
-        // Delete the fighter
-        const { error: deleteError } = await supabase
-          .from('fighters')
-          .delete()
-          .eq('id', params.fighter_id);
-
-        if (deleteError) throw deleteError;
+        await withUserWrite(user.id, (tx) => tx.delete(fighters).where(eq(fighters.id, params.fighter_id)));
 
         // Clean up fighter images from storage
         try {
@@ -1078,26 +720,22 @@ export async function editFighterStatus(params: EditFighterStatusParams): Promis
         // Use stashValueDelta (not creditsDelta) to preserve vehicle value in wealth without adding actual credits
         const financialResult = await updateGangFinancials(supabase, {
           gangId,
-          ratingDelta: delta,
+          ratingDelta: -effectiveCost,
           creditsDelta: refundAmount,
           stashValueDelta: vehicleCost  // Add back vehicle cost to wealth (0 if no vehicle or inactive)
         });
+        // The gang page also lists the vehicle as unassigned now
         invalidateFighter(params.fighter_id, gangId);
         invalidateGang(gangId);
         if (refundAmount) invalidateGangFinancials(gangId);
         await invalidateBeastOwnerCache(params.fighter_id, gangId, supabase, fighter.fighter_pet_id ?? null);
-
-        // If fighter had a vehicle, invalidate gang vehicles cache so it appears in unassigned list
-        if (vehicleData?.id) {
-          invalidateGang(gangId);
-        }
 
         // Log fighter removal
         try {
           await logFighterAction({
             gang_id: gangId,
             fighter_id: params.fighter_id,
-            fighter_name: fighter.fighter_name,
+            fighter_name: fighterName,
             action_type: 'fighter_removed',
             fighter_credits: effectiveCost,
             status_reason: fighter.killed ? 'killed' : fighter.retired ? 'retired' : fighter.enslaved ? 'enslaved' : null,
@@ -1150,71 +788,58 @@ export interface UpdateFighterXpWithOoaParams {
   }>;
 }
 
+
 export async function updateFighterXpWithOoa(params: UpdateFighterXpWithOoaParams): Promise<EditFighterResult> {
   try {
     const supabase = await createClient();
-    
     const user = await getAuthenticatedUser(supabase);
 
-    // Get fighter data (RLS will handle permissions)
-    const { data: fighter, error: fighterError } = await supabase
-      .from('fighters')
-      .select('id, gang_id, xp, kills, kill_count, fighter_name, fighter_type, fighter_subtypes, fighter_type_id, fighter_pet_id, fighter_types(is_spyrer), gangs!gang_id(name)')
-      .eq('id', params.fighter_id)
-      .single();
+    const fighter = await getAppDb().query.fighters.findFirst({
+      columns: { gang_id: true, xp: true, kills: true, kill_count: true, fighter_name: true, fighter_type: true, fighter_subtypes: true, fighter_pet_id: true },
+      where: (row, { eq }) => eq(row.id, params.fighter_id),
+      with: {
+        fighter_types: { columns: { is_spyrer: true } },
+        gang: { columns: { name: true } },
+      },
+    });
 
-    if (fighterError || !fighter) {
+    if (!fighter?.gang_id) {
       throw new Error('Fighter not found');
     }
+    const gangId = fighter.gang_id;
+    const fighterName = fighter.fighter_name ?? '';
 
-    const causingGang = fighter.gangs && typeof fighter.gangs === 'object' ? fighter.gangs : null;
+    // A Spyrer's kill count buys its power boosts, so OOA adds to it too
+    const isSpyrer = fighter.fighter_types?.is_spyrer ?? false;
 
-    // Type-safe access to fighter_types (may be null for custom fighters)
-    const fighterTypes = fighter.fighter_types;
-    const isSpyrer = fighterTypes && typeof fighterTypes === 'object' && 'is_spyrer' in fighterTypes
-      ? fighterTypes.is_spyrer || false
-      : false;
-
-    // Calculate new values
-    const newXp = fighter.xp + params.xp_to_add;
-    const newKills = fighter.kills + (params.ooa_count || 0);
-    const newKillCount = isSpyrer ? (fighter.kill_count || 0) + (params.ooa_count || 0) : fighter.kill_count;
-
-    // Update XP, kills, and kill_count
-    const updateData: any = {
-      xp: newXp,
-      kills: newKills,
-      updated_at: new Date().toISOString()
-    };
-
-    if (newKillCount !== undefined) {
-      updateData.kill_count = newKillCount;
-    }
-
-    const { data: updatedFighter, error: updateError } = await supabase
-      .from('fighters')
-      .update(updateData)
-      .eq('id', params.fighter_id)
-      .select('id, xp, kills, kill_count')
-      .single();
-
-    if (updateError) throw updateError;
+    const [updatedFighter] = await withUserWrite(user.id, (tx) => tx
+      .update(fighters)
+      .set({
+        xp: (fighter.xp ?? 0) + params.xp_to_add,
+        kills: (fighter.kills ?? 0) + (params.ooa_count || 0),
+        kill_count: isSpyrer ? (fighter.kill_count || 0) + (params.ooa_count || 0) : fighter.kill_count,
+        updated_at: new Date().toISOString(),
+      })
+      .where(eq(fighters.id, params.fighter_id))
+      .returning({ id: fighters.id, xp: fighters.xp, kills: fighters.kills, kill_count: fighters.kill_count })
+    );
+    if (!updatedFighter) throw new Error('Failed to update fighter');
 
     // Log XP change (combined with OOA when both change)
     try {
       await logFighterAction({
-        gang_id: fighter.gang_id,
+        gang_id: gangId,
         fighter_id: params.fighter_id,
-        fighter_name: fighter.fighter_name,
+        fighter_name: fighterName,
         action_type: 'fighter_xp_changed',
-        old_value: fighter.xp,
-        new_value: updatedFighter.xp,
+        old_value: fighter.xp ?? 0,
+        new_value: updatedFighter.xp ?? 0,
         user_id: user.id,
         xp_breakdown: params.xp_breakdown,
         xp_misc_note: params.xp_misc_note,
         ...(params.ooa_count && params.ooa_count > 0 && {
-          old_ooa: fighter.kills,
-          new_ooa: updatedFighter.kills
+          old_ooa: fighter.kills ?? 0,
+          new_ooa: updatedFighter.kills ?? 0
         })
       });
     } catch (logError) {
@@ -1226,11 +851,11 @@ export async function updateFighterXpWithOoa(params: UpdateFighterXpWithOoaParam
       try {
         await insertFighterOoaRecords(supabase, {
           causing_fighter_id: params.fighter_id,
-          causing_fighter_name: fighter.fighter_name,
+          causing_fighter_name: fighterName,
           causing_fighter_type: fighter.fighter_type,
           causing_fighter_subtypes: fighter.fighter_subtypes ?? [],
-          causing_gang_id: fighter.gang_id,
-          causing_gang_name: (causingGang as any)?.name ?? null,
+          causing_gang_id: gangId,
+          causing_gang_name: fighter.gang?.name ?? null,
           campaign_id: params.campaign_id,
           records: params.ooa_records
         });
@@ -1241,27 +866,24 @@ export async function updateFighterXpWithOoa(params: UpdateFighterXpWithOoaParam
 
     // Invalidate cache - surgical XP-only invalidation
     revalidateTag(TAGS.fighter(params.fighter_id), { expire: 0 });
-    invalidateGang(fighter.gang_id);
-    if (params.ooa_count && params.ooa_count > 0) {
-      invalidateGang(fighter.gang_id);
-    }
-    await invalidateBeastOwnerCache(params.fighter_id, fighter.gang_id, supabase, fighter.fighter_pet_id ?? null);
+    invalidateGang(gangId);
+    await invalidateBeastOwnerCache(params.fighter_id, gangId, supabase, fighter.fighter_pet_id ?? null);
 
     return {
       success: true,
       data: {
         fighter: updatedFighter,
-        xp: updatedFighter.xp,
-        total_xp: updatedFighter.xp,
-        kills: updatedFighter.kills,
-        kill_count: updatedFighter.kill_count
+        xp: updatedFighter.xp ?? 0,
+        total_xp: updatedFighter.xp ?? 0,
+        kills: updatedFighter.kills ?? 0,
+        kill_count: updatedFighter.kill_count ?? undefined
       }
     };
   } catch (error) {
     console.error('Error updating fighter XP with OOA:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'An unknown error occurred'
+      error: clientErrorMessage(error, 'An unknown error occurred')
     };
   }
 }
@@ -1269,20 +891,48 @@ export async function updateFighterXpWithOoa(params: UpdateFighterXpWithOoaParam
 export async function updateFighterDetails(params: UpdateFighterDetailsParams): Promise<EditFighterResult> {
   try {
     const supabase = await createClient();
-    
-    
     const user = await getAuthenticatedUser(supabase);
 
-    // Get fighter data (RLS will handle permissions)
-    const { data: fighter, error: fighterError } = await supabase
-      .from('fighters')
-      .select('id, gang_id, user_id, cost_adjustment, kills, kill_count, killed, retired, enslaved, captured, fighter_name, fighter_subtypes, selected_archetype_id, fighter_pet_id, xp, starting_xp')
-      .eq('id', params.fighter_id)
-      .single();
+    const editionSlugOnly = { columns: {}, with: { editions: { columns: { slug: true } } } } as const;
+    const db = getAppDb();
+    const [fighter, typeRow, archetype] = await Promise.all([
+      db.query.fighters.findFirst({
+        columns: {
+          gang_id: true, cost_adjustment: true, kills: true, kill_count: true,
+          killed: true, retired: true, enslaved: true, captured: true,
+          fighter_name: true, fighter_subtypes: true, selected_archetype_id: true, fighter_pet_id: true, xp: true, starting_xp: true,
+        },
+        where: (row, { eq }) => eq(row.id, params.fighter_id),
+        with: {
+          gang: {
+            columns: { user_id: true, gang_type_id: true, gang_type: true, custom_gang_type_id: true },
+            with: { gang_types: editionSlugOnly, custom_gang_type: editionSlugOnly },
+          },
+          fighter_types: editionSlugOnly,
+          custom_fighter_type: editionSlugOnly,
+        },
+      }),
+      params.fighter_type_id
+        ? db.query.fighterTypes.findFirst({
+            columns: { fighter_variant: true, fighter_specialisation_id: true },
+            where: (row, { eq }) => eq(row.id, params.fighter_type_id!),
+          })
+        : undefined,
+      params.selected_archetype_id
+        ? db.query.skillAccessArchetypes.findFirst({
+            columns: { skill_access: true },
+            where: (row, { eq }) => eq(row.id, params.selected_archetype_id!),
+          })
+        : undefined,
+    ]);
 
-    if (fighterError || !fighter) {
+    if (!fighter?.gang_id || !fighter.gang) {
       throw new Error('Fighter not found');
     }
+    const gang = fighter.gang;
+    const gangId = fighter.gang_id;
+    // null is legacy N23 (no edition resolved)
+    const editionSlug = fighterEditionSlug(gang, fighter.fighter_types?.editions, fighter.custom_fighter_type?.editions);
 
     const wasActive = countsTowardRating(fighter);
     const previousAdjustment = fighter.cost_adjustment || 0;
@@ -1290,7 +940,7 @@ export async function updateFighterDetails(params: UpdateFighterDetailsParams): 
     const previousKillCount: number = fighter.kill_count || 0;
 
     // Build update object with only provided fields
-    const updateData: any = {
+    const updateData: Partial<typeof fighters.$inferInsert> = {
       updated_at: new Date().toISOString()
     };
 
@@ -1301,21 +951,12 @@ export async function updateFighterDetails(params: UpdateFighterDetailsParams): 
     if (params.cost_adjustment !== undefined) updateData.cost_adjustment = params.cost_adjustment;
     if (params.special_rules !== undefined) updateData.special_rules = params.special_rules;
 
-    // undefined = not resolved yet; null = resolved to no edition (legacy N23)
-    let resolvedEditionSlug: string | null | undefined;
-
     if (params.fighter_subtypes !== undefined) {
-      const validated = await validateFighterSubtypesForUpdate(
-        supabase,
-        params.fighter_id,
-        params.fighter_subtypes,
-        fighter.fighter_subtypes
-      );
+      const validated = await validateFighterSubtypesForUpdate(editionSlug, params.fighter_subtypes, fighter.fighter_subtypes);
       if (!validated.ok) {
         return { success: false, error: validated.error };
       }
       updateData.fighter_subtypes = validated.subtypes;
-      resolvedEditionSlug = validated.editionSlug;
     }
     if (params.fighter_type !== undefined) updateData.fighter_type = params.fighter_type;
     if (params.fighter_type_id !== undefined) updateData.fighter_type_id = params.fighter_type_id;
@@ -1326,18 +967,6 @@ export async function updateFighterDetails(params: UpdateFighterDetailsParams): 
     // An explicit specialisation from the caller wins over the type row's.
     // N26 named type does not own specialisation, so a retype must not copy it.
     if (params.fighter_type_id !== undefined || params.custom_fighter_type_id !== undefined) {
-      if (resolvedEditionSlug === undefined) {
-        resolvedEditionSlug = await resolveFighterEditionSlug(supabase, params.fighter_id);
-      }
-
-      const { data: typeRow } = params.fighter_type_id
-        ? await supabase
-            .from('fighter_types')
-            .select('fighter_variant, fighter_specialisation_id')
-            .eq('id', params.fighter_type_id)
-            .maybeSingle()
-        : { data: null };
-
       // Adopt the new row's variant, but never clear one just because the type changed.
       if (params.fighter_variant !== undefined) {
         updateData.fighter_variant = params.fighter_variant;
@@ -1346,15 +975,15 @@ export async function updateFighterDetails(params: UpdateFighterDetailsParams): 
       }
       if (
         params.fighter_specialisation_id === undefined &&
-        !namedTypeKeepsSubtypes(resolvedEditionSlug)
+        !namedTypeKeepsSubtypes(editionSlug)
       ) {
         updateData.fighter_specialisation_id = typeRow?.fighter_specialisation_id ?? null;
       }
     }
 
     // Specialisation is only valid with the Specialist subtype. Skip rename-only
-    // (and other unrelated) saves so we do not resolve edition or rewrite nulls
-    // unless this payload actually touches type, subtypes, or specialisation.
+    // (and other unrelated) saves so we do not rewrite nulls unless this payload
+    // actually touches type, subtypes, or specialisation.
     const touchesSpecialisationScope =
       params.fighter_subtypes !== undefined ||
       params.fighter_type !== undefined ||
@@ -1363,16 +992,10 @@ export async function updateFighterDetails(params: UpdateFighterDetailsParams): 
       params.fighter_specialisation !== undefined ||
       params.fighter_specialisation_id !== undefined;
 
-    if (touchesSpecialisationScope) {
-      if (resolvedEditionSlug === undefined) {
-        resolvedEditionSlug = await resolveFighterEditionSlug(supabase, params.fighter_id);
-      }
-      const effectiveSubtypes: string[] =
-        updateData.fighter_subtypes ?? fighter.fighter_subtypes ?? [];
-      if (shouldClearSpecialisationForSubtypes(resolvedEditionSlug, effectiveSubtypes)) {
-        updateData.fighter_specialisation = null;
-        updateData.fighter_specialisation_id = null;
-      }
+    const effectiveSubtypes: string[] = updateData.fighter_subtypes ?? fighter.fighter_subtypes ?? [];
+    if (touchesSpecialisationScope && shouldClearSpecialisationForSubtypes(editionSlug, effectiveSubtypes)) {
+      updateData.fighter_specialisation = null;
+      updateData.fighter_specialisation_id = null;
     }
     if (params.note !== undefined) updateData.note = params.note;
     if (params.note_backstory !== undefined) updateData.note_backstory = params.note_backstory;
@@ -1390,10 +1013,7 @@ export async function updateFighterDetails(params: UpdateFighterDetailsParams): 
       if (!Number.isInteger(startingXp) || startingXp < 0) {
         return { success: false, error: 'Starting XP must be a whole number of 0 or more.' };
       }
-      if (resolvedEditionSlug === undefined) {
-        resolvedEditionSlug = await resolveFighterEditionSlug(supabase, params.fighter_id);
-      }
-      if (!hasStartingXp(resolvedEditionSlug)) {
+      if (!hasStartingXp(editionSlug)) {
         return { success: false, error: 'This edition has no Starting XP.' };
       }
       updateData.starting_xp = startingXp;
@@ -1417,31 +1037,13 @@ export async function updateFighterDetails(params: UpdateFighterDetailsParams): 
       updateData.selected_archetype_id = null;
       if (previousArchetypeId) clearedArchetype = true;
     } else if (wantsAssignableCheck) {
-      const { data: gangData, error: gangError } = await supabase
-        .from('gangs')
-        .select('gang_type_id')
-        .eq('id', fighter.gang_id)
-        .single();
-
-      if (gangError || !gangData) {
-        throw new Error('Gang not found');
-      }
-
-      const fighterSubtypes: string[] =
-        updateData.fighter_subtypes ?? fighter.fighter_subtypes ?? [];
-
-      const checkArchetypeAssignable = async (archetypeId: string) => {
-        // undefined, not falsy: null is a resolved answer (legacy N23), not a cache miss
-        if (resolvedEditionSlug === undefined) {
-          resolvedEditionSlug = await resolveFighterEditionSlug(supabase, params.fighter_id);
-        }
-        return assertArchetypeAssignable(supabase, {
-          gangTypeId: gangData.gang_type_id,
-          fighterSubtypes,
+      const checkArchetypeAssignable = (archetypeId: string) =>
+        assertArchetypeAssignable(supabase, {
+          gangTypeId: gang.gang_type_id,
+          fighterSubtypes: effectiveSubtypes,
           archetypeId,
-          editionSlug: resolvedEditionSlug,
+          editionSlug,
         });
-      };
 
       if (params.selected_archetype_id) {
         const assignable = await checkArchetypeAssignable(params.selected_archetype_id);
@@ -1469,98 +1071,72 @@ export async function updateFighterDetails(params: UpdateFighterDetailsParams): 
       }
     }
 
-    // Update fighter
-    let updateQuery = supabase
-      .from('fighters')
-      .update(updateData)
-      .eq('id', params.fighter_id);
+    // Skill-access overrides follow the persisted archetype (server-derived, not client-supplied)
+    const archetypeSkillAccess = archetypeIdForOverrides && Array.isArray(archetype?.skill_access)
+      ? mapArchetypeSkillAccessToOverrides(archetype.skill_access as { skill_type_id: string; access_level: string }[])
+      : null;
+    const hasStatAdjustments = !!params.stat_adjustments && Object.keys(params.stat_adjustments).length > 0;
 
-    // The new XP was computed from the values read above. Write only while they
-    // still hold, so an XP award saved in the meantime is not overwritten.
-    if (changesStartingXp) {
-      updateQuery = fighter.xp == null
-        ? updateQuery.is('xp', null)
-        : updateQuery.eq('xp', fighter.xp);
-      updateQuery = previousStartingXp == null
-        ? updateQuery.is('starting_xp', null)
-        : updateQuery.eq('starting_xp', previousStartingXp);
-    }
+    // The fighter, its archetype's skill access and its stat adjustments, together
+    const written = await withUserWrite(user.id, async (tx) => {
+      const [updatedFighter] = await tx
+        .update(fighters)
+        .set(updateData)
+        .where(and(
+          eq(fighters.id, params.fighter_id),
+          // The new XP was computed from the values read above. Write only while they
+          // still hold, so an XP award saved in the meantime is not overwritten.
+          ...(changesStartingXp ? [
+            fighter.xp == null ? isNull(fighters.xp) : eq(fighters.xp, fighter.xp),
+            previousStartingXp == null ? isNull(fighters.starting_xp) : eq(fighters.starting_xp, previousStartingXp),
+          ] : []),
+        ))
+        .returning({
+          id: fighters.id,
+          fighter_name: fighters.fighter_name,
+          label: fighters.label,
+          kills: fighters.kills,
+          kill_count: fighters.kill_count,
+          cost_adjustment: fighters.cost_adjustment,
+          fighter_subtypes: fighters.fighter_subtypes,
+          selected_archetype_id: fighters.selected_archetype_id,
+          xp: fighters.xp,
+          starting_xp: fighters.starting_xp,
+        });
+      if (!updatedFighter) return null;
 
-    const { data: updatedFighter, error: updateError } = await updateQuery
-      .select('id, fighter_name, label, kills, kill_count, cost_adjustment, fighter_subtypes, selected_archetype_id, xp, starting_xp')
-      .single();
+      if (clearedArchetype || archetypeSkillAccess) {
+        await tx.delete(fighterSkillAccessOverride).where(eq(fighterSkillAccessOverride.fighter_id, params.fighter_id));
+      }
+      if (archetypeSkillAccess && archetypeSkillAccess.length > 0) {
+        await tx.insert(fighterSkillAccessOverride).values(archetypeSkillAccess.map((access) => ({
+          fighter_id: params.fighter_id,
+          skill_type_id: access.skill_type_id,
+          access_level: access.access_level,
+          user_id: gang.user_id,
+        })));
+      }
 
-    if (updateError) {
-      // PGRST116: no row matched, so XP or Starting XP changed since the read
-      if (changesStartingXp && updateError.code === 'PGRST116') {
+      // Stat adjustments are 'user' effects holding the typed values
+      const statAdjustmentsAdded = hasStatAdjustments
+        ? await insertStatAdjustments(tx, { fighterId: params.fighter_id, vehicleId: null, adjustments: params.stat_adjustments! })
+        : 0;
+
+      return { updatedFighter, statAdjustmentsAdded };
+    });
+
+    if (!written) {
+      // No row matched: XP or Starting XP changed since the read
+      if (changesStartingXp) {
         return {
           success: false,
           error: "This fighter's XP changed at the same time. Reload the page and try again.",
         };
       }
-      throw updateError;
+      throw new Error('Failed to update fighter');
     }
-
-    // Keep skill-access overrides in sync with the persisted archetype (server-derived, not client-supplied)
-    const ARCHETYPE_SKILL_ACCESS_WARNING =
-      'Fighter updated but skill access save failed. Please try again via Customise Skill Set Access.';
-    let archetypeSkillAccessWarning: string | undefined;
-
-    if (clearedArchetype) {
-      const { error: overrideDeleteError } = await supabase
-        .from('fighter_skill_access_override')
-        .delete()
-        .eq('fighter_id', params.fighter_id);
-
-      if (overrideDeleteError) {
-        console.error('Failed to clear skill access overrides after archetype removal:', overrideDeleteError);
-        archetypeSkillAccessWarning = ARCHETYPE_SKILL_ACCESS_WARNING;
-      }
-    } else if (archetypeIdForOverrides) {
-      try {
-        const { data: archetypeData, error: archetypeFetchError } = await supabase
-          .from('skill_access_archetypes')
-          .select('skill_access')
-          .eq('id', archetypeIdForOverrides)
-          .single();
-
-        if (archetypeFetchError || !archetypeData) {
-          console.error('Failed to fetch archetype for skill-access overrides:', archetypeFetchError);
-          archetypeSkillAccessWarning = ARCHETYPE_SKILL_ACCESS_WARNING;
-        } else if (archetypeData.skill_access && Array.isArray(archetypeData.skill_access)) {
-          const overrides = mapArchetypeSkillAccessToOverrides(archetypeData.skill_access);
-
-          const { error: overrideDeleteError } = await supabase
-            .from('fighter_skill_access_override')
-            .delete()
-            .eq('fighter_id', params.fighter_id);
-
-          if (overrideDeleteError) {
-            console.error('Failed to clear prior skill access overrides:', overrideDeleteError);
-            archetypeSkillAccessWarning = ARCHETYPE_SKILL_ACCESS_WARNING;
-          } else if (overrides.length > 0) {
-            const overrideRows = overrides.map(sa => ({
-              fighter_id: params.fighter_id,
-              skill_type_id: sa.skill_type_id,
-              access_level: sa.access_level,
-              user_id: fighter.user_id,
-            }));
-
-            const { error: overrideInsertError } = await supabase
-              .from('fighter_skill_access_override')
-              .insert(overrideRows);
-
-            if (overrideInsertError) {
-              console.error('Failed to insert archetype skill-access overrides:', overrideInsertError);
-              archetypeSkillAccessWarning = ARCHETYPE_SKILL_ACCESS_WARNING;
-            }
-          }
-        }
-      } catch (archetypeError) {
-        console.error('Error applying archetype skill-access overrides:', archetypeError);
-        archetypeSkillAccessWarning = ARCHETYPE_SKILL_ACCESS_WARNING;
-      }
-    }
+    const { updatedFighter, statAdjustmentsAdded } = written;
+    const updatedFighterName = updatedFighter.fighter_name ?? '';
 
     // If cost_adjustment changed and fighter is active, update rating and wealth by delta
     let costAdjustmentDelta = 0;
@@ -1568,29 +1144,13 @@ export async function updateFighterDetails(params: UpdateFighterDetailsParams): 
     if (params.cost_adjustment !== undefined && wasActive) {
       costAdjustmentDelta = (params.cost_adjustment || 0) - previousAdjustment;
       if (costAdjustmentDelta !== 0) {
-        costAdjustmentFinancialResult = await updateGangRatingSimple(supabase, fighter.gang_id, costAdjustmentDelta);
+        costAdjustmentFinancialResult = await updateGangRatingSimple(supabase, gangId, costAdjustmentDelta);
       }
     }
 
-    // Stat adjustments are 'user' effects holding the typed values
-    if (params.stat_adjustments && Object.keys(params.stat_adjustments).length > 0) {
-      try {
-        const user = await getAuthenticatedUser(supabase);
-        const added = await withUserWrite(user.id, (tx) =>
-          insertStatAdjustments(tx, {
-            fighterId: params.fighter_id,
-            vehicleId: null,
-            adjustments: params.stat_adjustments!,
-          })
-        );
-        if (added > 0) {
-          revalidateTag(TAGS.fighter(params.fighter_id), { expire: 0 });
-          invalidateGang(fighter.gang_id);
-          invalidateGangOverview(fighter.gang_id);
-        }
-      } catch (e) {
-        console.error('Failed to apply stat adjustments:', e);
-      }
+    if (statAdjustmentsAdded > 0) {
+      invalidateGang(gangId);
+      invalidateGangOverview(gangId);
     }
 
     const renamed = updatedFighter.fighter_name !== fighter.fighter_name;
@@ -1599,44 +1159,44 @@ export async function updateFighterDetails(params: UpdateFighterDetailsParams): 
     try {
       if (renamed) {
         await logFighterAction({
-          gang_id: fighter.gang_id,
+          gang_id: gangId,
           fighter_id: params.fighter_id,
-          fighter_name: updatedFighter.fighter_name,
+          fighter_name: updatedFighterName,
           action_type: 'name_changed',
-          old_value: fighter.fighter_name,
+          old_value: fighter.fighter_name ?? '',
           user_id: user.id
         });
       }
 
       if (params.kills !== undefined && previousKills !== updatedFighter.kills) {
         await logFighterAction({
-          gang_id: fighter.gang_id,
+          gang_id: gangId,
           fighter_id: params.fighter_id,
-          fighter_name: updatedFighter.fighter_name,
+          fighter_name: updatedFighterName,
           action_type: 'fighter_kills_changed',
           old_value: previousKills,
-          new_value: updatedFighter.kills,
+          new_value: updatedFighter.kills ?? 0,
           user_id: user.id
         });
       }
 
       if (params.kill_count !== undefined && previousKillCount !== updatedFighter.kill_count) {
         await logFighterAction({
-          gang_id: fighter.gang_id,
+          gang_id: gangId,
           fighter_id: params.fighter_id,
-          fighter_name: updatedFighter.fighter_name,
+          fighter_name: updatedFighterName,
           action_type: 'fighter_kill_count_changed',
           old_value: previousKillCount,
-          new_value: updatedFighter.kill_count,
+          new_value: updatedFighter.kill_count ?? 0,
           user_id: user.id
         });
       }
 
       if (params.cost_adjustment !== undefined && costAdjustmentDelta !== 0) {
         await logFighterAction({
-          gang_id: fighter.gang_id,
+          gang_id: gangId,
           fighter_id: params.fighter_id,
-          fighter_name: updatedFighter.fighter_name,
+          fighter_name: updatedFighterName,
           action_type: 'fighter_cost_adjusted',
           old_value: previousAdjustment,
           new_value: params.cost_adjustment,
@@ -1652,14 +1212,14 @@ export async function updateFighterDetails(params: UpdateFighterDetailsParams): 
 
       if (changesStartingXp) {
         await logFighterAction({
-          gang_id: fighter.gang_id,
+          gang_id: gangId,
           fighter_id: params.fighter_id,
-          fighter_name: updatedFighter.fighter_name,
+          fighter_name: updatedFighterName,
           action_type: 'fighter_starting_xp_changed',
           old_value: previousStartingXp ?? undefined,
-          new_value: updatedFighter.starting_xp,
+          new_value: updatedFighter.starting_xp ?? undefined,
           old_xp: previousXp,
-          new_xp: updatedFighter.xp,
+          new_xp: updatedFighter.xp ?? undefined,
           user_id: user.id
         });
       }
@@ -1667,65 +1227,45 @@ export async function updateFighterDetails(params: UpdateFighterDetailsParams): 
       console.error('Failed to log fighter details changes:', logError);
     }
 
+    let archetypeSkillAccessWarning: string | undefined;
     const archetypeTouchedOverrides = clearedArchetype || Boolean(archetypeIdForOverrides);
-    if (params.fighter_subtypes !== undefined || archetypeTouchedOverrides) {
-      const { data: syncGangRow } = await supabase
-        .from('gangs')
-        .select(`
-          gang_type,
-          custom_gang_type_id,
-          gang_types!gang_type_id ( editions:edition_id ( slug ) ),
-          custom_gang_types!custom_gang_type_id ( editions:edition_id ( slug ) )
-        `)
-        .eq('id', fighter.gang_id)
-        .single();
-      const gangEditionForSync = gangEditionSlug(syncGangRow);
-      if (syncGangRow && isVenatorGang(
-        gangEditionForSync,
-        syncGangRow.gang_type,
-        Boolean(syncGangRow.custom_gang_type_id),
-      )) {
-        const effectiveSubtypes: string[] = Array.isArray(updateData.fighter_subtypes)
-          ? updateData.fighter_subtypes
-          : Array.isArray(fighter.fighter_subtypes)
-            ? fighter.fighter_subtypes
-            : [];
-        try {
-          await syncFighter(
-            {
-              fighterId: params.fighter_id,
-              gangId: fighter.gang_id,
-              gangType: syncGangRow.gang_type,
-              editionSlug: gangEditionForSync,
-              isCustomGangType: Boolean(syncGangRow.custom_gang_type_id),
-              subtypes: effectiveSubtypes,
-            },
-            supabase,
-          );
-        } catch (err) {
-          console.error('syncFighter failed after edit-fighter', err);
-          archetypeSkillAccessWarning = ARCHETYPE_SKILL_ACCESS_WARNING;
-        }
+    const isCustomGangType = Boolean(gang.custom_gang_type_id);
+    const gangEdition = gangEditionSlug(gang);
+    if (
+      (params.fighter_subtypes !== undefined || archetypeTouchedOverrides) &&
+      isVenatorGang(gangEdition, gang.gang_type, isCustomGangType)
+    ) {
+      try {
+        await syncFighter(
+          {
+            fighterId: params.fighter_id,
+            gangId,
+            gangType: gang.gang_type,
+            editionSlug: gangEdition,
+            isCustomGangType,
+            subtypes: effectiveSubtypes,
+          },
+          supabase,
+        );
+      } catch (err) {
+        console.error('syncFighter failed after edit-fighter', err);
+        archetypeSkillAccessWarning = 'Fighter updated but skill access save failed. Please try again via Customise Skill Set Access.';
       }
     }
 
     // Invalidate cache (already handles BASE_FIGHTER_BASIC and COMPOSITE_GANG_FIGHTERS_LIST)
-    invalidateFighter(params.fighter_id, fighter.gang_id);
-    await invalidateBeastOwnerCache(params.fighter_id, fighter.gang_id, supabase, fighter.fighter_pet_id ?? null);
+    invalidateFighter(params.fighter_id, gangId);
+    await invalidateBeastOwnerCache(params.fighter_id, gangId, supabase, fighter.fighter_pet_id ?? null);
 
-    // If fighter name changed, invalidate ownership info for any beasts owned by this fighter
+    // A renamed owner shows on its beasts' cards
     if (renamed) {
-      const { data: ownedBeasts } = await supabase
-        .from('fighter_exotic_beasts')
-        .select('id')
-        .eq('fighter_owner_id', params.fighter_id);
-
-      // Only invalidate if this fighter actually owns exotic beasts
-      if (ownedBeasts && ownedBeasts.length > 0) {
-        ownedBeasts.forEach(beast => {
-          revalidateTag(TAGS.fighter(beast.id), { expire: 0 });
-        });
-      }
+      const ownedBeasts = await db
+        .select({ id: fighterExoticBeasts.fighter_pet_id })
+        .from(fighterExoticBeasts)
+        .where(eq(fighterExoticBeasts.fighter_owner_id, params.fighter_id));
+      ownedBeasts.forEach((beast) => {
+        if (beast.id) revalidateTag(TAGS.fighter(beast.id), { expire: 0 });
+      });
     }
 
     return {
@@ -1739,7 +1279,7 @@ export async function updateFighterDetails(params: UpdateFighterDetailsParams): 
     console.error('Error updating fighter details:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'An unknown error occurred'
+      error: clientErrorMessage(error, 'An unknown error occurred')
     };
   }
 }
