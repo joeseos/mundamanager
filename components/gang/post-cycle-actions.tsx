@@ -107,9 +107,6 @@ interface RowState {
   evolutions?: string[];
 }
 
-/** What each Good Stuff step buys on the D6 (1 Complications, 2-3 Stabilised, 4-6 Full Recovery). */
-const GOOD_STUFF_OPTIONS = ['no Complications', '5 in 6 Full Recovery', 'Full Recovery'] as const;
-
 /** Every Medical Escort result in table order, Stabilised once per 51-56 injury roll. */
 const ESCORT_RESULTS: MedicalEscortResult[] = [
   { outcome: 'Complications' },
@@ -846,10 +843,9 @@ export default function PostCycleActions({
 
                       {row?.action === 'medical_escort' && (
                         <Combobox
-                          options={GOOD_STUFF_OPTIONS.map((hint, i) => ({
-                            value: String(i + 1),
-                            label: <span>Good Stuff +{i + 1} - {(i + 1) * GOOD_STUFF_COST_PER_STEP} credits, {hint}</span>,
-                            displayValue: `Good Stuff +${i + 1}`,
+                          options={[1, 2, 3].map((step) => ({
+                            value: String(step),
+                            label: `Good Stuff +${step} - ${step * GOOD_STUFF_COST_PER_STEP} credits`,
                           }))}
                           value={row.goodStuff ? String(row.goodStuff) : ''}
                           // The Good Stuff is bought before the roll, so a change drops the result.
