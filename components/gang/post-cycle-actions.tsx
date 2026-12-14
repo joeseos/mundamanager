@@ -804,7 +804,7 @@ export default function PostCycleActions({
                           )})`}
                         </div>
                       </div>
-                      {effect && <span className="md:hidden max-w-[50%] text-right">{effect}</span>}
+                      {effect && <span className="md:hidden max-w-[50%] text-right text-sm">{effect}</span>}
                     </div>
 
                     <div className="space-y-2 min-w-0">
@@ -1013,7 +1013,7 @@ export default function PostCycleActions({
                       ))}
                     </div>
 
-                    <span className="hidden md:block md:pt-2">{effect}</span>
+                    <span className="hidden md:block md:pt-2 text-sm">{effect}</span>
                   </li>
                 );
               })}
