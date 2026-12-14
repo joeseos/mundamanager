@@ -584,12 +584,8 @@ export default function PostCycleActions({
       return (
         <>
           <span className="block">{credits}</span>
-          <span className="block">{formatRollOutcomeLine(die + goodStuff, [die], result.outcome)}</span>
-          {injuryRoll && (
-            <span className="block">
-              {formatRollOutcomeLine(injuryRoll, [5, injuryRoll - 50], resolveInjuryFor(injuryRoll, editionSlug)?.name)}
-            </span>
-          )}
+          <span className="block">{formatRollOutcomeLine(die + goodStuff, [die])}</span>
+          {injuryRoll && <span className="block">{formatRollOutcomeLine(injuryRoll, [5, injuryRoll - 50])}</span>}
         </>
       );
     }
