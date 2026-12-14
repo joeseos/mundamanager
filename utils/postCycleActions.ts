@@ -151,7 +151,7 @@ export const POST_CYCLE_ACTIONS: Record<PostCycleActionId, PostCycleActionDefini
   medical_escort: {
     id: 'medical_escort',
     label: 'Medical Escort',
-    summary: `${MEDICAL_ESCORT_COST} credits + D6`,
+    summary: 'Treat a Critical Injury',
     performer: { kind: 'subtypes', subtypes: LEADER_CHAMPION },
     // No flat credits: medicalEscortCost prices it, Doc discount included.
   },
