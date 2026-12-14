@@ -592,6 +592,12 @@ export default function PostCycleActions({
         <>
           <span className="block">{credits}</span>
           <span className="block">{formatRollOutcomeLine(assignment.die + (assignment.goodStuff ?? 0), [assignment.die])}</span>
+          {/* Stabilised's injury roll: a D66 whose first die is a 5. */}
+          {assignment.result.outcome === 'Stabilised' && (
+            <span className="block">
+              {formatRollOutcomeLine(assignment.result.injuryRoll, [5, assignment.result.injuryRoll - 50])}
+            </span>
+          )}
         </>
       );
     }
