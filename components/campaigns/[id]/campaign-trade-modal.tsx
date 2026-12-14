@@ -11,6 +11,8 @@ import { buildFighterComboboxOption } from '@/utils/campaign-gang-fighter-option
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import DiceRoller from '@/components/dice-roller'
+import { rollNd6Outcome } from '@/utils/dice'
 import { createCampaignTrade } from '@/app/actions/campaigns/[id]/campaign-trades'
 import CampaignTradePaymentFields, {
   emptyTradePaymentValue,
@@ -19,11 +21,17 @@ import CampaignTradePaymentFields, {
   type CampaignTradePaymentResource,
   type CampaignTradePaymentValue,
 } from '@/components/campaigns/[id]/campaign-trade-payment-fields'
-import { canMakeOffer, captiveAlignmentNote, isPaymentKind, type CampaignTrade } from '@/types/campaign-trade'
+import {
+  canMakeOffer,
+  captiveAlignmentNote,
+  isPaymentKind,
+  TRADE_NOTE_MAX_LENGTH,
+  type CampaignTrade,
+} from '@/types/campaign-trade'
 import type { CampaignResource } from '@/utils/campaigns/resources'
 import type { TradeableStashItem } from '@/utils/campaign-trade-stash'
 
-export type CampaignTradeModalMode = 'sell' | 'looking-for' | 'bid'
+export type CampaignTradeModalMode = 'sell' | 'looking-for' | 'bid' | 'return'
 
 type TradeKind = 'custom' | 'equipment' | 'ransom'
 
@@ -49,9 +57,21 @@ interface RansomCaptive {
   originalGangName: string
 }
 
+/** The acting gang's own captured fighter, for a return request to its captor. */
+export interface ReturnCaptive {
+  fighterId: string
+  fighterName: string
+  captorGangId: string
+  captorGangName: string
+}
+
 interface CampaignTradeModalProps {
   campaignId: string
   mode: CampaignTradeModalMode
+  /** Required for mode 'return' */
+  returnCaptive?: ReturnCaptive
+  /** N26 offers the Ransomed D6×10 roll on a return request */
+  editionSlug?: string | null
   userId?: string
   isCampaignArb?: boolean
   actorGangId?: string
@@ -86,9 +106,15 @@ function toPaymentCatalog(resources: CampaignResource[]): CampaignTradePaymentRe
   }))
 }
 
+function selectCaptives(json: { captives?: RansomCaptive[] }) {
+  return json.captives ?? []
+}
+
 export default function CampaignTradeModal({
   campaignId,
   mode,
+  returnCaptive,
+  editionSlug,
   userId,
   isCampaignArb = false,
   actorGangId,
@@ -111,7 +137,13 @@ export default function CampaignTradeModal({
   const [payment, setPayment] = useState<CampaignTradePaymentValue>(
     isSellingBid && listing ? paymentValueFromItems(listing.items) : emptyTradePaymentValue()
   )
-  const [title, setTitle] = useState(mode === 'bid' && listing ? listing.title : '')
+  const [title, setTitle] = useState(
+    mode === 'bid' && listing
+      ? listing.title
+      : mode === 'return' && returnCaptive
+        ? defaultRansomTitle(returnCaptive.fighterName)
+        : ''
+  )
   const [note, setNote] = useState('')
 
   const { data: campaignGangs = [] } = useQuery({
@@ -130,9 +162,10 @@ export default function CampaignTradeModal({
     queryFn: async () => {
       const response = await fetch(`/api/campaigns/${campaignId}/resources`)
       if (!response.ok) throw new Error('Failed to fetch resources')
-      const resources = await response.json() as CampaignResource[]
-      return toPaymentCatalog(resources)
+      return response.json() as Promise<CampaignResource[]>
     },
+    // Same key as the resources panel, which caches the raw rows
+    select: toPaymentCatalog,
     staleTime: 0,
     meta: { errorMessage: 'Failed to load resources' },
   })
@@ -159,9 +192,10 @@ export default function CampaignTradeModal({
     queryFn: async () => {
       const response = await fetch(`/api/gangs/${actingGangId}/captives`)
       if (!response.ok) throw new Error('Failed to load captives')
-      const json = await response.json() as { captives?: RansomCaptive[] }
-      return json.captives ?? []
+      return response.json() as Promise<{ captives?: RansomCaptive[] }>
     },
+    // Same key as the gang page's Campaign tab, which caches the whole response
+    select: selectCaptives,
     enabled: showGoods && !!actingGangId,
     staleTime: 0,
     meta: { errorMessage: 'Failed to load captives' },
@@ -228,7 +262,8 @@ export default function CampaignTradeModal({
     applyKindDefaults(nextKind)
   }
 
-  const confirmDisabled = !actingGangId || !title.trim() || (
+  const noteOverLimit = note.length > TRADE_NOTE_MAX_LENGTH
+  const confirmDisabled = !actingGangId || !title.trim() || noteOverLimit || (mode === 'return' && !returnCaptive) || (
     !showGoods
       ? false
       : kind === 'ransom'
@@ -242,13 +277,21 @@ export default function CampaignTradeModal({
     ? 'Selling goods and services'
     : mode === 'looking-for'
       ? 'Looking for goods and services'
-      : 'Make an offer'
+      : mode === 'return'
+        ? 'Ransom'
+        : 'Make an offer'
   const helper = mode === 'sell'
     ? 'Offer equipment, a captive, or custom terms to a specific gang, or leave Counterparty as Everyone for others to make an offer.'
     : mode === 'looking-for'
       ? "Describe what you want and what you'll pay. Other gangs make an offer with the goods or service."
-      : undefined
-  const confirmText = mode === 'bid' ? 'Make an offer' : 'Post listing'
+      : mode === 'return' && returnCaptive
+        ? `Offer ${returnCaptive.captorGangName} a ransom to release ${returnCaptive.fighterName}. Nothing is paid until they accept.`
+        : undefined
+  const confirmText = mode === 'bid'
+    ? 'Make an offer'
+    : mode === 'return'
+      ? 'Send offer'
+      : 'Post listing'
   const titleField = (
     <div className="space-y-1">
       <Label htmlFor="trade-title" className="text-sm">
@@ -297,16 +340,22 @@ export default function CampaignTradeModal({
           proposerGangId: actingGangId,
           counterpartyGangId: mode === 'bid'
             ? listing?.proposer_gang_id
-            : mode === 'sell' && !isOpenListing
-              ? counterpartyId
-              : null,
+            : mode === 'return'
+              ? returnCaptive?.captorGangId
+              : mode === 'sell' && !isOpenListing
+                ? counterpartyId
+                : null,
           parentTradeId: mode === 'bid' ? listing?.id : null,
           title: title.trim(),
           note: note.trim() || undefined,
-          goodsKind: showGoods
-            ? (kind === 'ransom' ? 'captive' : kind)
-            : null,
-          fighterId: showGoods && kind === 'ransom' ? actingFighterId : null,
+          goodsKind: mode === 'return'
+            ? 'captive'
+            : showGoods
+              ? (kind === 'ransom' ? 'captive' : kind)
+              : null,
+          fighterId: mode === 'return'
+            ? returnCaptive?.fighterId
+            : showGoods && kind === 'ransom' ? actingFighterId : null,
           fighterEquipmentId: showGoods && kind === 'equipment' ? actingEquipmentId : null,
           customDescription: showGoods && kind === 'custom' ? customDescription.trim() : null,
           creditsAmount: payments.creditsAmount,
@@ -317,7 +366,7 @@ export default function CampaignTradeModal({
           toast.error(result.error ?? 'Failed to post trade')
           return false
         }
-        toast.success(mode === 'bid' ? 'Offer placed' : 'Listing posted')
+        toast.success(mode === 'bid' ? 'Offer placed' : mode === 'return' ? 'Ransom offered' : 'Listing posted')
         await queryClient.invalidateQueries({ queryKey: ['campaign-trades', campaignId] })
         await queryClient.invalidateQueries({ queryKey: ['gang-captives'] })
         await queryClient.invalidateQueries({ queryKey: ['gang-tradeable-stash'] })
@@ -455,20 +504,43 @@ export default function CampaignTradeModal({
             </div>
           )}
 
+          {mode === 'return' && editionSlug === 'n26' && (
+            <div className="space-y-1">
+              <p className="text-sm text-muted-foreground">
+                Ransomed: pay the captors D6×10 credits. Roll here or enter your own result.
+              </p>
+              <DiceRoller
+                items={[]}
+                getRange={() => null}
+                getName={() => ''}
+                inline
+                rollFn={() => rollNd6Outcome(1)}
+                resolveNameForRoll={(total) => `${total * 10} credits`}
+                onRoll={(total) => setPayment((current) => ({ ...current, credits: String(total * 10) }))}
+                buttonText="Roll D6×10"
+              />
+            </div>
+          )}
+
           {showPayments && (
             <CampaignTradePaymentFields
               idPrefix="trade"
               catalog={paymentResources}
               value={payment}
               onChange={setPayment}
-              heading={mode === 'sell' ? 'Asking price' : mode === 'looking-for' ? 'Offering' : undefined}
+              heading={mode === 'sell' ? 'Asking price' : mode === 'looking-for' || mode === 'return' ? 'Offering' : undefined}
             />
           )}
 
           {mode !== 'bid' && titleField}
 
           <div className="space-y-1">
-            <Label htmlFor="trade-note" className="text-xs">{mode === 'bid' ? 'Note' : 'Description'}</Label>
+            <Label htmlFor="trade-note" className="flex justify-between items-center text-xs">
+              <span>{mode === 'bid' ? 'Note' : 'Description'}</span>
+              <span className={noteOverLimit ? 'text-red-500' : 'text-muted-foreground'}>
+                {note.length}/{TRADE_NOTE_MAX_LENGTH} characters
+              </span>
+            </Label>
             <Textarea
               id="trade-note"
               value={note}

@@ -20,6 +20,9 @@ import { IoHome } from "react-icons/io5";
 import { MdLocalPolice, MdOutlineLocalPolice } from "react-icons/md";
 import { GiHandcuffs } from "react-icons/gi";
 import type { CampaignRole } from "@/types/campaign";
+import { Button } from "@/components/ui/button";
+import type { FighterProps } from "@/types/fighter";
+import { fighterLockedInTradeNote } from "@/types/campaign-trade";
 
 function getSubtypeRank(subtypes: string[] | null | undefined, editionSlug?: string | null) {
   const rank = getFighterSubtypeSortRank(subtypes, editionSlug);
@@ -59,6 +62,12 @@ interface GangTerritoriesProps {
   gangId: string;
   campaigns: Campaign[];
   editionSlug?: string | null;
+  /** This gang's fighters held by another gang */
+  capturedFighters?: FighterProps[];
+  /** Set for users who can edit the gang */
+  onRequestReturn?: (fighter: FighterProps) => void;
+  /** Captives in open campaign trades */
+  lockedFighterIds?: Set<string>;
 }
 
 
@@ -94,7 +103,14 @@ const formatDate = (dateString: string | null) => {
   return formatLocalDate(date);
 };
 
-export default function GangTerritories({ gangId, campaigns = [], editionSlug = null }: GangTerritoriesProps) {
+export default function GangTerritories({
+  gangId,
+  campaigns = [],
+  editionSlug = null,
+  capturedFighters = [],
+  onRequestReturn,
+  lockedFighterIds,
+}: GangTerritoriesProps) {
   const [selectedBattleReport, setSelectedBattleReport] = useState<GangBattleLog | null>(null);
 
   // Process and combine territories from all campaigns
@@ -509,12 +525,15 @@ export default function GangTerritories({ gangId, campaigns = [], editionSlug = 
           <h3 className="text-xl md:text-2xl font-bold mb-4">
             Captured Fighters
           </h3>
-          {captives.length === 0 ? (
+          {captives.length === 0 && capturedFighters.length === 0 && (
             <p className="text-muted-foreground italic text-sm">
-              No fighters are currently held captive by this gang.
+              No fighters are currently held captive.
             </p>
-          ) : (
+          )}
+          <div className="space-y-3">
+          {captives.length > 0 && (
             <div className="border rounded-lg p-3 bg-muted/30">
+              <p className="text-sm font-medium mb-2">Held by this gang</p>
               <ul className="flex flex-wrap items-center gap-1.5">
                 <GiHandcuffs className="h-4 w-4 shrink-0 text-red-500" />
                 {captives.map((c) => (
@@ -537,6 +556,42 @@ export default function GangTerritories({ gangId, campaigns = [], editionSlug = 
               </ul>
             </div>
           )}
+          {capturedFighters.length > 0 && (
+            <div className="border rounded-lg p-3 bg-muted/30">
+              <p className="text-sm font-medium mb-2">Held by other gangs</p>
+              <ul className="space-y-2">
+                {capturedFighters.map((fighter) => (
+                  <li key={fighter.id} className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <GiHandcuffs className="h-4 w-4 shrink-0 text-red-500" />
+                      <Link href={`/fighter/${fighter.id}`} prefetch={false} className="inline-flex min-w-0">
+                        <Badge variant="outline" className="max-w-full hover:bg-muted font-normal">
+                          <span className="truncate">
+                            {fighter.fighter_name}
+                            <span className="ml-1 text-muted-foreground">— {fighter.fighter_type}</span>
+                            <span className="ml-1 text-muted-foreground">({fighter.captured_by_gang_name})</span>
+                          </span>
+                        </Badge>
+                      </Link>
+                    </div>
+                    {onRequestReturn && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="shrink-0"
+                        disabled={lockedFighterIds?.has(fighter.id)}
+                        title={lockedFighterIds?.has(fighter.id) ? fighterLockedInTradeNote : undefined}
+                        onClick={() => onRequestReturn(fighter)}
+                      >
+                        Ransom
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          </div>
         </div>
       )}
 

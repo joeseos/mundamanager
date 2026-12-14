@@ -7,7 +7,7 @@ import {createClient} from "@/utils/supabase/server";
 import {checkAdmin, getAuthenticatedUser} from "@/utils/auth";
 import { syncFighter } from '@/utils/syncVenatorSkillOverrides';
 import { isVenatorGang } from '@/utils/venatorSkillAccess';
-import { gangEditionSlug } from '@/types/edition';
+import { editionsConflict, gangEditionSlug } from '@/types/edition';
 
 import {updateGangFinancials} from '@/utils/gang-rating-and-wealth';
 import {logFighterAction} from '@/app/actions/logs/fighter-logs';
@@ -339,28 +339,33 @@ export async function copyFighter(params: CopyFighterParams): Promise<CopyFighte
       vehicleEffects = vEffects || [];
     }
 
-    if (sourceFighter.gang_id !== params.target_gang_id) {
-      return { success: false, error: 'Can only copy fighters within the same gang' };
-    }
-
-    const { data: gang, error: gangError } = await supabase
+    const { data: gangs, error: gangError } = await supabase
       .from('gangs')
       .select(`
         id, user_id, rating, credits, gang_type, custom_gang_type_id,
         gang_types!gang_type_id ( editions:edition_id ( slug ) ),
         custom_gang_types!custom_gang_type_id ( editions:edition_id ( slug ) )
       `)
-      .eq('id', sourceFighter.gang_id)
-      .single();
+      .in('id', [sourceFighter.gang_id, params.target_gang_id]);
 
-    if (gangError || !gang) {
+    const sourceGang = gangs?.find((g: any) => g.id === sourceFighter.gang_id);
+    // The gang the copy joins: its credits, owner and gang type apply from here on
+    const gang = gangs?.find((g: any) => g.id === params.target_gang_id);
+
+    if (gangError || !sourceGang || !gang) {
       return { success: false, error: 'Gang not found' };
     }
 
-    const ownsGang = gang.user_id === user.id;
+    if (gang.user_id !== user.id && !isAdmin) {
+      return { success: false, error: 'Unauthorized: You do not own this gang' };
+    }
 
-    if (!ownsGang && !isAdmin) {
-      return { success: false, error: 'Unauthorized: You do not own this fighter' };
+    if (sourceGang.user_id !== gang.user_id) {
+      return { success: false, error: 'Can only copy fighters to a gang with the same owner' };
+    }
+
+    if (editionsConflict(gangEditionSlug(sourceGang), gangEditionSlug(gang))) {
+      return { success: false, error: 'Can only copy fighters to a gang of the same edition' };
     }
 
     // Calculate the total cost of everything being copied (server-side, authoritative)

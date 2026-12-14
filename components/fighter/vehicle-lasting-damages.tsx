@@ -109,7 +109,7 @@ export function VehicleDamagesList({
 
   // No `vehicles` row means the vehicle IS the fighter (N26). Its damages then live on
   // fighter_effects.fighter_id, which is why this path reuses the lasting-injury actions
-  // throughout — add_vehicle_effect would write vehicle_id and orphan the row.
+  // throughout — addVehicleDamage would write vehicle_id and orphan the row.
   const isFighterScoped = vehicleId === null;
 
   const { entries: damageEntries, dice: damageDice } = vehicleDamageTableFor(editionSlug);
@@ -214,18 +214,7 @@ export function VehicleDamagesList({
         if (!result.success || !result.data) {
           throw new Error(result.error || 'Failed to add vehicle damage');
         }
-        const row = result.data;
-        return {
-          effect: {
-            id: row.id,
-            effect_name: row.effect_name,
-            fighter_effect_type_id: row.effect_type?.id,
-            fighter_effect_modifiers: row.fighter_effect_modifiers || [],
-            type_specific_data: row.type_specific_data,
-            created_at: row.created_at || new Date().toISOString()
-          } as FighterEffect,
-          status: null
-        };
+        return { effect: result.data, status: null };
       }
 
       const result = await addFighterInjury({

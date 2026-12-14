@@ -7,6 +7,7 @@ import { updateGangFinancials } from '@/utils/gang-rating-and-wealth';
 import { getAuthenticatedUser } from '@/utils/auth';
 import { isUuidArray } from '@/utils/uuid';
 import { logGangResourceChanges } from './logs/gang-resource-logs';
+import { createGangLog } from './logs/gang-logs';
 import { gangEditionSlug, hasTradePoints } from '@/types/edition';
 import { sanitizeResourceReason } from '@/utils/sanitize-resource-reason';
 
@@ -93,7 +94,7 @@ export async function updateGang(params: UpdateGangParams): Promise<UpdateGangRe
     const { data: gang, error: gangError } = await supabase
       .from('gangs')
       .select(`
-        id, user_id, credits, reputation, trade_points, rating, wealth, alliance_id,
+        id, user_id, name, credits, reputation, trade_points, rating, wealth, alliance_id,
         gang_types!gang_type_id ( editions:edition_id ( slug ) ),
         custom_gang_types!custom_gang_type_id ( editions:edition_id ( slug ) )
       `)
@@ -467,6 +468,15 @@ export async function updateGang(params: UpdateGangParams): Promise<UpdateGangRe
     // No campaign-wide bust here: the campaign entries that copy this gang's display
     // fields (standings, territory owners, battle-log names) subscribe to
     // gang-overview-{id}, which updateGangFinancials and the rename path already fire.
+
+    if (updatedGang.name !== gang.name) {
+      await createGangLog({
+        gang_id: params.gang_id,
+        action_type: 'name_changed',
+        description: `Gang name changed from "${gang.name}" to "${updatedGang.name}".`,
+        user_id: gang.user_id ?? undefined,
+      });
+    }
 
     // Log resource changes (campaign resources + credits/reputation)
     try {

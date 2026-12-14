@@ -118,7 +118,6 @@ export function ForumBanMemberButton() {
           }
           onClose={close}
           onConfirm={ban}
-          confirmText="Ban"
           confirmDisabled={!member || !reason.trim()}
         />
       )}

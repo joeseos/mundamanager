@@ -138,8 +138,6 @@ DECLARE
     v_holder uuid;
     v_original uuid;
     v_fighter_name text;
-    v_captor_alignment text;
-    v_receiver_alignment text;
     v_low uuid;
     v_high uuid;
     v_equip_gang uuid;
@@ -317,14 +315,6 @@ BEGIN
             OR COALESCE(v_enslaved, false)
             OR v_holder IS DISTINCT FROM v_captor THEN
             RETURN 'captive_unavailable';
-        END IF;
-
-        SELECT alignment INTO v_captor_alignment FROM gangs WHERE id = v_captor;
-        SELECT alignment INTO v_receiver_alignment FROM gangs WHERE id = v_receiver;
-        IF v_captor_alignment = 'Law Abiding'
-            AND v_receiver_alignment = 'Outlaw'
-            AND v_receiver IS DISTINCT FROM v_original THEN
-            RETURN 'alignment_blocked';
         END IF;
     END IF;
 
@@ -631,458 +621,6 @@ EXCEPTION
             RETURN SQLERRM;
         END IF;
         RAISE;
-END;
-$$;
-
-
---
--- Name: add_fighter_injury(uuid, uuid, uuid, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.add_fighter_injury(in_fighter_id uuid, in_injury_type_id uuid, in_user_id uuid, in_target_equipment_id uuid DEFAULT NULL::uuid, in_hatred_target_id uuid DEFAULT NULL::uuid) RETURNS TABLE(result json)
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public', 'auth', 'private'
-    AS $$
-DECLARE
-    new_effect_id UUID;
-    effect_type_record RECORD;
-    modifier_record RECORD;
-    v_is_admin BOOLEAN;
-    v_user_has_access BOOLEAN;
-    v_gang_id UUID;
-    v_fighter_owner_id UUID;
-    injury_count INTEGER;
-    is_partially_deafened BOOLEAN;
-    v_merged_tsd JSONB;
-    v_hatred_target TEXT;
-    v_target_name TEXT;
-    v_target_colour TEXT;
-    v_target_gang_id UUID;
-    v_fighter_edition_id UUID;
-    v_shares_campaign BOOLEAN;
-BEGIN
-    -- Set user context for is_admin check
-    PERFORM set_config('request.jwt.claim.sub', in_user_id::text, true);
-
-    -- Check if user is an admin
-    SELECT private.is_admin() INTO v_is_admin;
-
-    -- Get the gang_id and user_id for the fighter
-    SELECT gang_id, user_id INTO v_gang_id, v_fighter_owner_id
-    FROM fighters
-    WHERE id = in_fighter_id;
-
-    -- If not admin, check if user owns the gang OR is an arbitrator for a campaign containing the gang
-    IF NOT v_is_admin THEN
-        SELECT EXISTS (
-            SELECT 1
-            FROM gangs
-            WHERE id = v_gang_id AND user_id = in_user_id
-        ) OR EXISTS (
-            SELECT 1
-            FROM campaign_gangs cg
-            WHERE cg.gang_id = v_gang_id AND cg.status = 'ACCEPTED' AND private.is_arb(cg.campaign_id)
-        ) INTO v_user_has_access;
-
-        IF NOT v_user_has_access THEN
-            RAISE EXCEPTION 'User does not have permission to add effects to this fighter';
-        END IF;
-    END IF;
-
-    -- Get the effect type details from fighter_effect_types
-    SELECT * INTO effect_type_record
-    FROM fighter_effect_types
-    WHERE id = in_injury_type_id;
-
-    -- Validate that the effect type exists
-    IF effect_type_record.id IS NULL THEN
-        RAISE EXCEPTION 'The provided fighter effect type ID does not exist';
-    END IF;
-
-    -- Validate the effect type's category. 'lasting damages' is here because an
-    -- N26 vehicle IS a fighter: it has no `vehicles` row, so its damage must hang
-    -- off fighter_effects.fighter_id (which this function writes) rather than
-    -- vehicle_id (which add_vehicle_effect writes, for N23 vehicles).
-    IF effect_type_record.fighter_effect_category_id NOT IN (
-        SELECT id FROM fighter_effect_categories
-        WHERE category_name IN ('injuries', 'rig-glitches', 'lasting damages')
-    ) THEN
-        RAISE EXCEPTION 'The provided fighter effect type is not an injury, rig glitch or lasting damage';
-    END IF;
-
-    -- Check if this is "Partially Deafened"
-    is_partially_deafened := effect_type_record.effect_name = 'Partially Deafened';
-    
-    -- Base type_specific_data for the new effect row (template + optional Hatred (X) target)
-    v_merged_tsd := COALESCE(effect_type_record.type_specific_data, '{}'::jsonb);
-
-    v_hatred_target := effect_type_record.type_specific_data->>'hatred_target';
-
-    -- Always optional: skirmish play has no opponent to name.
-    IF in_hatred_target_id IS NOT NULL THEN
-        IF v_hatred_target IS NULL THEN
-            RAISE EXCEPTION 'This lasting injury does not take a Hatred target';
-        END IF;
-
-        -- Membership must be ACCEPTED, matching the permission check above: this
-        -- function is SECURITY DEFINER and directly callable, so it is the
-        -- enforcement boundary, not the UI's candidate list.
-        IF v_hatred_target = 'gang' THEN
-            IF in_hatred_target_id = v_gang_id THEN
-                RAISE EXCEPTION 'Hatred target gang cannot be the fighter''s own gang';
-            END IF;
-
-            SELECT EXISTS (
-                SELECT 1
-                FROM campaign_gangs cg1
-                INNER JOIN campaign_gangs cg2 ON cg1.campaign_id = cg2.campaign_id
-                WHERE cg1.gang_id = v_gang_id
-                  AND cg2.gang_id = in_hatred_target_id
-                  AND cg1.status = 'ACCEPTED'
-                  AND cg2.status = 'ACCEPTED'
-            ) INTO v_shares_campaign;
-
-            IF NOT COALESCE(v_shares_campaign, false) THEN
-                RAISE EXCEPTION 'Hatred target gang must share a campaign with the fighter''s gang';
-            END IF;
-
-            SELECT g.name, g.gang_colour::text
-            INTO STRICT v_target_name, v_target_colour
-            FROM gangs g
-            WHERE g.id = in_hatred_target_id;
-
-        ELSIF v_hatred_target = 'gang_type' THEN
-            -- Global catalog, so no campaign constraint (works in skirmish).
-            -- Edition must match, or an N23 type could land on an N26 fighter.
-            -- Official types only.
-            SELECT COALESCE(gt.edition_id, cgt.edition_id)
-            INTO v_fighter_edition_id
-            FROM gangs g
-            LEFT JOIN gang_types gt ON gt.id = g.gang_type_id
-            LEFT JOIN custom_gang_types cgt ON cgt.id = g.custom_gang_type_id
-            WHERE g.id = v_gang_id;
-
-            SELECT gt.gang_type
-            INTO v_target_name
-            FROM gang_types gt
-            WHERE gt.id = in_hatred_target_id
-              AND gt.edition_id IS NOT DISTINCT FROM v_fighter_edition_id;
-
-            IF v_target_name IS NULL THEN
-                RAISE EXCEPTION 'Hatred target gang type does not exist in the fighter''s edition';
-            END IF;
-
-            v_target_colour := NULL;
-
-        ELSIF v_hatred_target = 'fighter' THEN
-            SELECT f.fighter_name, f.gang_id
-            INTO v_target_name, v_target_gang_id
-            FROM fighters f
-            WHERE f.id = in_hatred_target_id;
-
-            IF v_target_gang_id IS NULL THEN
-                RAISE EXCEPTION 'Hatred target fighter does not exist';
-            END IF;
-
-            IF v_target_gang_id = v_gang_id THEN
-                RAISE EXCEPTION 'Hatred target fighter cannot belong to the fighter''s own gang';
-            END IF;
-
-            SELECT EXISTS (
-                SELECT 1
-                FROM campaign_gangs cg1
-                INNER JOIN campaign_gangs cg2 ON cg1.campaign_id = cg2.campaign_id
-                WHERE cg1.gang_id = v_gang_id
-                  AND cg2.gang_id = v_target_gang_id
-                  AND cg1.status = 'ACCEPTED'
-                  AND cg2.status = 'ACCEPTED'
-            ) INTO v_shares_campaign;
-
-            IF NOT COALESCE(v_shares_campaign, false) THEN
-                RAISE EXCEPTION 'Hatred target fighter must belong to a gang sharing a campaign with the fighter''s gang';
-            END IF;
-
-            v_target_colour := NULL;
-
-        ELSE
-            RAISE EXCEPTION 'Unknown Hatred target kind: %', v_hatred_target;
-        END IF;
-
-        -- Denormalised snapshots; deliberately not kept in sync on rename.
-        v_merged_tsd := v_merged_tsd || jsonb_build_object(
-            'hatred_target_kind', v_hatred_target,
-            'hatred_target_id', in_hatred_target_id::text,
-            'hatred_target_name', v_target_name,
-            'hatred_target_colour', v_target_colour
-        );
-    END IF;
-
-    -- Count existing instances of this injury for the fighter
-    SELECT COUNT(*) INTO injury_count
-    FROM fighter_effects
-    WHERE fighter_id = in_fighter_id
-    AND fighter_effect_type_id = in_injury_type_id;
-
-    -- Insert the new fighter effect with fighter owner's user_id
-    INSERT INTO fighter_effects (
-        fighter_id,
-        fighter_effect_type_id,
-        effect_name,
-        type_specific_data,
-        user_id,
-        fighter_equipment_id
-    )
-    VALUES (
-        in_fighter_id,
-        in_injury_type_id,
-        effect_type_record.effect_name,
-        v_merged_tsd,
-        v_fighter_owner_id,
-        in_target_equipment_id
-    )
-    RETURNING id INTO new_effect_id;
-
-    -- Create the modifiers associated with this effect type
-    -- For "Partially Deafened", only add the leadership modifier if this isn't the first instance
-    FOR modifier_record IN
-        SELECT * FROM fighter_effect_type_modifiers
-        WHERE fighter_effect_type_id = in_injury_type_id
-    LOOP
-        -- Skip leadership modifier for first instance of Partially Deafened
-        IF NOT (is_partially_deafened AND injury_count = 0 AND modifier_record.stat_name = 'leadership') THEN
-            INSERT INTO fighter_effect_modifiers (
-                fighter_effect_id,
-                stat_name,
-                numeric_value
-            )
-            VALUES (
-                new_effect_id,
-                modifier_record.stat_name,
-                modifier_record.default_numeric_value
-            );
-        END IF;
-    END LOOP;
-
-    -- Always new rows, as grantSkillsForEffects does: reusing a skill the
-    -- fighter already has would let removing the injury delete it.
-    -- fighter_effect_id cascades the skills away with the injury.
-    INSERT INTO fighter_skills (
-        fighter_id,
-        skill_id,
-        user_id,
-        fighter_effect_id
-    )
-    SELECT in_fighter_id, granted.skill_id::UUID, v_fighter_owner_id, new_effect_id
-    FROM jsonb_array_elements_text(effect_type_record.type_specific_data->'skill_ids') AS granted(skill_id);
-
-    -- Return the newly created effect
-    RETURN QUERY
-    SELECT json_build_object(
-        'id', fe.id,
-        'created_at', fe.created_at,
-        'fighter_id', fe.fighter_id,
-        'user_id', fe.user_id,
-        'effect_name', fe.effect_name,
-        'effect_type', (
-            SELECT json_build_object(
-                'id', fet.id,
-                'effect_name', fet.effect_name,
-                'category', (
-                    SELECT json_build_object(
-                        'id', fec.id,
-                        'category_name', fec.category_name
-                    )
-                    FROM fighter_effect_categories fec
-                    WHERE fec.id = fet.fighter_effect_category_id
-                )
-            )
-            FROM fighter_effect_types fet
-            WHERE fet.id = fe.fighter_effect_type_id
-        ),
-        'type_specific_data', fe.type_specific_data,
-        'modifiers', (
-            SELECT json_agg(
-                json_build_object(
-                    'id', fem.id,
-                    'stat_name', fem.stat_name,
-                    'numeric_value', fem.numeric_value
-                )
-            )
-            FROM fighter_effect_modifiers fem
-            WHERE fem.fighter_effect_id = fe.id
-        ),
-        'related_skills', (
-            SELECT COALESCE(json_agg(
-                json_build_object(
-                    'fighter_skill_id', fs.id,
-                    'skill_id', fs.skill_id
-                )
-            ), '[]'::json)
-            FROM fighter_skills fs
-            WHERE fs.fighter_effect_id = fe.id
-        )
-    ) as result
-    FROM fighter_effects fe
-    WHERE fe.id = new_effect_id;
-END;
-$$;
-
-
---
--- Name: add_vehicle_effect(uuid, uuid, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.add_vehicle_effect(in_vehicle_id uuid, in_fighter_effect_type_id uuid, in_user_id uuid, in_fighter_effect_category_id uuid DEFAULT NULL::uuid) RETURNS json
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public', 'auth', 'private'
-    AS $$
-DECLARE
-    new_effect_id UUID;
-    effect_type_record RECORD;
-    modifier_record RECORD;
-    v_is_admin BOOLEAN;
-    v_user_has_access BOOLEAN;
-    v_gang_id UUID;
-    v_gang_owner_id UUID;
-    v_category_id UUID;
-BEGIN
-    -- Validate inputs
-    IF in_vehicle_id IS NULL THEN
-        RAISE EXCEPTION 'vehicle_id must be provided';
-    END IF;
-    IF in_fighter_effect_type_id IS NULL THEN
-        RAISE EXCEPTION 'fighter_effect_type_id must be provided';
-    END IF;
-    IF in_user_id IS NULL THEN
-        RAISE EXCEPTION 'user_id must be provided';
-    END IF;
-
-    -- Set user context for is_admin check
-    PERFORM set_config('request.jwt.claim.sub', in_user_id::text, true);
-
-    -- Admin check
-    SELECT private.is_admin() INTO v_is_admin;
-
-    -- Authorize via vehicle.gang_id and get gang owner's user_id
-    SELECT v.gang_id, g.user_id INTO v_gang_id, v_gang_owner_id
-    FROM vehicles v
-    JOIN gangs g ON v.gang_id = g.id
-    WHERE v.id = in_vehicle_id;
-
-    IF v_gang_id IS NULL THEN
-        RAISE EXCEPTION 'Vehicle not found';
-    END IF;
-
-    IF NOT v_is_admin THEN
-        SELECT EXISTS (
-            SELECT 1 FROM gangs WHERE id = v_gang_id AND user_id = in_user_id
-        ) OR EXISTS (
-            SELECT 1
-            FROM campaign_gangs cg
-            WHERE cg.gang_id = v_gang_id AND cg.status = 'ACCEPTED' AND private.is_arb(cg.campaign_id)
-        ) INTO v_user_has_access;
-
-        IF NOT v_user_has_access THEN
-            RAISE EXCEPTION 'User does not have permission to add effects to this vehicle';
-        END IF;
-    END IF;
-
-    -- Get effect type
-    SELECT * INTO effect_type_record
-    FROM fighter_effect_types
-    WHERE id = in_fighter_effect_type_id;
-
-    IF effect_type_record.id IS NULL THEN
-        RAISE EXCEPTION 'The provided fighter effect type ID does not exist';
-    END IF;
-
-    -- Determine category
-    IF in_fighter_effect_category_id IS NULL THEN
-        v_category_id := effect_type_record.fighter_effect_category_id;
-    ELSE
-        v_category_id := in_fighter_effect_category_id;
-        IF effect_type_record.fighter_effect_category_id != v_category_id THEN
-            RAISE EXCEPTION 'The provided fighter effect type does not belong to the specified category';
-        END IF;
-    END IF;
-
-    -- Insert effect linked only to vehicle_id (fighter_id = NULL) with gang owner's user_id
-    INSERT INTO fighter_effects (
-        fighter_id,
-        fighter_effect_type_id,
-        effect_name,
-        type_specific_data,
-        user_id,
-        vehicle_id
-    )
-    VALUES (
-        NULL,
-        in_fighter_effect_type_id,
-        effect_type_record.effect_name,
-        effect_type_record.type_specific_data,
-        v_gang_owner_id,
-        in_vehicle_id
-    )
-    RETURNING id INTO new_effect_id;
-
-    -- Insert default modifiers
-    FOR modifier_record IN
-        SELECT * FROM fighter_effect_type_modifiers
-        WHERE fighter_effect_type_id = in_fighter_effect_type_id
-    LOOP
-        INSERT INTO fighter_effect_modifiers (
-            fighter_effect_id,
-            stat_name,
-            numeric_value
-        )
-        VALUES (
-            new_effect_id,
-            modifier_record.stat_name,
-            modifier_record.default_numeric_value
-        );
-    END LOOP;
-
-    -- Return created effect
-    RETURN (
-      SELECT json_build_object(
-        'id', fe.id,
-        'created_at', fe.created_at,
-        'fighter_id', fe.fighter_id,   -- will be null
-        'vehicle_id', fe.vehicle_id,
-        'user_id', fe.user_id,
-        'effect_name', fe.effect_name,
-        'effect_type', (
-            SELECT json_build_object(
-                'id', fet.id,
-                'effect_name', fet.effect_name,
-                'category', (
-                    SELECT json_build_object(
-                        'id', fec.id,
-                        'category_name', fec.category_name
-                    )
-                    FROM fighter_effect_categories fec
-                    WHERE fec.id = fet.fighter_effect_category_id
-                )
-            )
-            FROM fighter_effect_types fet
-            WHERE fet.id = fe.fighter_effect_type_id
-        ),
-        'type_specific_data', fe.type_specific_data,
-        'fighter_effect_modifiers', (
-            SELECT json_agg(
-                json_build_object(
-                    'id', fem.id,
-                    'stat_name', fem.stat_name,
-                    'numeric_value', fem.numeric_value
-                )
-            )
-            FROM fighter_effect_modifiers fem
-            WHERE fem.fighter_effect_id = fe.id
-        )
-      )
-      FROM fighter_effects fe
-      WHERE fe.id = new_effect_id
-    );
 END;
 $$;
 
@@ -2022,6 +1560,61 @@ BEGIN
     RAISE EXCEPTION 'Only the author can resubmit, and only moderators can answer a submission'
       USING ERRCODE = 'MM002';
   END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: forum_ban_guard(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.forum_ban_guard() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'private'
+    AS $$
+BEGIN
+  IF private.is_forum_banned() THEN
+    RAISE EXCEPTION 'You are banned from the forum' USING ERRCODE = 'MM002';
+  END IF;
+  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END;
+$$;
+
+
+--
+-- Name: forum_bans_before_write(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.forum_bans_before_write() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'private'
+    AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    NEW.lifted_at := now();
+    NEW.lifted_by := auth.uid();
+    NEW.updated_at := now();
+    RETURN NEW;
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM profiles p WHERE p.id = NEW.user_id AND p.user_role IN ('admin', 'moderator')) THEN
+    RAISE EXCEPTION 'Moderators and admins can''t be banned' USING ERRCODE = 'MM002';
+  END IF;
+
+  NEW.banned_by := auth.uid();
+  NEW.created_at := now();
+  NEW.updated_at := NULL;
+  NEW.lifted_at := NULL;
+  NEW.lifted_by := NULL;
+
+  -- The new ban replaces the member's current one
+  UPDATE forum_bans b
+  SET lifted_at = now()
+  WHERE b.user_id = NEW.user_id
+    AND b.lifted_at IS NULL
+    AND (b.expires_at IS NULL OR b.expires_at > now());
+
   RETURN NEW;
 END;
 $$;
@@ -4890,7 +4483,7 @@ CREATE TABLE public.alliances (
     strong_alliance uuid,
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     alliance_crew_name text,
-    edition_id uuid,
+    edition_id uuid NOT NULL,
     tithe_cost numeric
 );
 
@@ -5023,7 +4616,7 @@ CREATE TABLE public.live_battles (
     campaign_battle_id uuid,
     round integer DEFAULT 1 NOT NULL,
     claimed_territory text,
-    edition_id uuid,
+    edition_id uuid NOT NULL,
     deployment_id uuid,
     objective_id uuid,
     crew_selection_id uuid,
@@ -5530,6 +5123,7 @@ CREATE TABLE public.campaign_trades (
     CONSTRAINT campaign_trades_bid_has_counterparty CHECK (((parent_trade_id IS NULL) OR (counterparty_gang_id IS NOT NULL))),
     CONSTRAINT campaign_trades_not_own_counterparty CHECK (((counterparty_gang_id IS NULL) OR (proposer_gang_id <> counterparty_gang_id))),
     CONSTRAINT campaign_trades_not_self CHECK ((parent_trade_id IS DISTINCT FROM id)),
+    CONSTRAINT campaign_trades_note_length CHECK (((note IS NULL) OR (char_length(note) <= 400))),
     CONSTRAINT campaign_trades_status_check CHECK ((status = ANY (ARRAY['open'::text, 'fulfilled'::text, 'declined'::text, 'cancelled'::text]))),
     CONSTRAINT campaign_trades_title_length CHECK (((char_length(btrim((title)::text)) >= 1) AND (char_length(btrim((title)::text)) <= 100)))
 );
@@ -5621,7 +5215,7 @@ CREATE TABLE public.campaign_types (
     description text,
     image_url text,
     trading_posts jsonb,
-    edition_id uuid,
+    edition_id uuid NOT NULL,
     phases jsonb
 );
 
@@ -5780,7 +5374,7 @@ CREATE TABLE public.custom_collections (
     name text NOT NULL,
     description text,
     items jsonb DEFAULT '[]'::jsonb NOT NULL,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -6061,7 +5655,7 @@ CREATE TABLE public.custom_trading_posts (
     user_id uuid NOT NULL,
     custom_trading_post_name text NOT NULL,
     description text,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -6147,7 +5741,7 @@ CREATE TABLE public.equipment (
     is_editable boolean DEFAULT false,
     grants_equipment jsonb,
     is_consumable boolean DEFAULT false,
-    edition_id uuid,
+    edition_id uuid NOT NULL,
     trade_points text DEFAULT '0'::text NOT NULL,
     stash_only boolean DEFAULT false NOT NULL
 );
@@ -6214,7 +5808,7 @@ CREATE TABLE public.equipment_categories (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     category_name text,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -6325,7 +5919,7 @@ CREATE TABLE public.fighter_effect_types (
     fighter_effect_category_id uuid,
     type_specific_data jsonb,
     sort_order numeric,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -6434,7 +6028,7 @@ CREATE TABLE public.fighter_gang_legacy (
     updated_at timestamp with time zone,
     name text,
     fighter_type_id uuid,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -6583,7 +6177,7 @@ CREATE TABLE public.fighter_subtypes (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     subtype_name text,
     standard_subtype boolean DEFAULT false,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -6805,7 +6399,7 @@ CREATE TABLE public.fighter_types (
     is_spyrer boolean DEFAULT false,
     delegation_cost numeric,
     is_dramatis_personae boolean DEFAULT false NOT NULL,
-    edition_id uuid,
+    edition_id uuid NOT NULL,
     save numeric,
     fighter_subtypes jsonb DEFAULT '[]'::jsonb NOT NULL,
     starting_xp numeric,
@@ -6968,6 +6562,45 @@ COMMENT ON TABLE public.forum_article_submissions IS 'Threads their authors sugg
 --
 
 COMMENT ON COLUMN public.forum_article_submissions.review_note IS 'What the moderator told the author: the changes asked for, or why it was declined.';
+
+
+--
+-- Name: forum_bans; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.forum_bans (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    reason text NOT NULL,
+    expires_at timestamp with time zone,
+    banned_by uuid,
+    lifted_at timestamp with time zone,
+    lifted_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone,
+    CONSTRAINT forum_bans_reason_length CHECK (((char_length(btrim(reason)) >= 1) AND (char_length(btrim(reason)) <= 500)))
+);
+
+
+--
+-- Name: TABLE forum_bans; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.forum_bans IS 'Members banned from writing in the forum, one row per ban, kept after it ends. The member and moderators can see it.';
+
+
+--
+-- Name: COLUMN forum_bans.expires_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.forum_bans.expires_at IS 'When the ban ends; NULL for a permanent ban.';
+
+
+--
+-- Name: COLUMN forum_bans.lifted_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.forum_bans.lifted_at IS 'When a moderator ended the ban early, or replaced it with a new one.';
 
 
 --
@@ -7245,7 +6878,7 @@ CREATE TABLE public.gang_affiliation (
     updated_at timestamp with time zone,
     name text,
     fighter_type_id uuid,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -7287,7 +6920,7 @@ CREATE TABLE public.gang_origins (
     updated_at timestamp with time zone,
     origin_name text,
     gang_origin_category_id uuid,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -7427,7 +7060,7 @@ CREATE TABLE public.gang_subtype_types (
     subtype text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -7472,7 +7105,7 @@ CREATE TABLE public.gang_types (
     trading_post_type_id uuid,
     affiliation boolean DEFAULT false,
     gang_origin_category_id uuid,
-    edition_id uuid,
+    edition_id uuid NOT NULL,
     parent_gang_type_id uuid,
     parent_gang_type_name text,
     CONSTRAINT gang_types_parent_not_self_check CHECK ((parent_gang_type_id IS DISTINCT FROM id)),
@@ -7757,7 +7390,7 @@ CREATE TABLE public.scenarios (
     campaign_type_id uuid,
     scenario_tags text,
     scenario_number numeric,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -7786,7 +7419,7 @@ CREATE TABLE public.skill_types (
     updated_at timestamp with time zone,
     name text NOT NULL,
     legendary_name boolean DEFAULT false NOT NULL,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -7871,7 +7504,7 @@ CREATE TABLE public.territories (
     territory_name text NOT NULL,
     updated_at timestamp with time zone,
     playing_card text,
-    edition_id uuid,
+    edition_id uuid NOT NULL,
     credits numeric,
     controlled_gang_type_id uuid,
     controlled_credits numeric
@@ -7900,7 +7533,7 @@ CREATE TABLE public.trading_post_types (
     trading_post_name text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -7970,7 +7603,7 @@ CREATE TABLE public.vehicle_types (
     gang_type_id uuid,
     cost numeric,
     hardpoints jsonb,
-    edition_id uuid
+    edition_id uuid NOT NULL
 );
 
 
@@ -8691,6 +8324,14 @@ ALTER TABLE ONLY public.fighters
 
 ALTER TABLE ONLY public.forum_article_submissions
     ADD CONSTRAINT forum_article_submissions_pkey PRIMARY KEY (thread_id);
+
+
+--
+-- Name: forum_bans forum_bans_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.forum_bans
+    ADD CONSTRAINT forum_bans_pkey PRIMARY KEY (id);
 
 
 --
@@ -9557,6 +9198,13 @@ CREATE INDEX custom_equipment_edition_id_idx ON public.custom_equipment USING bt
 
 
 --
+-- Name: custom_equipment_equipment_category_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX custom_equipment_equipment_category_id_idx ON public.custom_equipment USING btree (equipment_category_id);
+
+
+--
 -- Name: custom_equipment_equipment_name_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9596,6 +9244,13 @@ CREATE INDEX custom_fighter_types_edition_id_idx ON public.custom_fighter_types 
 --
 
 CREATE INDEX custom_fighter_types_free_skill_idx ON public.custom_fighter_types USING btree (free_skill);
+
+
+--
+-- Name: custom_fighter_types_is_vehicle_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX custom_fighter_types_is_vehicle_idx ON public.custom_fighter_types USING btree (is_vehicle);
 
 
 --
@@ -9778,6 +9433,13 @@ CREATE INDEX equipment_equipment_name_idx ON public.equipment USING btree (equip
 --
 
 CREATE INDEX equipment_is_editable_idx ON public.equipment USING btree (is_editable);
+
+
+--
+-- Name: exotic_beasts_equipment_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX exotic_beasts_equipment_id_idx ON public.exotic_beasts USING btree (equipment_id);
 
 
 --
@@ -10261,6 +9923,27 @@ CREATE INDEX forum_article_submissions_queue_idx ON public.forum_article_submiss
 --
 
 CREATE INDEX forum_article_submissions_reviewed_by_idx ON public.forum_article_submissions USING btree (reviewed_by);
+
+
+--
+-- Name: forum_bans_banned_by_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX forum_bans_banned_by_idx ON public.forum_bans USING btree (banned_by);
+
+
+--
+-- Name: forum_bans_lifted_by_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX forum_bans_lifted_by_idx ON public.forum_bans USING btree (lifted_by);
+
+
+--
+-- Name: forum_bans_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX forum_bans_user_idx ON public.forum_bans USING btree (user_id, created_at DESC);
 
 
 --
@@ -11407,6 +11090,62 @@ CREATE TRIGGER enforce_gang_fighter_limit BEFORE INSERT OR UPDATE OF gang_id ON 
 --
 
 CREATE TRIGGER forum_article_submissions_before_write BEFORE INSERT OR UPDATE ON public.forum_article_submissions FOR EACH ROW EXECUTE FUNCTION public.forum_article_submissions_before_write();
+
+
+--
+-- Name: forum_article_submissions forum_ban_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER forum_ban_guard BEFORE INSERT OR UPDATE ON public.forum_article_submissions FOR EACH ROW EXECUTE FUNCTION public.forum_ban_guard();
+
+
+--
+-- Name: forum_poll_votes forum_ban_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER forum_ban_guard BEFORE INSERT ON public.forum_poll_votes FOR EACH ROW EXECUTE FUNCTION public.forum_ban_guard();
+
+
+--
+-- Name: forum_post_likes forum_ban_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER forum_ban_guard BEFORE INSERT ON public.forum_post_likes FOR EACH ROW EXECUTE FUNCTION public.forum_ban_guard();
+
+
+--
+-- Name: forum_posts forum_ban_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER forum_ban_guard BEFORE INSERT OR UPDATE OF content, poll ON public.forum_posts FOR EACH ROW EXECUTE FUNCTION public.forum_ban_guard();
+
+
+--
+-- Name: forum_reports forum_ban_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER forum_ban_guard BEFORE INSERT ON public.forum_reports FOR EACH ROW EXECUTE FUNCTION public.forum_ban_guard();
+
+
+--
+-- Name: forum_thread_tags forum_ban_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER forum_ban_guard BEFORE INSERT OR DELETE ON public.forum_thread_tags FOR EACH ROW EXECUTE FUNCTION public.forum_ban_guard();
+
+
+--
+-- Name: forum_threads forum_ban_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER forum_ban_guard BEFORE INSERT OR UPDATE OF title ON public.forum_threads FOR EACH ROW EXECUTE FUNCTION public.forum_ban_guard();
+
+
+--
+-- Name: forum_bans forum_bans_before_write; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER forum_bans_before_write BEFORE INSERT OR UPDATE OF lifted_at ON public.forum_bans FOR EACH ROW EXECUTE FUNCTION public.forum_bans_before_write();
 
 
 --
@@ -13175,6 +12914,30 @@ ALTER TABLE ONLY public.forum_article_submissions
 
 
 --
+-- Name: forum_bans forum_bans_banned_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.forum_bans
+    ADD CONSTRAINT forum_bans_banned_by_fkey FOREIGN KEY (banned_by) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: forum_bans forum_bans_lifted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.forum_bans
+    ADD CONSTRAINT forum_bans_lifted_by_fkey FOREIGN KEY (lifted_by) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: forum_bans forum_bans_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.forum_bans
+    ADD CONSTRAINT forum_bans_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
+
+
+--
 -- Name: forum_imported_authors forum_imported_authors_profile_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -14555,6 +14318,13 @@ CREATE POLICY "Allow authenticated users to view fighters" ON public.fighters FO
 
 
 --
+-- Name: gang_logs Allow authenticated users to view gang logs; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Allow authenticated users to view gang logs" ON public.gang_logs FOR SELECT TO authenticated USING (true);
+
+
+--
 -- Name: gang_portraits Allow authenticated users to view gang portraits; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -15181,6 +14951,13 @@ CREATE POLICY "Gang owners, admins, or arbitrators can create fighters" ON publi
 
 
 --
+-- Name: forum_bans Members and moderators can view bans; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Members and moderators can view bans" ON public.forum_bans FOR SELECT TO authenticated USING (((user_id = ( SELECT auth.uid() AS uid)) OR ( SELECT private.is_forum_moderator() AS is_forum_moderator)));
+
+
+--
 -- Name: campaign_trade_items Members, arbs or admin can view trade items; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -15202,6 +14979,13 @@ CREATE POLICY "Members, arbs or admin can view trades" ON public.campaign_trades
 
 
 --
+-- Name: forum_bans Moderators can ban members; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Moderators can ban members" ON public.forum_bans FOR INSERT TO authenticated WITH CHECK (( SELECT private.is_forum_moderator() AS is_forum_moderator));
+
+
+--
 -- Name: forum_threads Moderators can delete threads; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -15220,6 +15004,13 @@ CREATE POLICY "Moderators can dismiss reports" ON public.forum_reports FOR DELET
 --
 
 CREATE POLICY "Moderators can edit and remove posts" ON public.forum_posts FOR UPDATE TO authenticated USING (( SELECT private.is_forum_moderator() AS is_forum_moderator)) WITH CHECK (( SELECT private.is_forum_moderator() AS is_forum_moderator));
+
+
+--
+-- Name: forum_bans Moderators can lift bans; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Moderators can lift bans" ON public.forum_bans FOR UPDATE TO authenticated USING (( SELECT private.is_forum_moderator() AS is_forum_moderator)) WITH CHECK (( SELECT private.is_forum_moderator() AS is_forum_moderator));
 
 
 --
@@ -16707,15 +16498,6 @@ CREATE POLICY "Users can update their reads" ON public.forum_thread_reads FOR UP
 
 
 --
--- Name: gang_logs Users can view logs for their gangs or campaigns they moderate; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY "Users can view logs for their gangs or campaigns they moderate" ON public.gang_logs FOR SELECT TO authenticated USING ((( SELECT private.is_admin() AS is_admin) OR (gang_id IN ( SELECT g.id
-   FROM public.gangs g
-  WHERE (g.user_id = ( SELECT auth.uid() AS uid)))) OR private.is_gang_arb(gang_id)));
-
-
---
 -- Name: friends Users can view their own friendships; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -17550,6 +17332,19 @@ ALTER TABLE public.fighters ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.forum_article_submissions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: forum_bans; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.forum_bans ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: forum_bans forum_bans_admin_delete_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY forum_bans_admin_delete_policy ON public.forum_bans FOR DELETE TO authenticated USING (( SELECT private.is_admin() AS is_admin));
+
 
 --
 -- Name: forum_categories; Type: ROW SECURITY; Schema: public; Owner: -

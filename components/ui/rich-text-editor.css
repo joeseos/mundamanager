@@ -135,3 +135,44 @@
   margin-left: 0;
   margin-right: 0;
 }
+
+/* Tables in forum posts and the editor: every cell boxed, a header row in
+   bold. Long text wraps inside its cell so a table fits a phone. */
+:is(.forum-post, .ProseMirror) table {
+  @apply my-3 w-full table-fixed border-collapse text-sm;
+}
+
+:is(.forum-post, .ProseMirror) :is(th, td) {
+  @apply border px-2 py-1 align-top text-left;
+}
+
+:is(.forum-post, .ProseMirror) :is(th, td) > * {
+  @apply my-0;
+}
+
+:is(.forum-post, .ProseMirror) th {
+  @apply font-semibold;
+}
+
+.forum-post th {
+  @apply bg-muted;
+}
+
+/* The editor stays white with black text in dark mode, so it keeps light-theme colours */
+.ProseMirror :is(th, td) {
+  @apply border-gray-200;
+}
+
+.ProseMirror th {
+  @apply bg-gray-100;
+}
+
+/* A table pasted with fixed column widths can be wider than a phone */
+.ProseMirror .tableWrapper {
+  @apply overflow-x-auto;
+}
+
+/* Cells picked by dragging across them */
+.ProseMirror .selectedCell {
+  @apply bg-blue-100;
+}

@@ -4,7 +4,7 @@ import React, { useState, useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Modal from '@/components/ui/modal';
 import { ListColumn } from '@/components/ui/list';
-import { getLogTypeLabel } from '@/utils/log-types';
+import { getLogTypeLabel, logMatchesTypeFilter, typeFiltersFor } from '@/utils/log-types';
 import { Combobox } from '@/components/ui/combobox';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -88,7 +88,7 @@ export default function LogModal({
   const getActionTypeDisplay = (actionType: string) => getLogTypeLabel(actionType, editionSlug);
 
   const actionTypeOptions = useMemo(() => {
-    const unique = Array.from(new Set(logs.map(l => l.action_type))).sort();
+    const unique = Array.from(new Set(logs.flatMap(l => typeFiltersFor(l.action_type)))).sort();
     return [
       { value: '', label: 'All Action Types' },
       ...unique.map(type => ({ value: type, label: getLogTypeLabel(type, editionSlug) })),
@@ -98,7 +98,7 @@ export default function LogModal({
   const filteredLogs = useMemo(() => {
     let result = logs;
     if (filterActionType) {
-      result = result.filter(l => l.action_type === filterActionType);
+      result = result.filter(l => logMatchesTypeFilter(l.action_type, filterActionType));
     }
     if (filterFighterId) {
       result = result.filter(l => l.fighter_id === filterFighterId);

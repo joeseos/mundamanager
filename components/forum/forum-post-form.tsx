@@ -104,6 +104,7 @@ export function ForumPostForm({
           enableImages
           enableMentions
           enablePolls={enablePolls}
+          enableTables
           storageBasePath={userId ? `forum/${userId}/${imageFolder}` : undefined}
           filePrefix="post"
         />

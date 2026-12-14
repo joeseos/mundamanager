@@ -2,7 +2,7 @@
  * Shared action type → display label map for log UIs.
  */
 import { downtimePhaseName } from '@/types/edition';
-import { POST_CYCLE_LOG_TYPE_LABELS } from '@/utils/postCycleActions';
+import { POST_CYCLE_LOG_TYPE_LABELS, postCycleLogType } from '@/utils/postCycleActions';
 
 export const CAMPAIGN_ACTION_TYPES = [
   'campaign_joined',
@@ -109,7 +109,6 @@ export const LOG_TYPE_LABELS: Record<string, string> = {
   'crew_roll': 'Crew roll',
   'trading_post_roll': 'Trading Post roll',
   'gang_deleted': 'Gang deleted',
-  'name_change': 'Name changed',
   'name_changed': 'Name changed',
   'gang_type_changed': 'Gang type changed',
 
@@ -161,4 +160,26 @@ export function getLogTypeLabel(
     LOG_TYPE_LABELS[actionType] ??
     actionType
   );
+}
+
+/**
+ * Other types a filter also shows: Train writes one log line, typed as the
+ * Post-cycle Action, that also records an XP change.
+ */
+const FILTER_ALSO_MATCHES: Record<string, readonly string[]> = {
+  'fighter_xp_changed': [postCycleLogType('train')],
+};
+
+export function logMatchesTypeFilter(actionType: string, filterType: string): boolean {
+  return actionType === filterType || (FILTER_ALSO_MATCHES[filterType]?.includes(actionType) ?? false);
+}
+
+/** Every filter that would show a log of this type, so it is offered even when only aliases are present. */
+export function typeFiltersFor(actionType: string): string[] {
+  return [
+    actionType,
+    ...Object.keys(FILTER_ALSO_MATCHES).filter((filter) =>
+      FILTER_ALSO_MATCHES[filter].includes(actionType)
+    ),
+  ];
 }

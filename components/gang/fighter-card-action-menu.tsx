@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import { useFloating, offset, flip, shift } from '@floating-ui/react-dom';
 import { useFighterCardModals } from './fighter-card-modals-context';
+import { fighterLockedInTradeNote } from '@/types/campaign-trade';
 
 interface FighterCardActionMenuProps {
   fighterId: string;
@@ -234,8 +235,10 @@ export function FighterCardActionMenu({
     modalsContext.openVehicleDamageModal(fighterId, { openAddModal: true });
   };
 
+  const isLockedInTrade = modalsContext?.lockedFighterIds.has(fighterId) ?? false;
+
   const handleRescueFighter = () => {
-    if (!modalsContext) return;
+    if (!modalsContext || isLockedInTrade) return;
     closeMenu();
     modalsContext.rescueFighter(fighterId);
   };
@@ -322,7 +325,9 @@ export function FighterCardActionMenu({
           {isCaptured && (
             <button
               type="button"
-              className="block w-full rounded-sm px-3 py-2.5 text-left text-sm hover:bg-accent hover:text-accent-foreground"
+              className="block w-full rounded-sm px-3 py-2.5 text-left text-sm hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50"
+              disabled={isLockedInTrade}
+              title={isLockedInTrade ? fighterLockedInTradeNote : undefined}
               onClick={handleRescueFighter}
               onTouchStart={handleMenuTouchStart}
               onTouchEnd={(e) => handleMenuTouchEnd(e, handleRescueFighter)}
