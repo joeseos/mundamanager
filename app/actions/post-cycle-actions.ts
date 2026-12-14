@@ -47,7 +47,7 @@ import {
   type PostCycleAssignment,
   type SuitEvolutionPick,
 } from '@/utils/postCycleActions';
-import { resolveInjuryFor, type MedicalEscortResult, type RollOutcome } from '@/utils/dice';
+import { resolveInjuryFor, type RollOutcome } from '@/utils/dice';
 
 export interface ResolvePostCycleActionParams {
   gangId: string;
@@ -151,9 +151,7 @@ async function findInjuryTypeId(
  */
 async function handleMedicalEscort(
   ctx: HandlerContext,
-  result: MedicalEscortResult,
-  goodStuff: number,
-  die?: number
+  { result, goodStuff = 0, die }: Extract<PostCycleAssignment, { action: 'medical_escort' }>
 ): Promise<HandlerOutcome> {
   const { supabase, editionSlug } = ctx;
   const target = ctx.target!;
@@ -163,9 +161,8 @@ async function handleMedicalEscort(
 
   // Only a result rolled in the panel has a roll to log; the D6 shows what the Good Stuff added.
   const roll = die ? { total: die + goodStuff, dice: [die] } : undefined;
-  const escortResult = result.outcome;
 
-  if (escortResult === 'Complications') {
+  if (result.outcome === 'Complications') {
     // Validation only lets a living fighter be the patient, so this toggle kills.
     const killed = await editFighterStatus({ fighter_id: target.id, action: 'kill' });
 
@@ -211,7 +208,7 @@ async function handleMedicalEscort(
 
   const removedEffectIds = [criticalInjury.id];
 
-  if (escortResult === 'Full Recovery') {
+  if (result.outcome === 'Full Recovery') {
     // 'recover' toggles, so only a fighter not already in Recovery is sent.
     const recovered = target.recovery
       ? null
@@ -574,9 +571,10 @@ async function runHandler(
 ): Promise<HandlerOutcome> {
   switch (assignment.action) {
     case 'medical_escort': {
-      const goodStuff = assignment.goodStuff ?? 0;
-      const outcome = await handleMedicalEscort(ctx, assignment.result, goodStuff, assignment.die);
-      if (goodStuff > 0 && !outcome.failed) outcome.outcome = `Used the Good Stuff (+${goodStuff}). ${outcome.outcome}`;
+      const outcome = await handleMedicalEscort(ctx, assignment);
+      if (assignment.goodStuff && !outcome.failed) {
+        outcome.outcome = `Used the Good Stuff (+${assignment.goodStuff}). ${outcome.outcome}`;
+      }
       return outcome;
     }
     case 'fit_bionics':

@@ -17,12 +17,7 @@ import { getFighterSubtypeSortRank } from '@/utils/fighterSubtypeRank';
 import { formatFighterSubtypeDisplay } from '@/utils/fighterSubtypeDisplay';
 import { tracksXp, xpTowardNextTier } from '@/utils/advancementRanks';
 import { countsTowardRating } from '@/utils/fighter-status';
-import {
-  formatRollOutcomeLine,
-  resolveInjuryFor,
-  rollMedicalEscort,
-  type MedicalEscortResult,
-} from '@/utils/dice';
+import { formatRollOutcomeLine, resolveInjuryFor, rollMedicalEscort, type MedicalEscortResult } from '@/utils/dice';
 import {
   CHOP_SHOP_COST_PER_DAMAGE,
   CONNECTED_TRADE_POINTS,
@@ -121,8 +116,6 @@ const ESCORT_RESULTS: MedicalEscortResult[] = [
   ...[51, 52, 53, 54, 55, 56].map((injuryRoll) => ({ outcome: 'Stabilised' as const, injuryRoll })),
   { outcome: 'Full Recovery' },
 ];
-const escortResultKey = (result: MedicalEscortResult) =>
-  result.outcome === 'Stabilised' ? String(result.injuryRoll) : result.outcome;
 /** The totals rollMedicalEscort gives for each result. */
 const escortResultRange = (result: MedicalEscortResult) =>
   result.outcome === 'Stabilised'
@@ -562,14 +555,11 @@ export default function PostCycleActions({
         };
       });
 
-  const stabilisedInjury = (injuryRoll: number) =>
-    `${resolveInjuryFor(injuryRoll, editionSlug)?.name} (${injuryRoll})`;
+  /** Stabilised shows its Lasting Injury, e.g. "Hobbled (53)"; also the picker's value. */
   const escortResultLabel = (result: MedicalEscortResult) =>
     result.outcome === 'Stabilised'
-      ? `Stabilised: ${stabilisedInjury(result.injuryRoll)}`
-      : result.outcome === 'Complications'
-        ? 'Complications: the fighter dies'
-        : 'Full Recovery';
+      ? `${resolveInjuryFor(result.injuryRoll, editionSlug)?.name} (${result.injuryRoll})`
+      : result.outcome;
 
   /** What a row will do on Confirm, as far as it is known beforehand. */
   const effectOf = (assignment: PostCycleAssignment | null) => {
@@ -588,16 +578,14 @@ export default function PostCycleActions({
     const credits =
       delta !== 0 ? `${delta > 0 ? '+' : ''}${delta} credits` : isDocAction ? '0 credits' : null;
     if (assignment.action === 'medical_escort' && assignment.die) {
+      const { die, goodStuff = 0, result } = assignment;
+      // Stabilised adds its injury roll: a D66 whose first die is a 5.
+      const injuryRoll = result.outcome === 'Stabilised' ? result.injuryRoll : null;
       return (
         <>
           <span className="block">{credits}</span>
-          <span className="block">{formatRollOutcomeLine(assignment.die + (assignment.goodStuff ?? 0), [assignment.die])}</span>
-          {/* Stabilised's injury roll: a D66 whose first die is a 5. */}
-          {assignment.result.outcome === 'Stabilised' && (
-            <span className="block">
-              {formatRollOutcomeLine(assignment.result.injuryRoll, [5, assignment.result.injuryRoll - 50])}
-            </span>
-          )}
+          <span className="block">{formatRollOutcomeLine(die + goodStuff, [die])}</span>
+          {injuryRoll && <span className="block">{formatRollOutcomeLine(injuryRoll, [5, injuryRoll - 50])}</span>}
         </>
       );
     }
@@ -885,17 +873,11 @@ export default function PostCycleActions({
                             className="md:flex-1"
                             options={ESCORT_RESULTS.filter((result) =>
                               medicalEscortResultPossible(result, row.goodStuff)
-                            ).map((result) => ({
-                              value: escortResultKey(result),
-                              // A ReactNode label, so the closed picker shows the shorter displayValue.
-                              label: <span>{escortResultLabel(result)}</span>,
-                              displayValue:
-                                result.outcome === 'Stabilised' ? stabilisedInjury(result.injuryRoll) : result.outcome,
-                            }))}
-                            value={row.escortResult ? escortResultKey(row.escortResult) : ''}
-                            onValueChange={(key) =>
+                            ).map((result) => ({ value: escortResultLabel(result), label: escortResultLabel(result) }))}
+                            value={row.escortResult ? escortResultLabel(row.escortResult) : ''}
+                            onValueChange={(label) =>
                               setRow(fighter.id, {
-                                escortResult: ESCORT_RESULTS.find((result) => escortResultKey(result) === key),
+                                escortResult: ESCORT_RESULTS.find((result) => escortResultLabel(result) === label),
                                 escortDie: undefined,
                               })
                             }

@@ -478,8 +478,8 @@ export function effectNames(effects: FighterEffect[]): string {
 }
 
 /** Good Stuff lifts the lowest total to 1 + goodStuff, which rules out the results below it. */
-export const medicalEscortResultPossible = (result: MedicalEscortResult, goodStuff = 0): boolean =>
-  MEDICAL_ESCORT_TABLE.find((entry) => entry.name === result.outcome)!.range[1] >= 1 + goodStuff;
+export const medicalEscortResultPossible = (result: MedicalEscortResult | undefined, goodStuff = 0): boolean =>
+  (MEDICAL_ESCORT_TABLE.find((entry) => entry.name === result?.outcome)?.range[1] ?? 0) >= 1 + goodStuff;
 
 /** A Spyrer's weapons and wargear, the items Suit Evolution can augment, each with its catalog item's id. */
 export const spyrerItems = (fighter: PostCycleFighter) => [
@@ -587,14 +587,8 @@ export function validatePostCycleAssignment(
         if (!(Number.isInteger(goodStuff) && goodStuff >= 0 && goodStuff <= MAX_GOOD_STUFF)) {
           issues.push(`Good Stuff can add +0 to +${MAX_GOOD_STUFF}.`);
         }
-        const { result } = assignment;
-        const validResult =
-          result?.outcome === 'Stabilised'
-            ? Number.isInteger(result.injuryRoll) && result.injuryRoll >= 51 && result.injuryRoll <= 56
-            : result?.outcome === 'Complications' || result?.outcome === 'Full Recovery';
-        if (!validResult) issues.push('Choose the Medical Escort result.');
-        else if (!medicalEscortResultPossible(result, goodStuff)) {
-          issues.push(`Good Stuff +${goodStuff} rules out ${result.outcome}.`);
+        if (!medicalEscortResultPossible(assignment.result, goodStuff)) {
+          issues.push('Choose a Medical Escort result the Good Stuff allows.');
         }
       } else if (assignment.action === 'fit_bionics') {
         const removable = new Set(removableLastingInjuriesOf(target).map((e) => e.id));
