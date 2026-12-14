@@ -217,10 +217,21 @@ export const resolveMedicalEscort = (roll: number): MedicalEscortOutcome | undef
   MEDICAL_ESCORT_TABLE.find((e) => roll >= e.range[0] && roll <= e.range[1])
     ?.name as MedicalEscortOutcome | undefined;
 
-/** Stabilised rolls a D66 whose first die is fixed at 5: the 51-56 injury band. */
-export const medicalEscortStabilisedRoll = (): RollOutcome => {
+/** A Medical Escort result as applied; Stabilised names its 51-56 Lasting Injury roll. */
+export type MedicalEscortResult =
+  | { outcome: 'Complications' | 'Full Recovery' }
+  | { outcome: 'Stabilised'; injuryRoll: number };
+
+/**
+ * The escort D6 plus Good Stuff, capped at 6 on the table. Stabilised also rolls
+ * the second die of a D66 whose first is a 5, so its total is the 51-56 injury roll.
+ */
+export const rollMedicalEscort = (goodStuff: number): RollOutcome => {
+  const die = rollD6();
+  const total = Math.min(die + goodStuff, 6);
+  if (resolveMedicalEscort(total) !== 'Stabilised') return { total, dice: [die] };
   const ones = rollD6();
-  return { total: 50 + ones, dice: [5, ones] };
+  return { total: 50 + ones, dice: [die, ones] };
 };
 
 // ============================================================================

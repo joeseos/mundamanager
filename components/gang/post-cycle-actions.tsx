@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Combobox } from '@/components/ui/combobox';
 import Modal from '@/components/ui/modal';
+import DiceRoller from '@/components/dice-roller';
 import { FighterProps } from '@/types/fighter';
 import type { FighterEffect } from '@/types/fighter-effect';
 import type { GangTacticsCard, TacticsCard } from '@/types/tactics-card';
@@ -16,6 +17,12 @@ import { getFighterSubtypeSortRank } from '@/utils/fighterSubtypeRank';
 import { formatFighterSubtypeDisplay } from '@/utils/fighterSubtypeDisplay';
 import { tracksXp, xpTowardNextTier } from '@/utils/advancementRanks';
 import { countsTowardRating } from '@/utils/fighter-status';
+import {
+  formatRollOutcomeLine,
+  resolveInjuryFor,
+  rollMedicalEscort,
+  type MedicalEscortResult,
+} from '@/utils/dice';
 import {
   CHOP_SHOP_COST_PER_DAMAGE,
   CONNECTED_TRADE_POINTS,
@@ -31,6 +38,7 @@ import {
   effectNames,
   eligiblePostCycleActions,
   hasCriticalInjury,
+  medicalEscortResultPossible,
   lastingDamagesOf,
   patientOf,
   postCycleAvailability,
@@ -96,14 +104,32 @@ interface RowState {
   /** Enhance Weapon: the fighter's weapon and the upgrade it gets. */
   weaponId?: string;
   upgradeId?: string;
-  /** Medical Escort: the +1s bought with I'll Use the Good Stuff. */
+  /** Medical Escort: the +1s bought with I'll Use the Good Stuff, then the result and its D6 if rolled here. */
   goodStuff?: number;
+  escortResult?: MedicalEscortResult;
+  escortDie?: number;
   /** Suit Evolution: one Combobox value per pick, in order; see evolutionPick. */
   evolutions?: string[];
 }
 
 /** What each Good Stuff step buys on the D6 (1 Complications, 2-3 Stabilised, 4-6 Full Recovery). */
 const GOOD_STUFF_OPTIONS = ['no Complications', '5 in 6 Full Recovery', 'Full Recovery'] as const;
+
+/** Every Medical Escort result in table order, Stabilised once per 51-56 injury roll. */
+const ESCORT_RESULTS: MedicalEscortResult[] = [
+  { outcome: 'Complications' },
+  ...[51, 52, 53, 54, 55, 56].map((injuryRoll) => ({ outcome: 'Stabilised' as const, injuryRoll })),
+  { outcome: 'Full Recovery' },
+];
+const escortResultKey = (result: MedicalEscortResult) =>
+  result.outcome === 'Stabilised' ? String(result.injuryRoll) : result.outcome;
+/** The totals rollMedicalEscort gives for each result. */
+const escortResultRange = (result: MedicalEscortResult) =>
+  result.outcome === 'Stabilised'
+    ? { min: result.injuryRoll, max: result.injuryRoll }
+    : result.outcome === 'Complications'
+      ? { min: 1, max: 1 }
+      : { min: 4, max: 6 };
 
 /** A Suit Evolution Combobox value: CLEAR_GLITCHES, or "<item id>:<upgrade id>". */
 const CLEAR_GLITCHES = 'clear_glitches';
@@ -115,10 +141,12 @@ const evolutionPick = (value: string): SuitEvolutionPick => {
 
 /** Null while the row still lacks a pick its action needs. */
 function toAssignment(fighterId: string, row: RowState): PostCycleAssignment | null {
-  const { action, targetFighterId, injuryIds, tacticsCard, damageIds, weaponId, upgradeId, evolutions, goodStuff } = row;
+  const { action, targetFighterId, injuryIds, tacticsCard, damageIds, weaponId, upgradeId, evolutions } = row;
   switch (action) {
     case 'medical_escort':
-      return targetFighterId ? { fighterId, action, targetFighterId, goodStuff } : null;
+      return targetFighterId && row.escortResult
+        ? { fighterId, action, targetFighterId, goodStuff: row.goodStuff, result: row.escortResult, die: row.escortDie }
+        : null;
     case 'fit_bionics':
       return targetFighterId && injuryIds.length > 0
         ? { fighterId, action, targetFighterId, injuryIds }
@@ -534,6 +562,15 @@ export default function PostCycleActions({
         };
       });
 
+  const stabilisedInjury = (injuryRoll: number) =>
+    `${resolveInjuryFor(injuryRoll, editionSlug)?.name} (${injuryRoll})`;
+  const escortResultLabel = (result: MedicalEscortResult) =>
+    result.outcome === 'Stabilised'
+      ? `Stabilised: ${stabilisedInjury(result.injuryRoll)}`
+      : result.outcome === 'Complications'
+        ? 'Complications: the fighter dies'
+        : 'Full Recovery';
+
   /** What a row will do on Confirm, as far as it is known beforehand. */
   const effectOf = (assignment: PostCycleAssignment | null) => {
     if (!assignment) return null;
@@ -550,11 +587,11 @@ export default function PostCycleActions({
     const isDocAction = assignment.action === 'medical_escort' || assignment.action === 'fit_bionics';
     const credits =
       delta !== 0 ? `${delta > 0 ? '+' : ''}${delta} credits` : isDocAction ? '0 credits' : null;
-    if (assignment.action === 'medical_escort' && assignment.goodStuff) {
+    if (assignment.action === 'medical_escort' && assignment.die) {
       return (
         <>
           <span className="block">{credits}</span>
-          <span className="block">+{assignment.goodStuff} to roll</span>
+          <span className="block">{formatRollOutcomeLine(assignment.die + (assignment.goodStuff ?? 0), [assignment.die])}</span>
         </>
       );
     }
@@ -821,11 +858,60 @@ export default function PostCycleActions({
                             displayValue: `Good Stuff +${i + 1}`,
                           }))}
                           value={row.goodStuff ? String(row.goodStuff) : ''}
-                          onValueChange={(value) => setRow(fighter.id, { goodStuff: Number(value) || undefined })}
+                          // The Good Stuff is bought before the roll, so a change drops the result.
+                          onValueChange={(value) =>
+                            setRow(fighter.id, {
+                              goodStuff: Number(value) || undefined,
+                              escortResult: undefined,
+                              escortDie: undefined,
+                            })
+                          }
                           placeholder="No Good Stuff"
                           clearable
                           disabled={!canEdit || applying}
                         />
+                      )}
+
+                      {row?.action === 'medical_escort' && (
+                        // Stacked on phones, where the button would leave the result no room.
+                        <div className="flex flex-col gap-2 md:flex-row md:items-center">
+                          <Combobox
+                            className="md:flex-1"
+                            options={ESCORT_RESULTS.filter((result) =>
+                              medicalEscortResultPossible(result, row.goodStuff)
+                            ).map((result) => ({
+                              value: escortResultKey(result),
+                              // A ReactNode label, so the closed picker shows the shorter displayValue.
+                              label: <span>{escortResultLabel(result)}</span>,
+                              displayValue:
+                                result.outcome === 'Stabilised' ? stabilisedInjury(result.injuryRoll) : result.outcome,
+                            }))}
+                            value={row.escortResult ? escortResultKey(row.escortResult) : ''}
+                            onValueChange={(key) =>
+                              setRow(fighter.id, {
+                                escortResult: ESCORT_RESULTS.find((result) => escortResultKey(result) === key),
+                                escortDie: undefined,
+                              })
+                            }
+                            placeholder="Result"
+                            clearable
+                            disabled={!canEdit || applying}
+                          />
+                          <DiceRoller
+                            items={ESCORT_RESULTS}
+                            getRange={escortResultRange}
+                            getName={escortResultLabel}
+                            inline
+                            showResult={false}
+                            rollFn={() => rollMedicalEscort(row.goodStuff ?? 0)}
+                            buttonText="Roll D6"
+                            className="w-full md:w-auto"
+                            disabled={!canEdit || applying}
+                            onRolled={([rolled]) =>
+                              setRow(fighter.id, { escortResult: rolled.item, escortDie: rolled.dice[0] })
+                            }
+                          />
+                        </div>
                       )}
 
                       {row?.action === 'fit_bionics' && (

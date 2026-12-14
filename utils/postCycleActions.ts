@@ -6,7 +6,7 @@
 import type { FighterEffect } from '@/types/fighter-effect';
 import type { FighterSkills, WargearItem, WeaponProps } from '@/types/fighter';
 import { hasGangTacticsCards } from '@/types/edition';
-import { CHOP_SHOP_COST_PER_DAMAGE } from '@/utils/dice';
+import { CHOP_SHOP_COST_PER_DAMAGE, MEDICAL_ESCORT_TABLE, type MedicalEscortResult } from '@/utils/dice';
 import { countsTowardRating } from '@/utils/fighter-status';
 
 export type PostCycleActionId =
@@ -477,6 +477,10 @@ export function effectNames(effects: FighterEffect[]): string {
     .join(', ');
 }
 
+/** Good Stuff lifts the lowest total to 1 + goodStuff, which rules out the results below it. */
+export const medicalEscortResultPossible = (result: MedicalEscortResult, goodStuff = 0): boolean =>
+  MEDICAL_ESCORT_TABLE.find((entry) => entry.name === result.outcome)!.range[1] >= 1 + goodStuff;
+
 /** A Spyrer's weapons and wargear, the items Suit Evolution can augment, each with its catalog item's id. */
 export const spyrerItems = (fighter: PostCycleFighter) => [
   ...(fighter.weapons ?? []).map((w) => ({ id: w.fighter_weapon_id, name: w.weapon_name, equipmentId: w.weapon_id })),
@@ -489,8 +493,18 @@ export type SuitEvolutionPick =
   | { kind: 'augment'; itemId: string; upgradeId: string };
 
 export type PostCycleAssignment =
-  /** goodStuff: the +1s bought for the roll, 0 to MAX_GOOD_STUFF; missing means 0. */
-  | { fighterId: string; action: 'medical_escort'; targetFighterId: string; goodStuff?: number }
+  /**
+   * goodStuff: the +1s bought for the roll, 0 to MAX_GOOD_STUFF; missing means 0.
+   * result: picked, or filled by the panel's Roll; die is that roll's D6, for the log.
+   */
+  | {
+      fighterId: string;
+      action: 'medical_escort';
+      targetFighterId: string;
+      goodStuff?: number;
+      result: MedicalEscortResult;
+      die?: number;
+    }
   | { fighterId: string; action: 'fit_bionics'; targetFighterId: string; injuryIds: string[] }
   /** A tactics_cards id; the server checks it is one of the gang's packs. */
   | { fighterId: string; action: 'develop_tactics'; tacticsCardId: string }
@@ -572,6 +586,15 @@ export function validatePostCycleAssignment(
         const goodStuff = assignment.goodStuff ?? 0;
         if (!(Number.isInteger(goodStuff) && goodStuff >= 0 && goodStuff <= MAX_GOOD_STUFF)) {
           issues.push(`Good Stuff can add +0 to +${MAX_GOOD_STUFF}.`);
+        }
+        const { result } = assignment;
+        const validResult =
+          result?.outcome === 'Stabilised'
+            ? Number.isInteger(result.injuryRoll) && result.injuryRoll >= 51 && result.injuryRoll <= 56
+            : result?.outcome === 'Complications' || result?.outcome === 'Full Recovery';
+        if (!validResult) issues.push('Choose the Medical Escort result.');
+        else if (!medicalEscortResultPossible(result, goodStuff)) {
+          issues.push(`Good Stuff +${goodStuff} rules out ${result.outcome}.`);
         }
       } else if (assignment.action === 'fit_bionics') {
         const removable = new Set(removableLastingInjuriesOf(target).map((e) => e.id));
