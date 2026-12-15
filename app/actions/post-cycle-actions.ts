@@ -47,13 +47,7 @@ import {
   type PostCycleAssignment,
   type SuitEvolutionPick,
 } from '@/utils/postCycleActions';
-import {
-  medicalEscortStabilisedRoll,
-  resolveInjuryFor,
-  resolveMedicalEscort,
-  rollD6,
-  type RollOutcome,
-} from '@/utils/dice';
+import { resolveInjuryFor, type RollOutcome } from '@/utils/dice';
 
 export interface ResolvePostCycleActionParams {
   gangId: string;
@@ -152,21 +146,23 @@ async function findInjuryTypeId(
 // =============================================================================
 
 /**
- * The D6 at the Doc. Complications kills the patient, Stabilised swaps the
- * Critical Injury for a 51-56 Lasting Injury, Full Recovery just clears it.
+ * The result at the Doc, rolled or picked in the panel. Complications kills the patient,
+ * Stabilised swaps the Critical Injury for a 51-56 Lasting Injury, Full Recovery just clears it.
  */
-async function handleMedicalEscort(ctx: HandlerContext): Promise<HandlerOutcome> {
+async function handleMedicalEscort(
+  ctx: HandlerContext,
+  { result, goodStuff = 0, die }: Extract<PostCycleAssignment, { action: 'medical_escort' }>
+): Promise<HandlerOutcome> {
   const { supabase, editionSlug } = ctx;
   const target = ctx.target!;
   // Validation only accepts a patient with a Critical Injury.
   const criticalInjury = criticalInjuriesOf(target)[0];
-  const escortCost = -medicalEscortCost(ctx.performer);
+  const escortCost = -medicalEscortCost(ctx.performer, goodStuff);
 
-  const total = rollD6();
-  const escortResult = resolveMedicalEscort(total)!;
-  const roll = { total, dice: [total] };
+  // Only a result rolled in the panel has a roll to log; the D6 shows what the Good Stuff added.
+  const roll = die ? { total: die + goodStuff, dice: [die] } : undefined;
 
-  if (escortResult === 'Complications') {
+  if (result.outcome === 'Complications') {
     // Validation only lets a living fighter be the patient, so this toggle kills.
     const killed = await editFighterStatus({ fighter_id: target.id, action: 'kill' });
 
@@ -174,7 +170,7 @@ async function handleMedicalEscort(ctx: HandlerContext): Promise<HandlerOutcome>
       roll,
       outcome: killed.success
         ? `Complications: ${target.fighter_name} died on the table.`
-        : `Complications rolled, but applying the death failed: ${killed.error}`,
+        : `Complications, but applying the death failed: ${killed.error}`,
       creditsDelta: killed.success ? escortCost : 0,
       // Killing also clears Recovery on the server.
       changes: killed.success ? [{ fighterId: target.id, killed: true, recovery: false }] : undefined,
@@ -184,13 +180,13 @@ async function handleMedicalEscort(ctx: HandlerContext): Promise<HandlerOutcome>
 
   // Find the Stabilised injury before deleting anything, so a failed lookup
   // leaves the patient as they were instead of healed for free.
-  const stabilised = escortResult === 'Stabilised' ? medicalEscortStabilisedRoll() : null;
-  const injuryName = stabilised ? resolveInjuryFor(stabilised.total, editionSlug)!.name : '';
-  const injuryTypeId = stabilised ? await findInjuryTypeId(supabase, injuryName, editionSlug) : null;
+  const injuryRoll = result.outcome === 'Stabilised' ? result.injuryRoll : null;
+  const injuryName = injuryRoll ? resolveInjuryFor(injuryRoll, editionSlug)!.name : '';
+  const injuryTypeId = injuryRoll ? await findInjuryTypeId(supabase, injuryName, editionSlug) : null;
 
-  if (stabilised && !injuryTypeId) {
+  if (injuryRoll && !injuryTypeId) {
     return {
-      roll: stabilised,
+      roll,
       outcome: `Stabilised, but the Lasting Injury "${injuryName}" could not be found. Nothing was changed or charged.`,
       creditsDelta: 0,
       failed: true,
@@ -212,7 +208,7 @@ async function handleMedicalEscort(ctx: HandlerContext): Promise<HandlerOutcome>
 
   const removedEffectIds = [criticalInjury.id];
 
-  if (escortResult === 'Full Recovery') {
+  if (result.outcome === 'Full Recovery') {
     // 'recover' toggles, so only a fighter not already in Recovery is sent.
     const recovered = target.recovery
       ? null
@@ -222,7 +218,7 @@ async function handleMedicalEscort(ctx: HandlerContext): Promise<HandlerOutcome>
       return {
         roll,
         outcome:
-          `Full Recovery rolled and the Critical Injury was cleared, but sending ` +
+          `Full Recovery cleared the Critical Injury, but sending ` +
           `${target.fighter_name} into Recovery failed: ${recovered.error}`,
         creditsDelta: escortCost,
         changes: [{ fighterId: target.id, removedEffectIds }],
@@ -246,9 +242,9 @@ async function handleMedicalEscort(ctx: HandlerContext): Promise<HandlerOutcome>
   });
 
   return {
-    roll: stabilised!,
+    roll,
     outcome: applied.success
-      ? `Stabilised: ${target.fighter_name} suffers ${injuryName}.`
+      ? `Stabilised: ${target.fighter_name} suffers ${injuryName} (${injuryRoll}).`
       : `Stabilised, but applying ${injuryName} failed: ${applied.error}`,
     // The Critical Injury is gone either way, so the visit is billed.
     creditsDelta: escortCost,
@@ -574,8 +570,13 @@ async function runHandler(
   assignment: PostCycleAssignment
 ): Promise<HandlerOutcome> {
   switch (assignment.action) {
-    case 'medical_escort':
-      return handleMedicalEscort(ctx);
+    case 'medical_escort': {
+      const outcome = await handleMedicalEscort(ctx, assignment);
+      if (assignment.goodStuff && !outcome.failed) {
+        outcome.outcome = `Used the Good Stuff (+${assignment.goodStuff}). ${outcome.outcome}`;
+      }
+      return outcome;
+    }
     case 'fit_bionics':
       return handleFitBionics(ctx, assignment.injuryIds);
     case 'train':
