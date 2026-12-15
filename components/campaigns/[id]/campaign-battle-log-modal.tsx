@@ -61,6 +61,12 @@ const challengeResponseOptions: { value: BattleStatus; label: string }[] = [
   { value: 'challenge_declined', label: 'Decline' },
 ];
 
+/** The local calendar day as a date input value (YYYY-MM-DD). */
+function toDateInputValue(date: Date): string {
+  const tzOffsetMs = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - tzOffsetMs).toISOString().slice(0, 10);
+}
+
 type GangRole = 'none' | 'attacker' | 'defender';
 
 type GangEntry = {
@@ -131,11 +137,7 @@ const CampaignBattleLogModal = ({
     selectedTerritory,
   });
   
-  const [battleDate, setBattleDate] = useState<string>(() => {
-    const now = new Date();
-    const tzOffsetMs = now.getTimezoneOffset() * 60000;
-    return new Date(now.getTime() - tzOffsetMs).toISOString().slice(0, 10);
-  });
+  const [battleDate, setBattleDate] = useState<string>(() => toDateInputValue(new Date()));
   const [cycle, setCycle] = useState<string>(defaultCycle != null ? String(defaultCycle) : '');
 
   // Check if we're in edit mode
@@ -465,10 +467,12 @@ const CampaignBattleLogModal = ({
       crew_selection_name: battleToEdit.crew_selection_name,
     });
 
-    if (battleToEdit.created_at) {
-      const dt = new Date(battleToEdit.created_at);
-      const tzOffsetMs = dt.getTimezoneOffset() * 60000;
-      setBattleDate(new Date(dt.getTime() - tzOffsetMs).toISOString().slice(0, 10));
+    // A challenge is usually played after it was made, so filing it defaults
+    // to today rather than the challenge's own date.
+    if (battleStatusOf(battleToEdit) !== 'played') {
+      setBattleDate(toDateInputValue(new Date()));
+    } else if (battleToEdit.created_at) {
+      setBattleDate(toDateInputValue(new Date(battleToEdit.created_at)));
     }
 
     if (battleToEdit.cycle !== undefined && battleToEdit.cycle !== null) {
