@@ -56,6 +56,7 @@ Syncing of those files is not automatic. If you update a function on Supabase, m
 | notify_friend_request_sent   | friends            | Sends notification for friend requests    |
 | notify_gang_invite           | campaign_gangs     | Sends notification for gang invites       |
 | enqueue_notification_email   | notifications      | Queues an outbound email for a new notification |
+| broadcast_notification_change | notifications     | Broadcasts each change on the receiver's private `notifications:<user id>` Realtime topic |
 | handle_new_user              | auth.users         | Creates a profiles row on signup (`on_auth_user_created`) |
 | gang_types_parent_must_be_root | gang_types       | Keeps parent_gang_type_id one level deep (parent must be a root) |
 | gang_types_set_parent_gang_type_name | gang_types | Copies the parent house name onto a child list on insert or update, overwriting a direct write |
