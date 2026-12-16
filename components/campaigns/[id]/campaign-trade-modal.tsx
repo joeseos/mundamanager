@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import Modal from '@/components/ui/modal'
@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import DiceRoller from '@/components/dice-roller'
 import { rollNd6Outcome } from '@/utils/dice'
-import { createCampaignTrade } from '@/app/actions/campaigns/[id]/campaign-trades'
+import { createCampaignTrade, logRansomRoll } from '@/app/actions/campaigns/[id]/campaign-trades'
 import CampaignTradePaymentFields, {
   emptyTradePaymentValue,
   parseTradePayments,
@@ -145,6 +145,12 @@ export default function CampaignTradeModal({
         : ''
   )
   const [note, setNote] = useState('')
+  const logRansomRollMutation = useMutation({
+    mutationFn: logRansomRoll,
+    onSuccess: (result) => {
+      if (!result.success) toast.error(result.error ?? 'Failed to log the ransom roll')
+    },
+  })
 
   const { data: campaignGangs = [] } = useQuery({
     queryKey: ['campaign-gangs', campaignId],
@@ -516,7 +522,10 @@ export default function CampaignTradeModal({
                 inline
                 rollFn={() => rollNd6Outcome(1)}
                 resolveNameForRoll={(total) => `${total * 10} credits`}
-                onRoll={(total) => setPayment((current) => ({ ...current, credits: String(total * 10) }))}
+                onRoll={(total, dice) => {
+                  setPayment((current) => ({ ...current, credits: String(total * 10) }))
+                  if (returnCaptive) logRansomRollMutation.mutate({ fighterId: returnCaptive.fighterId, total, dice })
+                }}
                 buttonText="Roll D6×10"
               />
             </div>
