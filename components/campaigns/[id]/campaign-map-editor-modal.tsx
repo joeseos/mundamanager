@@ -201,6 +201,8 @@ export default function CampaignMapEditorModal({
     () => mapObjects.map(object => ({ ...object, tempId: object.id }))
   );
   const [deletedObjectIds, setDeletedObjectIds] = useState<string[]>([]);
+  // Set once the map row exists, so a Save retried after a later step failed updates instead of creating it again.
+  const [mapRowExists, setMapRowExists] = useState(isEditing);
 
   // Territory associations
   const [associations, setAssociations] = useState<TerritoryAssociation[]>(
@@ -1176,7 +1178,7 @@ export default function CampaignMapEditorModal({
     try {
       // Create or update the map
       let savedMap: CampaignMapRow | null = null;
-      if (isEditing) {
+      if (mapRowExists) {
         const result = await updateCampaignMap({
           campaignId,
           backgroundImageUrl: selectedImageUrl,
@@ -1199,6 +1201,7 @@ export default function CampaignMapEditorModal({
           toast.error(result.error ?? 'Failed to create map');
           return false;
         }
+        setMapRowExists(true);
         savedMap = (result.data as CampaignMapRow) ?? null;
       }
 
@@ -1211,6 +1214,7 @@ export default function CampaignMapEditorModal({
           toast.error(deleteResult.error ?? 'Failed to delete map objects');
           return false;
         }
+        setDeletedObjectIds([]);
       }
 
       // Build a temp-to-real ID map (existing objects already have stable IDs)
@@ -1242,6 +1246,8 @@ export default function CampaignMapEditorModal({
         Object.entries(tempIdToId).forEach(([tempId, realId]) => {
           tempToRealId.set(tempId, realId);
         });
+        // A retried Save must update these objects, not insert them again.
+        setLocalObjects(prev => prev.map(o => (o.id || !tempIdToId[o.tempId] ? o : { ...o, id: tempIdToId[o.tempId] })));
         savedObjects = (result.data as CampaignMapObjectRow[]) ?? [];
       }
 
@@ -1285,7 +1291,7 @@ export default function CampaignMapEditorModal({
       setIsSaving(false);
     }
   }, [
-    selectedImageUrl, isEditing, campaignId, hexGridEnabled, hexSize,
+    selectedImageUrl, isEditing, mapRowExists, campaignId, hexGridEnabled, hexSize,
     deletedObjectIds, localObjects, associations, territories, onSaved,
   ]);
 
@@ -1301,7 +1307,20 @@ export default function CampaignMapEditorModal({
 
       toast.success('Map successfully deleted.');
 
-      onSaved({ map: null, objects: [], associations: [] });
+      // Deleting the objects set every territory's map_object_id to NULL; clear it here too,
+      // or a map created next in this visit sends the old object ids and fails the foreign key.
+      onSaved({
+        map: null,
+        objects: [],
+        associations: territories
+          .filter(t => t.map_object_id)
+          .map(t => ({
+            territoryId: t.id,
+            mapObjectId: null,
+            mapHexCoords: t.map_hex_coords ?? null,
+            showNameOnMap: t.show_name_on_map ?? true,
+          })),
+      });
       onClose();
     } catch (error) {
       console.error('Error deleting map:', error);
@@ -1316,7 +1335,7 @@ export default function CampaignMapEditorModal({
       setShowDeleteModal(false);
       setDeleteConfirmText('');
     }
-  }, [campaignId, onClose, onSaved]);
+  }, [campaignId, territories, onClose, onSaved]);
 
   const paletteItems = useMemo(
     () => MARKER_ICON_KEYS.map(key => ({
