@@ -1179,6 +1179,7 @@ export default function CampaignMapEditorModal({
 
       const result = await saveCampaignMap({
         campaignId,
+        mapId: mapData?.id ?? null,
         backgroundImageUrl: selectedImageUrl,
         hexGridEnabled,
         hexSize,

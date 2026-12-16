@@ -15,6 +15,8 @@ type HexCoords = { x: number; y: number; z: number };
 
 export interface SaveCampaignMapParams {
   campaignId: string;
+  /** The map the editor opened, or null to create one. */
+  mapId: string | null;
   backgroundImageUrl: string;
   hexGridEnabled: boolean;
   hexSize: number;
@@ -64,24 +66,20 @@ export async function saveCampaignMap(params: SaveCampaignMapParams) {
     }));
 
     const saved = await withUserWrite(user.id, async (tx) => {
-      const [map] = await tx
-        .insert(campaignMaps)
-        .values({
-          campaign_id: params.campaignId,
-          background_image_url: params.backgroundImageUrl,
-          hex_grid_enabled: params.hexGridEnabled,
-          hex_size: params.hexSize,
-        })
-        .onConflictDoUpdate({
-          target: campaignMaps.campaign_id,
-          set: {
-            background_image_url: params.backgroundImageUrl,
-            hex_grid_enabled: params.hexGridEnabled,
-            hex_size: params.hexSize,
-            updated_at: sql`now()`,
-          },
-        })
-        .returning();
+      const fields = {
+        background_image_url: params.backgroundImageUrl,
+        hex_grid_enabled: params.hexGridEnabled,
+        hex_size: params.hexSize,
+      };
+      // A new map fails the campaign_id unique key if someone else created one meanwhile.
+      const [map] = params.mapId
+        ? await tx
+            .update(campaignMaps)
+            .set({ ...fields, updated_at: sql`now()` })
+            .where(and(eq(campaignMaps.id, params.mapId), eq(campaignMaps.campaign_id, params.campaignId)))
+            .returning()
+        : await tx.insert(campaignMaps).values({ ...fields, campaign_id: params.campaignId }).returning();
+      if (!map) throw new Error('This map was deleted. Close the editor and try again.');
 
       if (params.deletedObjectIds.length > 0) {
         await tx
