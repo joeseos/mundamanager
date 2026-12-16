@@ -5,6 +5,11 @@ const deploymentId = process.env.GITHUB_RUN_ID
   ? `gh-${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}`
   : undefined
 
+// /apple-touch-icon.png and its -precomposed and sized (-120x120) variants at the root.
+// iOS link previews, bookmarks and crawlers ask for these without reading the page's
+// <link rel="apple-touch-icon">, so the same file is served there.
+const APPLE_TOUCH_ICON_SOURCE = '/:icon(apple-touch-icon(?:-\\d+x\\d+)?(?:-precomposed)?\\.png)'
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   deploymentId,
@@ -36,7 +41,7 @@ const nextConfig = {
       },
       // Icons and the manifest are loaded on every page. Without this they are sent with
       // max-age=0, so browsers and Cloudflare check back with Vercel each time.
-      ...['/favicon.ico', '/images/:file*', '/site.webmanifest'].map((source) => ({
+      ...['/favicon.ico', '/images/:file*', '/site.webmanifest', APPLE_TOUCH_ICON_SOURCE].map((source) => ({
         source,
         headers: [{ key: 'Cache-Control', value: 'public, max-age=86400' }],
       })),
@@ -68,6 +73,9 @@ const nextConfig = {
         headers: [{ key: 'Cloudflare-CDN-Cache-Control', value: 'public, max-age=300' }],
       })),
     ];
+  },
+  async rewrites() {
+    return [{ source: APPLE_TOUCH_ICON_SOURCE, destination: '/images/apple-touch-icon.png' }];
   },
   images: {
     unoptimized: true,
