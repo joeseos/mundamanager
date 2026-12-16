@@ -15,14 +15,7 @@ import {
   createImage,
   compressImage,
 } from '@/utils/image-processing';
-import {
-  createCampaignMap,
-  updateCampaignMap,
-  upsertMapObjects,
-  bulkDeleteMapObjects,
-  bulkUpdateTerritoryMapAssociations,
-  deleteCampaignMap,
-} from '@/app/actions/campaigns/[id]/campaign-map';
+import { saveCampaignMap, deleteCampaignMap } from '@/app/actions/campaigns/[id]/campaign-map';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import '@geoman-io/leaflet-geoman-free';
@@ -200,8 +193,6 @@ export default function CampaignMapEditorModal({
     () => mapObjects.map(object => ({ ...object, tempId: object.id }))
   );
   const [deletedObjectIds, setDeletedObjectIds] = useState<string[]>([]);
-  // Set once the map row exists, so clicking Save again after a later step failed updates instead of creating it again.
-  const [mapRowExists, setMapRowExists] = useState(isEditing);
 
   // Territory associations
   const [associations, setAssociations] = useState<TerritoryAssociation[]>(
@@ -1166,102 +1157,43 @@ export default function CampaignMapEditorModal({
     });
   }, [editorReady, associations, territories, localObjects]);
 
-  // Each step that succeeds updates local state (map row exists, deleted ids
-  // cleared, new object ids written back), so clicking Save again after an
-  // error picks up where the failed attempt stopped.
   const saveMapMutation = useMutation({
     mutationFn: async () => {
-      // Create or update the map
-      let savedMap: CampaignMapRow | null = null;
-      if (mapRowExists) {
-        const result = await updateCampaignMap({
-          campaignId,
-          backgroundImageUrl: selectedImageUrl,
-          hexGridEnabled,
-          hexSize,
-        });
-        if (!result.success) throw new Error(result.error ?? 'Failed to update map');
-        savedMap = (result.data as CampaignMapRow) ?? null;
-      } else {
-        const result = await createCampaignMap({
-          campaignId,
-          backgroundImageUrl: selectedImageUrl,
-          hexGridEnabled,
-          hexSize,
-        });
-        if (!result.success) throw new Error(result.error ?? 'Failed to create map');
-        setMapRowExists(true);
-        savedMap = (result.data as CampaignMapRow) ?? null;
-      }
+      // A saved object's tempId is its id; links to new objects go by tempId and the server resolves them.
+      const changedAssociations = associations
+        .filter(a => {
+          const original = territories.find(t => t.id === a.territoryId);
+          if (!original) return false;
+          return (
+            (a.mapObjectTempId ?? null) !== (original.map_object_id ?? null) ||
+            JSON.stringify(a.mapHexCoords) !== JSON.stringify(original.map_hex_coords ?? null) ||
+            a.showNameOnMap !== (original.show_name_on_map ?? true)
+          );
+        })
+        .map(a => ({
+          territoryId: a.territoryId,
+          mapObjectId: a.mapObjectTempId ?? null,
+          mapHexCoords: a.mapHexCoords ?? null,
+          showNameOnMap: a.showNameOnMap,
+        }));
 
-      if (deletedObjectIds.length > 0) {
-        const deleteResult = await bulkDeleteMapObjects({
-          campaignId,
-          objectIds: deletedObjectIds,
-        });
-        if (!deleteResult.success) throw new Error(deleteResult.error ?? 'Failed to delete map objects');
-        setDeletedObjectIds([]);
-      }
-
-      // Build a temp-to-real ID map (existing objects already have stable IDs)
-      const tempToRealId = new Map<string, string>();
-      localObjects.filter(o => o.id).forEach(o => {
-        tempToRealId.set(o.tempId, o.id!);
+      const result = await saveCampaignMap({
+        campaignId,
+        backgroundImageUrl: selectedImageUrl,
+        hexGridEnabled,
+        hexSize,
+        deletedObjectIds,
+        objects: localObjects.map(o => ({
+          id: o.id,
+          tempId: o.tempId,
+          object_type: o.object_type,
+          geometry: o.geometry,
+          properties: o.properties,
+        })),
+        associations: changedAssociations,
       });
-
-      // Upsert objects and resolve new IDs via the explicit tempId mapping
-      // returned by the server (avoids relying on positional indexing).
-      let savedObjects: CampaignMapObjectRow[] = [];
-      if (localObjects.length > 0) {
-        const result = await upsertMapObjects({
-          campaignId,
-          objects: localObjects.map(o => ({
-            id: o.id,
-            tempId: o.tempId,
-            object_type: o.object_type,
-            geometry: o.geometry,
-            properties: o.properties,
-          })),
-        });
-        if (!result.success) throw new Error(result.error ?? 'Failed to save map objects');
-
-        const tempIdToId = result.tempIdToId ?? {};
-        Object.entries(tempIdToId).forEach(([tempId, realId]) => {
-          tempToRealId.set(tempId, realId);
-        });
-        // Saving again must update these objects, not insert them again.
-        setLocalObjects(prev => prev.map(o => (o.id || !tempIdToId[o.tempId] ? o : { ...o, id: tempIdToId[o.tempId] })));
-        savedObjects = (result.data as CampaignMapObjectRow[]) ?? [];
-      }
-
-      // Save territory associations, resolving temp IDs to real DB IDs
-      const changedAssociations = associations.filter(a => {
-        const original = territories.find(t => t.id === a.territoryId);
-        if (!original) return false;
-        const resolvedId = a.mapObjectTempId ? (tempToRealId.get(a.mapObjectTempId) ?? a.mapObjectTempId) : null;
-        return (
-          resolvedId !== (original.map_object_id ?? null) ||
-          JSON.stringify(a.mapHexCoords) !== JSON.stringify(original.map_hex_coords ?? null) ||
-          a.showNameOnMap !== (original.show_name_on_map ?? true)
-        );
-      });
-
-      const resolvedAssociations = changedAssociations.map(a => ({
-        territoryId: a.territoryId,
-        mapObjectId: a.mapObjectTempId ? (tempToRealId.get(a.mapObjectTempId) ?? a.mapObjectTempId) : null,
-        mapHexCoords: a.mapHexCoords ?? null,
-        showNameOnMap: a.showNameOnMap,
-      }));
-
-      if (resolvedAssociations.length > 0) {
-        const result = await bulkUpdateTerritoryMapAssociations({
-          campaignId,
-          associations: resolvedAssociations,
-        });
-        if (!result.success) throw new Error(result.error ?? 'Failed to save territory associations');
-      }
-
-      return { map: savedMap, objects: savedObjects, associations: resolvedAssociations };
+      if (!result.success) throw new Error(result.error);
+      return result.data;
     },
     onSuccess: (saved) => {
       toast.success(isEditing ? 'Map updated' : 'Map created');
