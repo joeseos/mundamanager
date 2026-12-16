@@ -943,26 +943,19 @@ export async function logRansomRoll(params: {
       return { success: false, error: 'Invalid ransom roll' };
     }
 
-    const { data: fighter, error } = await supabase
-      .from('fighters')
-      .select('gang_id, fighter_name, captured, captured_by_gang_id')
-      .eq('id', params.fighterId)
-      .maybeSingle();
-    if (error) throw error;
-    if (!fighter?.captured || !fighter.captured_by_gang_id) {
-      return { success: false, error: TRADE_OUTCOME_MESSAGES.captive_unavailable };
-    }
-    if (!(await canActForGang(user.id, fighter.gang_id))) {
+    const captive = await loadCaptiveGoods(supabase, params.fighterId);
+    if ('error' in captive) return { success: false, error: captive.error };
+    if (!(await canActForGang(user.id, captive.ownerGangId))) {
       return { success: false, error: TRADE_OUTCOME_MESSAGES.not_authorized };
     }
 
-    const captor = await getGangCore(fighter.captured_by_gang_id);
+    const captor = await getGangCore(captive.captorGangId);
     const credits = `${params.total * 10} credits`;
     return await createGangLog({
-      gang_id: fighter.gang_id,
+      gang_id: captive.ownerGangId,
       fighter_id: params.fighterId,
       action_type: 'ransom_roll',
-      description: `Fighter "${fighter.fighter_name}" rolled the ransom for ${captor?.name ?? 'its captors'}: ${credits}\n${formatRollOutcomeLine(params.total, params.dice, credits)}`,
+      description: `Fighter "${captive.description}" rolled the ransom for ${captor?.name ?? 'its captors'}: ${credits}\n${formatRollOutcomeLine(params.total, params.dice, credits)}`,
     });
   } catch (error) {
     console.error('Error logging the ransom roll:', error);
