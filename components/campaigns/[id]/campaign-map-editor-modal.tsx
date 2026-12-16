@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
+import { useMutation } from '@tanstack/react-query';
 import type { CampaignMapRow, CampaignMapObjectRow } from '@/types/campaign';
 import { createClient } from '@/utils/supabase/client';
 import {
@@ -14,14 +15,7 @@ import {
   createImage,
   compressImage,
 } from '@/utils/image-processing';
-import {
-  createCampaignMap,
-  updateCampaignMap,
-  upsertMapObjects,
-  bulkDeleteMapObjects,
-  bulkUpdateTerritoryMapAssociations,
-  deleteCampaignMap,
-} from '@/app/actions/campaigns/[id]/campaign-map';
+import { saveCampaignMap, deleteCampaignMap } from '@/app/actions/campaigns/[id]/campaign-map';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import '@geoman-io/leaflet-geoman-free';
@@ -188,13 +182,11 @@ export default function CampaignMapEditorModal({
   const [hexGridEnabled, setHexGridEnabled] = useState(mapData?.hex_grid_enabled ?? false);
   const [hexSize, setHexSize] = useState(mapData?.hex_size ?? 50);
   const [isUploading, setIsUploading] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Delete modal state
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
-  const [isDeleting, setIsDeleting] = useState(false);
 
   // Local map objects state
   const [localObjects, setLocalObjects] = useState<LocalMapObject[]>(
@@ -1165,158 +1157,102 @@ export default function CampaignMapEditorModal({
     });
   }, [editorReady, associations, territories, localObjects]);
 
-  // Handle save
-  const handleSave = useCallback(async () => {
+  const saveMapMutation = useMutation({
+    mutationFn: async () => {
+      // A saved object's tempId is its id; links to new objects go by tempId and the server resolves them.
+      const changedAssociations = associations
+        .filter(a => {
+          const original = territories.find(t => t.id === a.territoryId);
+          if (!original) return false;
+          return (
+            (a.mapObjectTempId ?? null) !== (original.map_object_id ?? null) ||
+            JSON.stringify(a.mapHexCoords) !== JSON.stringify(original.map_hex_coords ?? null) ||
+            a.showNameOnMap !== (original.show_name_on_map ?? true)
+          );
+        })
+        .map(a => ({
+          territoryId: a.territoryId,
+          mapObjectId: a.mapObjectTempId ?? null,
+          mapHexCoords: a.mapHexCoords ?? null,
+          showNameOnMap: a.showNameOnMap,
+        }));
+
+      const result = await saveCampaignMap({
+        campaignId,
+        mapId: mapData?.id ?? null,
+        backgroundImageUrl: selectedImageUrl,
+        hexGridEnabled,
+        hexSize,
+        deletedObjectIds,
+        objects: localObjects.map(o => ({
+          id: o.id,
+          tempId: o.tempId,
+          object_type: o.object_type,
+          geometry: o.geometry,
+          properties: o.properties,
+        })),
+        associations: changedAssociations,
+      });
+      if (!result.success) throw new Error(result.error);
+      return result.data;
+    },
+    onSuccess: (saved) => {
+      toast.success(isEditing ? 'Map updated' : 'Map created');
+      onSaved(saved);
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to save map');
+    },
+  });
+
+  const handleSave = () => {
     if (!selectedImageUrl) {
       toast.error('Please select a background image');
-      return false;
+      return;
     }
+    saveMapMutation.mutate();
+  };
 
-    setIsSaving(true);
-    try {
-      // Create or update the map
-      let savedMap: CampaignMapRow | null = null;
-      if (isEditing) {
-        const result = await updateCampaignMap({
-          campaignId,
-          backgroundImageUrl: selectedImageUrl,
-          hexGridEnabled,
-          hexSize,
-        });
-        if (!result.success) {
-          toast.error(result.error ?? 'Failed to update map');
-          return false;
-        }
-        savedMap = (result.data as CampaignMapRow) ?? null;
-      } else {
-        const result = await createCampaignMap({
-          campaignId,
-          backgroundImageUrl: selectedImageUrl,
-          hexGridEnabled,
-          hexSize,
-        });
-        if (!result.success) {
-          toast.error(result.error ?? 'Failed to create map');
-          return false;
-        }
-        savedMap = (result.data as CampaignMapRow) ?? null;
-      }
-
-      if (deletedObjectIds.length > 0) {
-        const deleteResult = await bulkDeleteMapObjects({
-          campaignId,
-          objectIds: deletedObjectIds,
-        });
-        if (!deleteResult.success) {
-          toast.error(deleteResult.error ?? 'Failed to delete map objects');
-          return false;
-        }
-      }
-
-      // Build a temp-to-real ID map (existing objects already have stable IDs)
-      const tempToRealId = new Map<string, string>();
-      localObjects.filter(o => o.id).forEach(o => {
-        tempToRealId.set(o.tempId, o.id!);
-      });
-
-      // Upsert objects and resolve new IDs via the explicit tempId mapping
-      // returned by the server (avoids relying on positional indexing).
-      let savedObjects: CampaignMapObjectRow[] = [];
-      if (localObjects.length > 0) {
-        const result = await upsertMapObjects({
-          campaignId,
-          objects: localObjects.map(o => ({
-            id: o.id,
-            tempId: o.tempId,
-            object_type: o.object_type,
-            geometry: o.geometry,
-            properties: o.properties,
-          })),
-        });
-        if (!result.success) {
-          toast.error(result.error ?? 'Failed to save map objects');
-          return false;
-        }
-
-        const tempIdToId = result.tempIdToId ?? {};
-        Object.entries(tempIdToId).forEach(([tempId, realId]) => {
-          tempToRealId.set(tempId, realId);
-        });
-        savedObjects = (result.data as CampaignMapObjectRow[]) ?? [];
-      }
-
-      // Save territory associations, resolving temp IDs to real DB IDs
-      const changedAssociations = associations.filter(a => {
-        const original = territories.find(t => t.id === a.territoryId);
-        if (!original) return false;
-        const resolvedId = a.mapObjectTempId ? (tempToRealId.get(a.mapObjectTempId) ?? a.mapObjectTempId) : null;
-        return (
-          resolvedId !== (original.map_object_id ?? null) ||
-          JSON.stringify(a.mapHexCoords) !== JSON.stringify(original.map_hex_coords ?? null) ||
-          a.showNameOnMap !== (original.show_name_on_map ?? true)
-        );
-      });
-
-      const resolvedAssociations = changedAssociations.map(a => ({
-        territoryId: a.territoryId,
-        mapObjectId: a.mapObjectTempId ? (tempToRealId.get(a.mapObjectTempId) ?? a.mapObjectTempId) : null,
-        mapHexCoords: a.mapHexCoords ?? null,
-        showNameOnMap: a.showNameOnMap,
-      }));
-
-      if (resolvedAssociations.length > 0) {
-        const result = await bulkUpdateTerritoryMapAssociations({
-          campaignId,
-          associations: resolvedAssociations,
-        });
-        if (!result.success) {
-          toast.error(result.error ?? 'Failed to save territory associations');
-          return false;
-        }
-      }
-
-      toast.success(isEditing ? 'Map updated' : 'Map created');
-      onSaved({ map: savedMap, objects: savedObjects, associations: resolvedAssociations });
-      return true;
-    } catch {
-      toast.error('Failed to save map');
-      return false;
-    } finally {
-      setIsSaving(false);
-    }
-  }, [
-    selectedImageUrl, isEditing, campaignId, hexGridEnabled, hexSize,
-    deletedObjectIds, localObjects, associations, territories, onSaved,
-  ]);
-
-  const handleDeleteMap = useCallback(async () => {
-    try {
-      setIsDeleting(true);
-
+  const deleteMapMutation = useMutation({
+    mutationFn: async () => {
       const result = await deleteCampaignMap({ campaignId });
-
-      if (!result.success) {
-        throw new Error(result.error || 'Failed to delete map');
-      }
-
+      if (!result.success) throw new Error(result.error || 'Failed to delete map');
+    },
+    onSuccess: () => {
       toast.success('Map successfully deleted.');
 
-      onSaved({ map: null, objects: [], associations: [] });
+      // Deleting the objects set every territory's map_object_id to NULL; clear it here too,
+      // or a map created next in this visit sends the old object ids and fails the foreign key.
+      onSaved({
+        map: null,
+        objects: [],
+        associations: territories
+          .filter(t => t.map_object_id)
+          .map(t => ({
+            territoryId: t.id,
+            mapObjectId: null,
+            mapHexCoords: t.map_hex_coords ?? null,
+            showNameOnMap: t.show_name_on_map ?? true,
+          })),
+      });
       onClose();
-    } catch (error) {
+    },
+    onError: (error) => {
       console.error('Error deleting map:', error);
+      toast.error('Error', {
+        description: error instanceof Error ? error.message : 'An unexpected error occurred. Please try again.',
+      });
+    },
+  });
 
-      const message = error instanceof Error
-        ? error.message
-        : 'An unexpected error occurred. Please try again.';
-
-      toast.error('Error', { description: message });
-    } finally {
-      setIsDeleting(false);
-      setShowDeleteModal(false);
-      setDeleteConfirmText('');
+  // The confirm modal closes itself once this settles; onError has shown the toast.
+  const handleDeleteMap = async () => {
+    try {
+      await deleteMapMutation.mutateAsync();
+    } catch {
+      // handled in onError
     }
-  }, [campaignId, onClose, onSaved]);
+  };
 
   const paletteItems = useMemo(
     () => MARKER_ICON_KEYS.map(key => ({
@@ -1589,7 +1525,7 @@ export default function CampaignMapEditorModal({
                   className="w-full"
                 />
               </div>
-              {isDeleting && (
+              {deleteMapMutation.isPending && (
                 <p className="text-sm text-amber-500">
                   Deleting map and associated data...
                 </p>
@@ -1601,7 +1537,7 @@ export default function CampaignMapEditorModal({
             setDeleteConfirmText('');
           }}
           onConfirm={handleDeleteMap}
-          confirmText={isDeleting ? 'Deleting...' : 'Delete'}
+          confirmText={deleteMapMutation.isPending ? 'Deleting...' : 'Delete'}
           confirmDisabled={deleteConfirmText !== 'Delete'}
         />
       )}
@@ -1972,14 +1908,14 @@ export default function CampaignMapEditorModal({
             variant="destructive"
             size="sm"
             onClick={() => setShowDeleteModal(true)}
-            disabled={isSaving}
+            disabled={saveMapMutation.isPending}
           >
             Delete
           </Button>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={onClose} disabled={isSaving}>Cancel</Button>
-            <Button onClick={handleSave} disabled={isSaving}>
-              {isSaving ? 'Saving...' : 'Save Changes'}
+            <Button variant="outline" onClick={onClose} disabled={saveMapMutation.isPending}>Cancel</Button>
+            <Button onClick={handleSave} disabled={saveMapMutation.isPending}>
+              {saveMapMutation.isPending ? 'Saving...' : 'Save Changes'}
             </Button>
           </div>
         </div>
@@ -2008,7 +1944,7 @@ export default function CampaignMapEditorModal({
                   className="w-full"
                 />
               </div>
-              {isDeleting && (
+              {deleteMapMutation.isPending && (
                 <p className="text-sm text-amber-500">
                   Deleting map and associated data...
                 </p>
@@ -2020,7 +1956,7 @@ export default function CampaignMapEditorModal({
             setDeleteConfirmText('');
           }}
           onConfirm={handleDeleteMap}
-          confirmText={isDeleting ? 'Deleting...' : 'Delete'}
+          confirmText={deleteMapMutation.isPending ? 'Deleting...' : 'Delete'}
           confirmDisabled={deleteConfirmText !== 'Delete'}
         />
       )}
