@@ -172,7 +172,7 @@ export async function deleteCampaignMap(params: { campaignId: string }) {
       tx.delete(campaignMaps).where(eq(campaignMaps.campaign_id, params.campaignId))
     );
 
-    // The user was checked as a campaign editor above.
+    // Storage cleanup uses the service role: the arbitrator check above is what allows it.
     await removeStorageFolders([`campaigns/${params.campaignId}/map/`]);
 
     invalidateCampaignMap(params.campaignId);
