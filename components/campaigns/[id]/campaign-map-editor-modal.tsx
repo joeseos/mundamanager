@@ -200,7 +200,7 @@ export default function CampaignMapEditorModal({
     () => mapObjects.map(object => ({ ...object, tempId: object.id }))
   );
   const [deletedObjectIds, setDeletedObjectIds] = useState<string[]>([]);
-  // Set once the map row exists, so a Save retried after a later step failed updates instead of creating it again.
+  // Set once the map row exists, so clicking Save again after a later step failed updates instead of creating it again.
   const [mapRowExists, setMapRowExists] = useState(isEditing);
 
   // Territory associations
@@ -1167,8 +1167,8 @@ export default function CampaignMapEditorModal({
   }, [editorReady, associations, territories, localObjects]);
 
   // Each step that succeeds updates local state (map row exists, deleted ids
-  // cleared, new object ids written back), so a retried Save picks up where
-  // the failed one stopped. Mutations don't auto-retry: createCampaignMap isn't idempotent.
+  // cleared, new object ids written back), so clicking Save again after an
+  // error picks up where the failed attempt stopped.
   const saveMapMutation = useMutation({
     mutationFn: async () => {
       // Create or update the map
@@ -1229,7 +1229,7 @@ export default function CampaignMapEditorModal({
         Object.entries(tempIdToId).forEach(([tempId, realId]) => {
           tempToRealId.set(tempId, realId);
         });
-        // A retried Save must update these objects, not insert them again.
+        // Saving again must update these objects, not insert them again.
         setLocalObjects(prev => prev.map(o => (o.id || !tempIdToId[o.tempId] ? o : { ...o, id: tempIdToId[o.tempId] })));
         savedObjects = (result.data as CampaignMapObjectRow[]) ?? [];
       }
