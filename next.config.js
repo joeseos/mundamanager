@@ -34,10 +34,19 @@ const nextConfig = {
           },
         ],
       },
-      // Public forum and article pages are the same for every visitor, so Cloudflare may
-      // keep them for 5 minutes. Only Cloudflare reads this header; its cache rule limits
-      // caching to signed-out HTML requests. Moderation and New thread pages are left out.
+      // Public pages that are the same for every visitor, so Cloudflare may keep them for
+      // 5 minutes. Only Cloudflare reads this header; its cache rule limits caching to
+      // signed-out page requests. Moderation and New thread pages are left out.
       ...[
+        '/about',
+        '/api-access',
+        '/contact',
+        '/contributors',
+        '/join-the-team',
+        '/merch',
+        '/privacy-policy',
+        '/terms',
+        '/user-guide',
         '/forum',
         '/forum/:category((?!moderation$)[^/]+)',
         '/forum/:category/page/:page',
