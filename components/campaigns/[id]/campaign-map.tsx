@@ -6,8 +6,9 @@ import { Button } from '@/components/ui/button';
 import CampaignMapGangSummary from '@/components/campaigns/[id]/campaign-map-gang-summary';
 import { Combobox } from '@/components/ui/combobox';
 import { buildGangComboboxOption } from '@/utils/gang-combobox-option';
-import { assignGangToTerritory } from '@/app/actions/campaigns/[id]/campaign-territories';
+import { assignGangToTerritory, removeGangFromTerritory } from '@/app/actions/campaigns/[id]/campaign-territories';
 import { toast } from 'sonner';
+import { useMutation } from '@tanstack/react-query';
 import type { CampaignMapRow as MapData, CampaignMapObjectRow as MapObject } from '@/types/campaign';
 
 const CampaignMapCanvas = dynamic(() => import('@/components/campaigns/[id]/campaign-map-canvas'), {
@@ -35,6 +36,7 @@ interface Gang {
     name: string;
     is_custom: boolean;
   } | null;
+  status?: string | null;
 }
 
 interface Territory {
@@ -69,7 +71,7 @@ interface CampaignMapProps {
   canClaimTerritories: boolean;
   onMapUpdate: (next: { map: MapData | null; objects: MapObject[] }) => void;
   onTerritoryUpdate: (update: {
-    action: 'assign' | 'update';
+    action: 'assign' | 'remove' | 'update';
     territoryId: string;
     gangId?: string;
     gangData?: Gang;
@@ -94,7 +96,6 @@ export default function CampaignMap({
 }: CampaignMapProps) {
   const [showEditorModal, setShowEditorModal] = useState(false);
   const [selectedTerritoryId, setSelectedTerritoryId] = useState<string | null>(null);
-  const [isAssigning, setIsAssigning] = useState(false);
 
   const allGangs = React.useMemo(() => {
     const gangMap = new Map<string, Gang>();
@@ -110,6 +111,7 @@ export default function CampaignMap({
             gang_colour: g.gang_colour,
             owner_username: ownerUsername,
             allegiance: g.allegiance ?? null,
+            status: g.status,
           });
         }
       });
@@ -139,32 +141,39 @@ export default function CampaignMap({
     setSelectedTerritoryId(territory?.id ?? null);
   }, [territories]);
 
-  const handleAssignGang = useCallback(async (gangId: string) => {
-    if (!selectedTerritoryId) return;
-    setIsAssigning(true);
-    try {
-      const result = await assignGangToTerritory({
-        campaignId,
-        territoryId: selectedTerritoryId,
-        gangId,
-      });
-      if (result.success) {
-        toast.success('Territory assigned');
-        onTerritoryUpdate({
-          action: 'assign',
-          territoryId: selectedTerritoryId,
-          gangId,
-          gangData: allGangs.find(g => g.id === gangId),
-        });
-      } else {
-        toast.error(result.error || 'Failed to assign territory');
+  const assignGangMutation = useMutation({
+    mutationFn: async ({ territoryId, gangId }: { territoryId: string; gangId: string }) => {
+      // Clearing the combobox gives '': release the territory instead of assigning no gang.
+      const result = gangId
+        ? await assignGangToTerritory({ campaignId, territoryId, gangId })
+        : await removeGangFromTerritory({ campaignId, territoryId });
+      if (!result.success) {
+        throw new Error(result.error || (gangId ? 'Failed to assign territory' : 'Failed to release territory'));
       }
-    } catch {
-      toast.error('Failed to assign territory');
-    } finally {
-      setIsAssigning(false);
-    }
-  }, [campaignId, selectedTerritoryId, allGangs, onTerritoryUpdate]);
+    },
+    onSuccess: (_data, { territoryId, gangId }) => {
+      if (!gangId) {
+        toast.success('Territory released');
+        onTerritoryUpdate({ action: 'remove', territoryId });
+        return;
+      }
+      toast.success('Territory assigned');
+      onTerritoryUpdate({
+        action: 'assign',
+        territoryId,
+        gangId,
+        gangData: allGangs.find(g => g.id === gangId),
+      });
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to assign territory');
+    },
+  });
+
+  const handleAssignGang = (gangId: string) => {
+    if (!selectedTerritoryId) return;
+    assignGangMutation.mutate({ territoryId: selectedTerritoryId, gangId });
+  };
 
   const hasMap = !!mapData;
 
@@ -208,11 +217,13 @@ export default function CampaignMap({
               Assign <span className="font-bold">{selectedTerritory.playing_card ? `${selectedTerritory.playing_card} ` : ''}{selectedTerritory.territory_name}</span> to:
             </h3>
             <Combobox
-              options={allGangs.map(g => buildGangComboboxOption(g))}
+              options={allGangs
+                .filter(g => g.status === 'ACCEPTED' || g.id === selectedTerritory.gang_id)
+                .map(g => buildGangComboboxOption(g))}
               value={selectedTerritory.gang_id ?? ''}
               onValueChange={handleAssignGang}
               placeholder="Select a gang..."
-              disabled={isAssigning}
+              disabled={assignGangMutation.isPending}
               clearable
             />
           </div>

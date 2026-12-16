@@ -501,7 +501,8 @@ export default function CampaignBattleLogsList(props: CampaignBattleLogsListProp
               gang_colour: gang.gang_colour,
               campaign_member_id: member.id || gang.campaign_member_id,
               user_id: member.user_id,
-              owner_username: member.profile?.username || member.username || 'Unknown'
+              owner_username: member.profile?.username || member.username || 'Unknown',
+              status: gang.status,
             });
             gangNamesMap.set(gang.id, gang.name);
             gangColourMap.set(gang.id, gang.gang_colour || '#000000');

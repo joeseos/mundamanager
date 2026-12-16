@@ -1069,9 +1069,11 @@ const CampaignBattleLogModal = ({
               // Get list of gangs already selected in other entries
               const selectedGangs = getSelectedGangs(gangEntry.id);
               
-              // Filter out already selected gangs for this dropdown
+              // Pending gangs can't take part until accepted (their gang log rejects the result);
+              // keep the entry's own gang so editing an older battle still shows it.
               const availableGangsForThisEntry = availableGangs.filter(
-                gang => !selectedGangs.includes(gang.id) || gang.id === gangEntry.gangId
+                gang => gang.id === gangEntry.gangId
+                  || (gang.status === 'ACCEPTED' && !selectedGangs.includes(gang.id))
               );
               
               return (
