@@ -34,6 +34,21 @@ const nextConfig = {
           },
         ],
       },
+      // Public forum and article pages are the same for every visitor, so Cloudflare may
+      // keep them for 5 minutes. Only Cloudflare reads this header; its cache rule limits
+      // caching to signed-out HTML requests. Moderation and New thread pages are left out.
+      ...[
+        '/forum',
+        '/forum/:category((?!moderation$)[^/]+)',
+        '/forum/:category/page/:page',
+        '/forum/:category/:thread((?!new$)[^/]+)',
+        '/forum/:category/:thread/page/:page',
+        '/articles',
+        '/articles/:article',
+      ].map((source) => ({
+        source,
+        headers: [{ key: 'Cloudflare-CDN-Cache-Control', value: 'public, max-age=300' }],
+      })),
     ];
   },
   images: {
