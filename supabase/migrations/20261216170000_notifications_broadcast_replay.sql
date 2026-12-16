@@ -55,5 +55,7 @@ CREATE TRIGGER trigger_broadcast_notification_change
 
 REVOKE ALL ON FUNCTION public.broadcast_notification_change() FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION public.broadcast_notification_change() FROM anon;
+GRANT EXECUTE ON FUNCTION public.broadcast_notification_change() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.broadcast_notification_change() TO service_role;
 
 COMMIT;
