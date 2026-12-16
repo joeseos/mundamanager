@@ -34,6 +34,12 @@ const nextConfig = {
           },
         ],
       },
+      // Icons and the manifest are loaded on every page. Without this they are sent with
+      // max-age=0, so browsers and Cloudflare check back with Vercel each time.
+      ...['/favicon.ico', '/images/:file*', '/site.webmanifest'].map((source) => ({
+        source,
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=86400' }],
+      })),
       // Public pages that are the same for every visitor, so Cloudflare may keep them for
       // 5 minutes. Only Cloudflare reads this header; its cache rule limits caching to
       // signed-out page requests. Moderation and New thread pages are left out.
