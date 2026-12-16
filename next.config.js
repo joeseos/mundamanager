@@ -5,9 +5,7 @@ const deploymentId = process.env.GITHUB_RUN_ID
   ? `gh-${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}`
   : undefined
 
-// /apple-touch-icon.png and its -precomposed and sized (-120x120) variants at the root.
-// iOS link previews, bookmarks and crawlers ask for these without reading the page's
-// <link rel="apple-touch-icon">, so the same file is served there.
+// Root apple-touch-icon paths (incl. -precomposed and sizes) that clients request directly
 const APPLE_TOUCH_ICON_SOURCE = '/:icon(apple-touch-icon(?:-\\d+x\\d+)?(?:-precomposed)?\\.png)'
 
 /** @type {import('next').NextConfig} */
