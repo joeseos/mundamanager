@@ -527,6 +527,7 @@ export default function CampaignTradeModal({
                   if (returnCaptive) logRansomRollMutation.mutate({ fighterId: returnCaptive.fighterId, total, dice })
                 }}
                 buttonText="Roll D6×10"
+                disabled={logRansomRollMutation.isPending}
               />
             </div>
           )}
