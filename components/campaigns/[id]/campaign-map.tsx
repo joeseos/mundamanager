@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import CampaignMapGangSummary from '@/components/campaigns/[id]/campaign-map-gang-summary';
 import { Combobox } from '@/components/ui/combobox';
 import { buildGangComboboxOption } from '@/utils/gang-combobox-option';
-import { assignGangToTerritory } from '@/app/actions/campaigns/[id]/campaign-territories';
+import { assignGangToTerritory, removeGangFromTerritory } from '@/app/actions/campaigns/[id]/campaign-territories';
 import { toast } from 'sonner';
 import type { CampaignMapRow as MapData, CampaignMapObjectRow as MapObject } from '@/types/campaign';
 
@@ -35,6 +35,7 @@ interface Gang {
     name: string;
     is_custom: boolean;
   } | null;
+  status?: string | null;
 }
 
 interface Territory {
@@ -69,7 +70,7 @@ interface CampaignMapProps {
   canClaimTerritories: boolean;
   onMapUpdate: (next: { map: MapData | null; objects: MapObject[] }) => void;
   onTerritoryUpdate: (update: {
-    action: 'assign' | 'update';
+    action: 'assign' | 'remove' | 'update';
     territoryId: string;
     gangId?: string;
     gangData?: Gang;
@@ -110,6 +111,7 @@ export default function CampaignMap({
             gang_colour: g.gang_colour,
             owner_username: ownerUsername,
             allegiance: g.allegiance ?? null,
+            status: g.status,
           });
         }
       });
@@ -143,6 +145,18 @@ export default function CampaignMap({
     if (!selectedTerritoryId) return;
     setIsAssigning(true);
     try {
+      // Clearing the combobox gives '': release the territory instead of assigning no gang.
+      if (!gangId) {
+        const result = await removeGangFromTerritory({ campaignId, territoryId: selectedTerritoryId });
+        if (result.success) {
+          toast.success('Territory released');
+          onTerritoryUpdate({ action: 'remove', territoryId: selectedTerritoryId });
+        } else {
+          toast.error(result.error || 'Failed to release territory');
+        }
+        return;
+      }
+
       const result = await assignGangToTerritory({
         campaignId,
         territoryId: selectedTerritoryId,
@@ -208,7 +222,9 @@ export default function CampaignMap({
               Assign <span className="font-bold">{selectedTerritory.playing_card ? `${selectedTerritory.playing_card} ` : ''}{selectedTerritory.territory_name}</span> to:
             </h3>
             <Combobox
-              options={allGangs.map(g => buildGangComboboxOption(g))}
+              options={allGangs
+                .filter(g => g.status === 'ACCEPTED' || g.id === selectedTerritory.gang_id)
+                .map(g => buildGangComboboxOption(g))}
               value={selectedTerritory.gang_id ?? ''}
               onValueChange={handleAssignGang}
               placeholder="Select a gang..."

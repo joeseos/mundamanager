@@ -152,6 +152,8 @@ export interface CampaignGang {
   campaign_member_id?: string;
   user_id?: string;
   owner_username?: string;
+  /** campaign_gangs.status: only ACCEPTED gangs can be picked for a new battle. */
+  status?: string | null;
 }
 
 /**
