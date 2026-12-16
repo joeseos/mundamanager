@@ -52,6 +52,9 @@ const notificationsQuery = (userId: string) =>
       };
     },
     staleTime: Infinity,
+    // Without a list there is nothing to replay from, so a failed fetch is
+    // retried when the tab is next shown
+    refetchOnWindowFocus: query => (query.state.status === 'error' ? 'always' : false),
   });
 
 const selectNotifications = (data: NotificationsData) => data.notifications;
@@ -344,6 +347,7 @@ export function useNotificationsRealtime(userId: string) {
     let hideTimer: ReturnType<typeof setTimeout> | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let changeTimer: ReturnType<typeof setTimeout> | null = null;
+    let joinFailed = false;
 
     const handleChange = () => {
       if (changeTimer) clearTimeout(changeTimer);
@@ -380,7 +384,15 @@ export function useNotificationsRealtime(userId: string) {
             },
           })
           .on('broadcast', { event: 'change' }, handleChange)
-          .subscribe();
+          .subscribe(status => {
+            // While joins fail nothing is replayed, so refetch once per failed streak.
+            // The client keeps retrying, and a later join replays from the same point.
+            if (status === 'SUBSCRIBED') joinFailed = false;
+            else if (!joinFailed && (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT')) {
+              joinFailed = true;
+              handleChange();
+            }
+          });
       } catch (error) {
         console.error('Error setting up realtime subscription:', error);
       }
