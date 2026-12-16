@@ -135,6 +135,7 @@ export const LOG_TYPE_LABELS: Record<string, string> = {
   'campaign_trade_accepted': 'Trade accepted',
   'campaign_trade_declined': 'Trade declined',
   'campaign_trade_cancelled': 'Trade cancelled',
+  'ransom_roll': 'Ransom roll',
 };
 
 /**

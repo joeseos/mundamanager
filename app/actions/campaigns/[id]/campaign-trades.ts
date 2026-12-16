@@ -17,7 +17,8 @@ import {
 } from '@/utils/cache-tags';
 import { isTradeableStashEquipment } from '@/utils/campaign-trade-stash';
 import { canMakeOffer, isPaymentKind, TRADE_NOTE_MAX_LENGTH } from '@/types/campaign-trade';
-import { createGangLog } from '@/app/actions/logs/gang-logs';
+import { createGangLog, type GangLogActionResult } from '@/app/actions/logs/gang-logs';
+import { formatRollOutcomeLine } from '@/utils/dice';
 
 const TRADE_OUTCOME_MESSAGES: Record<string, string> = {
   not_authorized: 'You cannot do that.',
@@ -925,6 +926,41 @@ async function loadCaptiveHome(
     return null;
   }
   return captiveHomeFromItems(data as TradeCaptiveItem[]);
+}
+
+/** Logs the owner's N26 Ransomed roll (D6×10 credits) on its gang, like other rolls. */
+export async function logRansomRoll(params: {
+  fighterId: string;
+  total: number;
+  dice: number[];
+}): Promise<GangLogActionResult> {
+  try {
+    const supabase = await createClient();
+    const user = await getAuthenticatedUser(supabase);
+    // One D6: the single die is the total
+    const [die] = params.dice;
+    if (!isUuid(params.fighterId) || params.dice.length !== 1 || die !== params.total || !Number.isInteger(die) || die < 1 || die > 6) {
+      return { success: false, error: 'Invalid ransom roll' };
+    }
+
+    const captive = await loadCaptiveGoods(supabase, params.fighterId);
+    if ('error' in captive) return { success: false, error: captive.error };
+    if (!(await canActForGang(user.id, captive.ownerGangId))) {
+      return { success: false, error: TRADE_OUTCOME_MESSAGES.not_authorized };
+    }
+
+    const captor = await getGangCore(captive.captorGangId);
+    const credits = `${params.total * 10} credits`;
+    return await createGangLog({
+      gang_id: captive.ownerGangId,
+      fighter_id: params.fighterId,
+      action_type: 'ransom_roll',
+      description: `Fighter "${captive.description}" rolled the ransom for ${captor?.name ?? 'its captors'}: ${credits}\n${formatRollOutcomeLine(params.total, params.dice, credits)}`,
+    });
+  } catch (error) {
+    console.error('Error logging the ransom roll:', error);
+    return { success: false, error: 'Failed to log the ransom roll' };
+  }
 }
 
 export async function declineCampaignTrade(tradeId: string) {
