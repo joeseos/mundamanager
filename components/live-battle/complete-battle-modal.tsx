@@ -39,7 +39,7 @@ interface CompleteBattleModalProps {
   territories?: CompleteBattleTerritory[];
   onClose: () => void;
   onSuppressRefetch?: () => void;
-  onBroadcast?: () => void;
+  onSaved?: () => void;
 }
 
 export default function CompleteBattleModal({
@@ -48,7 +48,7 @@ export default function CompleteBattleModal({
   territories = [],
   onClose,
   onSuppressRefetch,
-  onBroadcast,
+  onSaved,
 }: CompleteBattleModalProps) {
   // Multi-winner state. Prefill from the persisted is_winner / claimed_territory
   // flags (with fallback to the legacy winner_gang_id for older live battles).
@@ -162,7 +162,7 @@ export default function CompleteBattleModal({
 
     toast.success('Battle completed');
     if (completeResult.participation_xp_error) toast.error(completeResult.participation_xp_error);
-    onBroadcast?.();
+    onSaved?.();
     return true;
   };
 

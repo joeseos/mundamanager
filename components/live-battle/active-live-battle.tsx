@@ -7,7 +7,6 @@ import { useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
-  fetchLiveBattle,
   setLiveBattleScenario,
   setLiveBattleScenarioParts,
   advanceRound,
@@ -56,16 +55,16 @@ export default function ActiveLiveBattle({
   const queryClient = useQueryClient();
   const { data: liveBattle = initialLiveBattle } = useQuery({
     queryKey: ['live-battle', initialLiveBattle.id],
-    queryFn: async () => {
-      const data = await fetchLiveBattle(initialLiveBattle.id);
-      if (!data) throw new Error('Live battle not found');
-      return data;
+    queryFn: async ({ signal }): Promise<LiveBattleFull> => {
+      const response = await fetch(`/api/live-battles/${initialLiveBattle.id}`, { signal });
+      if (!response.ok) throw new Error('Failed to fetch live battle');
+      return response.json();
     },
     initialData: initialLiveBattle,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });
-  const { broadcast, suppressRefetch } = useLiveBattleRealtime(liveBattle.id);
+  const { refresh, suppressRefetch } = useLiveBattleRealtime(liveBattle.id);
 
   const editionScenarios = useMemo(
     () => scenarios.filter((s) => sameEditionForDisplay(s.edition_slug, liveBattle.edition_slug)),
@@ -82,10 +81,7 @@ export default function ActiveLiveBattle({
   const scenarioMutation = useMutation({
     mutationFn: (scenario: string) =>
       setLiveBattleScenario(liveBattle.id, scenario),
-    onSuccess: () => {
-      broadcast();
-      queryClient.invalidateQueries({ queryKey: ['live-battle', liveBattle.id] });
-    },
+    onSuccess: () => refresh(),
     onError: () => toast.error('Failed to update scenario'),
   });
 
@@ -96,10 +92,7 @@ export default function ActiveLiveBattle({
       const result = await setLiveBattleScenarioParts(liveBattle.id, edit);
       if (!result.success) throw new Error(result.error);
     },
-    onSuccess: () => {
-      broadcast();
-      queryClient.invalidateQueries({ queryKey: ['live-battle', liveBattle.id] });
-    },
+    onSuccess: () => refresh(),
     onError: (error) => toast.error(error.message || 'Failed to update scenario'),
   });
 
@@ -110,7 +103,6 @@ export default function ActiveLiveBattle({
         queryClient.removeQueries({ queryKey: ['live-battle', liveBattle.id] });
         setShowCancelModal(false);
         toast.success('Battle cancelled');
-        broadcast();
         const ownGangId = liveBattle.participants.find(p => p.user_id === userId)?.gang_id;
         router.push(
           ownGangId
@@ -131,8 +123,7 @@ export default function ActiveLiveBattle({
     onSuccess: (result) => {
       if (result.success) {
         toast.success(`Round ${result.newRound} started`);
-        broadcast();
-        queryClient.invalidateQueries({ queryKey: ['live-battle', liveBattle.id] });
+        refresh();
       } else {
         toast.error(result.error || 'Failed to advance round');
       }
@@ -145,8 +136,7 @@ export default function ActiveLiveBattle({
     onSuccess: (result) => {
       if (result.success) {
         toast.success(`Reverted to round ${result.newRound}`);
-        broadcast();
-        queryClient.invalidateQueries({ queryKey: ['live-battle', liveBattle.id] });
+        refresh();
       } else {
         toast.error(result.error || 'Failed to revert round');
       }
@@ -158,8 +148,7 @@ export default function ActiveLiveBattle({
     mutationFn: (direction: 'forward' | 'back') => changeLiveBattlePhase(liveBattle.id, direction),
     onSuccess: (result) => {
       if (result.success) {
-        broadcast();
-        queryClient.invalidateQueries({ queryKey: ['live-battle', liveBattle.id] });
+        refresh();
       } else {
         toast.error(result.error || 'Failed to change phase');
       }
@@ -402,10 +391,7 @@ export default function ActiveLiveBattle({
               gangFightersList={gangFightersMap[participant.gang_id] || []}
               positioning={gangPositioningMap[participant.gang_id]}
               scenarioTables={scenarioTables}
-              onBroadcast={() => {
-                broadcast();
-                queryClient.invalidateQueries({ queryKey: ['live-battle', liveBattle.id] });
-              }}
+              onSaved={refresh}
             />
           ))}
         </div>
@@ -495,10 +481,7 @@ export default function ActiveLiveBattle({
           territories={territories}
           onClose={() => setShowCompleteBattleModal(false)}
           onSuppressRefetch={suppressRefetch}
-          onBroadcast={() => {
-            broadcast();
-            queryClient.invalidateQueries({ queryKey: ['live-battle', liveBattle.id] });
-          }}
+          onSaved={refresh}
         />
       )}
     </>

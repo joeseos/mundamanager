@@ -226,7 +226,7 @@ export default function FighterActionModal({
   onConditionsChanged,
   onInjuryAdded,
   onInjuryRemoved,
-  onBroadcast,
+  onSaved,
   onClose,
 }: {
   fighter: LiveBattleFighter;
@@ -239,7 +239,7 @@ export default function FighterActionModal({
   onConditionsChanged: (conditions: LiveBattleCondition[], leftBattlefield?: boolean) => void;
   onInjuryAdded: (injury: LiveBattleInjuryRecord) => void;
   onInjuryRemoved: (injuryId: string) => void;
-  onBroadcast?: () => void;
+  onSaved?: () => void;
   onClose: () => void;
 }) {
   const [showXpModal, setShowXpModal] = useState(false);
@@ -577,7 +577,7 @@ export default function FighterActionModal({
                 .then((result) => {
                   if (!result.success) throw new Error(result.error);
                   onInjuryAdded(liveBattleInjury);
-                  onBroadcast?.();
+                  onSaved?.();
                 })
                 .catch((err) =>
                   toast.error(err instanceof Error && err.message ? err.message : 'Failed to record the injury in this battle')
@@ -610,7 +610,7 @@ export default function FighterActionModal({
               return false;
             }
             onInjuryRemoved(injuryToRemove.fighter_effect_id);
-            onBroadcast?.();
+            onSaved?.();
             toast.success(`${injuryToRemove.effect_name} removed successfully`);
             return true;
           }}
