@@ -926,7 +926,7 @@ function EquipmentItemsSection({
       {editOverridesItem && onEquipmentOverrideChange && (
         <EditEquipmentModal
           item={editOverridesItem}
-          isUnsaved={!!pendingAdditions?.some(e => e.id === editOverridesItem.id)}
+          isPendingAdd={!!pendingAdditions?.some(e => e.id === editOverridesItem.id)}
           pendingChanges={pendingOverrides?.get(editOverridesItem.id)}
           onClose={() => setEditOverridesItem(null)}
           onSaveLocal={(changes) => {
@@ -1155,7 +1155,7 @@ const ALIGNMENT_OPTIONS = ['Outlaw', 'Law Abiding', 'Unaligned'] as const;
 
 function EditEquipmentModal({
   item,
-  isUnsaved,
+  isPendingAdd,
   pendingChanges,
   onClose,
   onSaveLocal,
@@ -1163,7 +1163,7 @@ function EditEquipmentModal({
 }: {
   item: CustomTPEquipment;
   /** Added in this edit session: item.id is the equipment id, not a saved row, so it has no rules yet. */
-  isUnsaved: boolean;
+  isPendingAdd: boolean;
   pendingChanges?: EquipmentPendingChanges;
   onClose: () => void;
   onSaveLocal: (changes: EquipmentPendingChanges) => void;
@@ -1252,7 +1252,7 @@ function EditEquipmentModal({
       if (!result.success) throw new Error(result.error);
       return result.data!;
     },
-    enabled: !isUnsaved,
+    enabled: !isPendingAdd,
     staleTime: 10 * 60 * 1000,
   });
 
@@ -1263,7 +1263,7 @@ function EditEquipmentModal({
       if (!result.success) throw new Error(result.error);
       return result.data!;
     },
-    enabled: !isUnsaved,
+    enabled: !isPendingAdd,
     staleTime: 10 * 60 * 1000,
   });
 
