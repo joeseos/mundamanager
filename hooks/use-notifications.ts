@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { toast } from 'sonner';
 import { createClient } from '@/utils/supabase/client';
@@ -21,27 +21,56 @@ const SOCKET_CLOSING_RETRY_MS = 250;
 // UPDATE per row), so they are coalesced into one refetch.
 const CHANGE_REFETCH_DEBOUNCE_MS = 300;
 
+// Replay starts this long before the list was read, so a change committed while
+// the response was on its way is replayed, not missed.
+const REPLAY_OVERLAP_MS = 10_000;
+
+// Realtime keeps broadcasts for 72 hours, so a list read longer ago than this is
+// refetched on join instead of trusting replay (e.g. a laptop asleep for days).
+const REPLAY_MAX_AGE_MS = 48 * 60 * 60 * 1000;
+
 export const notificationsQueryKey = (userId: string) => ['notifications', userId] as const;
 const deleteMutationKey = (userId: string) => ['notifications', userId, 'delete'] as const;
 const markReadMutationKey = (userId: string) => ['notifications', userId, 'mark-read'] as const;
 
 const NO_NOTIFICATIONS: Notification[] = [];
 
-async function fetchNotifications(signal: AbortSignal): Promise<Notification[]> {
-  const response = await fetch('/api/notifications', { signal });
-  if (!response.ok) throw new Error('Failed to fetch notifications');
-  return response.json();
-}
+// syncedAt is the server's time of the response, the point replay starts from
+type NotificationsData = { notifications: Notification[]; syncedAt: string };
+
+// Never stale on its own: the realtime channel replays what changed since
+// syncedAt and refetches only then.
+const notificationsQuery = (userId: string) =>
+  queryOptions({
+    queryKey: notificationsQueryKey(userId),
+    queryFn: async ({ signal }): Promise<NotificationsData> => {
+      const response = await fetch('/api/notifications', { signal });
+      if (!response.ok) throw new Error('Failed to fetch notifications');
+      return {
+        notifications: await response.json(),
+        syncedAt: new Date(response.headers.get('date') ?? Date.now()).toISOString(),
+      };
+    },
+    staleTime: Infinity,
+    // Without a list there is nothing to replay from, so a failed fetch is
+    // retried when the tab is next shown
+    refetchOnWindowFocus: query => (query.state.status === 'error' ? 'always' : false),
+  });
+
+const selectNotifications = (data: NotificationsData) => data.notifications;
+const selectHasList = () => true;
+
+// A channel being removed is handed back by supabase.channel() for the same topic
+// until its removal finishes, so a new join waits for it. Module level, because the
+// browser client is shared and an effect re-run must wait for the previous run's.
+let leaving: Promise<unknown> = Promise.resolve();
 
 // The notifications as the user should see them: the cached list with the
 // deletes and mark-as-reads that are still being written applied on top.
 // Keeping pending changes out of the cache means a fetch that lands mid-write
 // can't undo them, and a write that fails simply drops out.
 export function useNotifications(userId: string) {
-  const { data, refetch } = useQuery({
-    queryKey: notificationsQueryKey(userId),
-    queryFn: ({ signal }) => fetchNotifications(signal),
-  });
+  const { data, refetch } = useQuery({ ...notificationsQuery(userId), select: selectNotifications });
   const pendingDeletes = useMutationState({
     filters: { mutationKey: deleteMutationKey(userId), status: 'pending' },
     select: mutation => mutation.state.variables as string,
@@ -183,10 +212,7 @@ function claimArrivals(notifications: Notification[]): Notification[] {
 // this browser sees only sets the cursor, so an existing unread backlog is not
 // announced as new. An older row that slides into the latest-20 window is not new.
 export function useNotificationToasts(userId: string) {
-  const { data, isSuccess } = useQuery({
-    queryKey: notificationsQueryKey(userId),
-    queryFn: ({ signal }) => fetchNotifications(signal),
-  });
+  const { data, isSuccess } = useQuery({ ...notificationsQuery(userId), select: selectNotifications });
   const router = useRouter();
   const pathname = usePathname();
   const pathnameRef = useRef(pathname);
@@ -257,7 +283,10 @@ function useNotificationsMutation<TVariables>(
     mutationKey,
     mutationFn: write,
     onSuccess: (_data, variables) => {
-      queryClient.setQueryData<Notification[]>(queryKey, old => old && apply(old, variables));
+      queryClient.setQueryData<NotificationsData>(
+        queryKey,
+        old => old && { ...old, notifications: apply(old.notifications, variables) }
+      );
       if (queryClient.isFetching({ queryKey }) > 0) {
         queryClient.invalidateQueries({ queryKey });
       }
@@ -296,33 +325,33 @@ export function useDeleteNotification(userId: string) {
   );
 }
 
-// Keeps the notifications query current with a realtime subscription while the
-// tab is visible. A hidden tab drops it after a grace period and subscribes
-// again once visible.
+// Keeps the notifications query current. The database broadcasts every change on
+// the user's private topic and Realtime keeps those messages, so each join replays
+// what changed since the list was read and refetches only if something did.
+// A hidden tab drops the channel after a grace period and joins again once visible.
 export function useNotificationsRealtime(userId: string) {
   const queryClient = useQueryClient();
+  // Join once there is a list, so replay can start from when it was read. A failed
+  // refetch keeps the list, so this stays true.
+  const hasList = useQuery({ ...notificationsQuery(userId), select: selectHasList }).data === true;
 
   useEffect(() => {
+    if (!hasList) return;
+
     const supabase = createClient();
     const queryKey = notificationsQueryKey(userId);
+    const topic = `notifications:${userId}`;
 
     let cancelled = false;
     let channel: RealtimeChannel | null = null;
     let hideTimer: ReturnType<typeof setTimeout> | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let changeTimer: ReturnType<typeof setTimeout> | null = null;
-    // Changes made while the channel was not joined are not replayed, so every
-    // join refetches the list, except one straight after the initial fetch.
-    // A tab opened in the background joins later, after that fetch has gone stale.
-    let refetchOnJoin = document.visibilityState !== 'visible';
+    let joinFailed = false;
 
-    const refetch = () => queryClient.invalidateQueries({ queryKey });
-
-    // Every time a notification is inserted or updated
-    // we'll refetch the whole list to ensure sync
-    const handleNotificationChange = () => {
+    const handleChange = () => {
       if (changeTimer) clearTimeout(changeTimer);
-      changeTimer = setTimeout(refetch, CHANGE_REFETCH_DEBOUNCE_MS);
+      changeTimer = setTimeout(() => queryClient.invalidateQueries({ queryKey }), CHANGE_REFETCH_DEBOUNCE_MS);
     };
 
     const subscribe = () => {
@@ -335,35 +364,34 @@ export function useNotificationsRealtime(userId: string) {
         return;
       }
 
+      const syncedAt = queryClient.getQueryData<NotificationsData>(queryKey)?.syncedAt;
+      if (!syncedAt) return;
+
+      // Too old to replay from: refetch now and replay only what changes meanwhile
+      let since = Date.parse(syncedAt) - REPLAY_OVERLAP_MS;
+      if (Date.now() - since > REPLAY_MAX_AGE_MS) {
+        queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+        since = Date.now() - REPLAY_OVERLAP_MS;
+      }
+
       try {
         channel = supabase
-          // A fresh topic each time: removeChannel completes asynchronously, and
-          // until then channel() would return the leaving channel.
-          .channel(`notifications-changes-${Math.random().toString(36).slice(2)}`)
-          .on(
-            'postgres_changes',
-            {
-              event: 'INSERT',
-              schema: 'public',
-              table: 'notifications',
-              filter: `receiver_id=eq.${userId}`,
+          .channel(topic, {
+            config: {
+              private: true,
+              // One replayed message is enough to know the list is out of date
+              broadcast: { replay: { since, limit: 1 } },
             },
-            handleNotificationChange
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: 'UPDATE',
-              schema: 'public',
-              table: 'notifications',
-              filter: `receiver_id=eq.${userId}`,
-            },
-            handleNotificationChange
-          )
+          })
+          .on('broadcast', { event: 'change' }, handleChange)
           .subscribe(status => {
-            if (status !== 'SUBSCRIBED') return;
-            if (refetchOnJoin) refetch();
-            refetchOnJoin = true;
+            // While joins fail nothing is replayed, so refetch once per failed streak.
+            // The client keeps retrying, and a later join replays from the same point.
+            if (status === 'SUBSCRIBED') joinFailed = false;
+            else if (!joinFailed && (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT')) {
+              joinFailed = true;
+              handleChange();
+            }
           });
       } catch (error) {
         console.error('Error setting up realtime subscription:', error);
@@ -373,7 +401,7 @@ export function useNotificationsRealtime(userId: string) {
     const unsubscribe = () => {
       if (!channel) return;
 
-      supabase.removeChannel(channel);
+      leaving = supabase.removeChannel(channel);
       channel = null;
     };
 
@@ -388,12 +416,12 @@ export function useNotificationsRealtime(userId: string) {
       } else if (!channel) {
         // Nothing refreshed the realtime token while the socket was closed, and
         // a join with an expired token is rejected.
-        supabase.realtime.setAuth().then(subscribe, subscribe);
+        Promise.allSettled([leaving, supabase.realtime.setAuth()]).then(subscribe);
       }
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    subscribe();
+    leaving.then(subscribe);
 
     return () => {
       cancelled = true;
@@ -403,5 +431,5 @@ export function useNotificationsRealtime(userId: string) {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       unsubscribe();
     };
-  }, [userId, queryClient]);
+  }, [userId, hasList, queryClient]);
 }
