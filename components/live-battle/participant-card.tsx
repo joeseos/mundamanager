@@ -802,6 +802,7 @@ export default function ParticipantCard({
               const crewEntries = Object.entries(crew);
               const addedEntries = Object.entries(added);
               const count = crewEntries.length + addedEntries.length;
+              const snapshot = localFighters;
               setLocalFighters((cur) => [
                 ...cur.map((f) =>
                   f.id in crew
@@ -823,9 +824,10 @@ export default function ParticipantCard({
                   fighter_entries: addedEntries.map(([fighter_id, participation_xp]) => ({ fighter_id, participation_xp })),
                 }));
               }
-              Promise.all(calls).then((results) => {
-                // No rollback: the refetch below shows what was saved.
+              Promise.all(calls.map((call) => call.catch(() => ({ success: false })))).then((results) => {
+                // The refetch below brings back anything that was saved
                 if (results.some((r) => !r.success)) {
+                  setLocalFighters(snapshot);
                   toast.error('Failed to update participation XP');
                 } else {
                   toast.success(`Participation XP updated for ${count} fighter${count !== 1 ? 's' : ''}`);
