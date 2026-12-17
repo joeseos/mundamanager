@@ -626,6 +626,38 @@ $$;
 
 
 --
+-- Name: broadcast_notification_change(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.broadcast_notification_change() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+DECLARE
+   v_row public.notifications;
+BEGIN
+   IF TG_OP = 'DELETE' THEN
+      IF OLD.expires_at <= now() THEN
+         RETURN NULL;
+      END IF;
+      v_row := OLD;
+   ELSE
+      v_row := NEW;
+   END IF;
+
+   PERFORM realtime.send(
+      jsonb_build_object('id', v_row.id),
+      'change',
+      'notifications:' || v_row.receiver_id::text,
+      true
+   );
+
+   RETURN NULL;
+END;
+$$;
+
+
+--
 -- Name: check_permission(uuid, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -11250,6 +11282,13 @@ CREATE TRIGGER prevent_campaign_owner_delete BEFORE DELETE ON public.profiles FO
 -- Name: email_deliveries send-notification-email; Type: TRIGGER; Schema: public; Owner: -
 --
 
+
+
+--
+-- Name: notifications trigger_broadcast_notification_change; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trigger_broadcast_notification_change AFTER INSERT OR DELETE OR UPDATE ON public.notifications FOR EACH ROW EXECUTE FUNCTION public.broadcast_notification_change();
 
 
 --
