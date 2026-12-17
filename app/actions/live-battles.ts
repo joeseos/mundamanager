@@ -4,7 +4,7 @@ import { invalidateGangCampaignMembership, invalidateCampaignBattles, invalidate
 import { invalidateBeastOwnerCache } from '@/utils/exotic-beasts';
 import { formatXpBreakdown } from '@/app/actions/logs/log-helpers';
 import { createClient, createServiceRoleClient } from '@/utils/supabase/server';
-import { getAuthenticatedUser, getUserIdFromClaims } from '@/utils/auth';
+import { getAuthenticatedUser } from '@/utils/auth';
 
 import { after } from 'next/server';
 import { and, eq } from 'drizzle-orm';
@@ -17,12 +17,11 @@ import {
   newLiveBattleRecord,
   normalizeLiveBattleRecord,
   liveBattleScenarioLabel,
-  type LiveBattleFull,
   type LiveBattleCondition,
   type LiveBattleInjuryRecord,
   type LiveBattleRecord,
 } from '@/types/live-battle';
-import { fetchLiveBattleDirect, LIVE_BATTLE_SCENARIO_PARTS_SELECT } from '@/app/lib/live-battles/get-live-battle-data';
+import { LIVE_BATTLE_SCENARIO_PARTS_SELECT } from '@/app/lib/live-battles/get-live-battle-data';
 import { checkCampaignArbitrator } from '@/utils/user-permissions';
 import { deleteFighterInjury } from '@/app/actions/fighter-injury';
 import { canLeaveBattlefield, editionsConflict, gangEditionJoin, gangEditionSlug } from '@/types/edition';
@@ -44,18 +43,6 @@ const GANG_EDITION_SELECT = `
   gang_types!gang_type_id ( editions:edition_id ( id, slug ) ),
   custom_gang_type:custom_gang_types!custom_gang_type_id ( editions:edition_id ( id, slug ) )
 `;
-
-// =============================================================================
-// Data Fetching
-// =============================================================================
-
-// The direct connection doesn't check who is asking, so only signed-in users
-// get a live battle, as RLS on the Data API allowed.
-export async function fetchLiveBattle(liveBattleId: string): Promise<LiveBattleFull | null> {
-  const supabase = await createClient();
-  if (!(await getUserIdFromClaims(supabase))) return null;
-  return fetchLiveBattleDirect(liveBattleId);
-}
 
 // =============================================================================
 // Authorization Helpers

@@ -145,7 +145,7 @@ export default function FighterRow({
   onInjuryAdded,
   onInjuryRemoved,
   onNoteChanged,
-  onBroadcast,
+  onSaved,
 }: {
   fighter: LiveBattleFighter;
   name: string;
@@ -169,7 +169,7 @@ export default function FighterRow({
   onInjuryAdded: (injury: LiveBattleInjuryRecord) => void;
   onInjuryRemoved: (injuryId: string) => void;
   onNoteChanged: (note: string) => void;
-  onBroadcast?: () => void;
+  onSaved?: () => void;
 }) {
   const [showActionModal, setShowActionModal] = useState(false);
   const [showInfoModal, setShowInfoModal] = useState(false);
@@ -318,7 +318,7 @@ export default function FighterRow({
               onConditionsChanged={onConditionsChanged}
               onInjuryAdded={onInjuryAdded}
               onInjuryRemoved={onInjuryRemoved}
-              onBroadcast={onBroadcast}
+              onSaved={onSaved}
               onClose={() => setShowActionModal(false)}
             />,
             document.body

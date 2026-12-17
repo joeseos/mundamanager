@@ -81,7 +81,7 @@ interface ParticipantCardProps {
   battleActive?: boolean;
   gangFightersList?: GangFighter[];
   positioning?: Record<string, any> | null;
-  onBroadcast?: () => void;
+  onSaved?: () => void;
   /** The scenario tables of the live battle's edition, for an N26 gang's Side Job. */
   scenarioTables?: ScenarioTableWithEntries[];
 }
@@ -96,7 +96,7 @@ export default function ParticipantCard({
   battleActive = false,
   gangFightersList = [],
   positioning,
-  onBroadcast,
+  onSaved,
   scenarioTables = [],
 }: ParticipantCardProps) {
   const [creditsDelta, setCreditsDelta] = useState('');
@@ -181,7 +181,7 @@ export default function ParticipantCard({
     setLocalRole(role);
     updateParticipantRole(liveBattle.id, participant.id, role).then((result) => {
       if (result.success) {
-        onBroadcast?.();
+        onSaved?.();
       } else {
         setLocalRole(participant.role);
         toast.error(result.error || 'Failed to update role');
@@ -195,7 +195,7 @@ export default function ParticipantCard({
       .catch(() => ({ success: false, error: undefined }))
       .then((result) => {
         if (result.success) {
-          onBroadcast?.();
+          onSaved?.();
         } else {
           setLocalSideJob(savedSideJob);
           toast.error(result.error || 'Failed to update Side Job');
@@ -275,7 +275,7 @@ export default function ParticipantCard({
 
   const removeMutation = useMutation({
     mutationFn: () => removeParticipant(liveBattle.id, participant.id),
-    onSuccess: () => onBroadcast?.(),
+    onSuccess: () => onSaved?.(),
     onError: () => toast.error('Failed to remove participant'),
   });
 
@@ -298,7 +298,7 @@ export default function ParticipantCard({
       setCreditsDelta('');
       return { prev };
     },
-    onSuccess: () => onBroadcast?.(),
+    onSuccess: () => onSaved?.(),
     onError: (_err, _vars, context) => {
       if (context) setLocalCreditsEarned(context.prev);
       toast.error('Failed to update credits');
@@ -324,7 +324,7 @@ export default function ParticipantCard({
       setRepDelta('');
       return { prev };
     },
-    onSuccess: () => onBroadcast?.(),
+    onSuccess: () => onSaved?.(),
     onError: (_err, _vars, context) => {
       if (context) setLocalRepChange(context.prev);
       toast.error('Failed to update reputation');
@@ -370,7 +370,7 @@ export default function ParticipantCard({
       setResourceDeltas((cur) => ({ ...cur, [params.resource_id]: '' }));
       return { prev };
     },
-    onSuccess: () => onBroadcast?.(),
+    onSuccess: () => onSaved?.(),
     onError: (_err, _vars, context) => {
       if (context) setLocalResourceChanges(context.prev);
       toast.error('Failed to update resource');
@@ -410,7 +410,7 @@ export default function ParticipantCard({
       );
       return { prev };
     },
-    onSuccess: () => onBroadcast?.(),
+    onSuccess: () => onSaved?.(),
     onError: (_err, _vars, context) => {
       if (context?.prev) setLocalFighters(context.prev);
       toast.error('Failed to record XP');
@@ -434,7 +434,7 @@ export default function ParticipantCard({
       );
       return { prev };
     },
-    onSuccess: () => onBroadcast?.(),
+    onSuccess: () => onSaved?.(),
     onError: (_err, _vars, context) => {
       if (context?.prev) setLocalFighters(context.prev);
       toast.error('Failed to update conditions');
@@ -458,7 +458,7 @@ export default function ParticipantCard({
       );
       return { prev };
     },
-    onSuccess: () => onBroadcast?.(),
+    onSuccess: () => onSaved?.(),
     onError: (_err, _vars, context) => {
       if (context?.prev) setLocalFighters(context.prev);
       toast.error('Failed to update activations');
@@ -482,7 +482,7 @@ export default function ParticipantCard({
       );
       return { prev };
     },
-    onSuccess: () => onBroadcast?.(),
+    onSuccess: () => onSaved?.(),
     onError: (_err, _vars, context) => {
       if (context?.prev) setLocalFighters(context.prev);
       toast.error('Failed to update note');
@@ -634,7 +634,7 @@ export default function ParticipantCard({
                       setReadyOverride(null);
                       toast.error(result.error || 'Failed to toggle ready');
                     } else {
-                      onBroadcast?.();
+                      onSaved?.();
                     }
                   }}
                   disabled={readyOverride !== null}
@@ -781,7 +781,7 @@ export default function ParticipantCard({
               if (!recoveryOk) return false;
 
               toast.success(crewModalMode === 'reinforcements' ? 'Reinforcements added' : 'Crew updated');
-              onBroadcast?.();
+              onSaved?.();
               return true;
             }}
           />
@@ -830,7 +830,7 @@ export default function ParticipantCard({
                 } else {
                   toast.success(`Participation XP updated for ${count} fighter${count !== 1 ? 's' : ''}`);
                 }
-                onBroadcast?.();
+                onSaved?.();
               });
               setShowParticipationModal(false);
             }}
@@ -918,7 +918,7 @@ export default function ParticipantCard({
                         onNoteChanged={(note) => {
                           updateNoteMutation.mutate({ liveBattleFighterId: f.id, note });
                         }}
-                        onBroadcast={onBroadcast}
+                        onSaved={onSaved}
                       />
                     );
                   })
