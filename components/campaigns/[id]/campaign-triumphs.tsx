@@ -70,7 +70,7 @@ interface CampaignTriumphsProps {
   triumphs: CampaignTriumph[];
   customTriumphs: CampaignCustomTriumph[];
   /** The tab unmounts on switch, so the list lives in the page's state */
-  onCustomTriumphsChange: (customTriumphs: CampaignCustomTriumph[]) => void;
+  onCustomTriumphsChange: (update: (customTriumphs: CampaignCustomTriumph[]) => CampaignCustomTriumph[]) => void;
   battles?: Battle[];
   members?: TriumphMember[];
   territories?: TriumphTerritory[];
@@ -286,10 +286,10 @@ export default function CampaignTriumphs({
   };
 
   const handleSaved = (saved: CampaignCustomTriumph) => {
-    onCustomTriumphsChange(
-      customTriumphs.some((t) => t.id === saved.id)
-        ? customTriumphs.map((t) => (t.id === saved.id ? saved : t))
-        : [...customTriumphs, saved]
+    onCustomTriumphsChange((list) =>
+      list.some((t) => t.id === saved.id)
+        ? list.map((t) => (t.id === saved.id ? saved : t))
+        : [...list, saved]
     );
   };
 
@@ -300,12 +300,19 @@ export default function CampaignTriumphs({
       toast.error(result.error || 'Failed to delete triumph');
       return false;
     }
-    onCustomTriumphsChange(customTriumphs.filter((t) => t.id !== deleting.id));
+    const deletedId = deleting.id;
+    onCustomTriumphsChange((list) => list.filter((t) => t.id !== deletedId));
     toast.success('Triumph deleted');
     return true;
   };
 
   const showActions = canManage && customTriumphs.length > 0;
+
+  // The campaign type's triumphs, then the campaign's own (editable) ones
+  const triumphRows = [
+    ...triumphs.map((t) => ({ id: t.id, name: t.triumph, criteria: t.criteria, custom: null })),
+    ...customTriumphs.map((t) => ({ id: t.id, name: t.triumph, criteria: getTriumphMeasurement(t.measurement).label, custom: t })),
+  ];
 
   return (
     <>
@@ -322,8 +329,8 @@ export default function CampaignTriumphs({
       </div>
 
       <div className="space-y-8">
-        {/* Triumphs definitions table: the campaign type's, then the campaign's own */}
-        {triumphs.length > 0 || customTriumphs.length > 0 ? (
+        {/* Triumphs definitions table */}
+        {triumphRows.length > 0 ? (
           <div className="rounded-md border overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -334,32 +341,21 @@ export default function CampaignTriumphs({
                 </tr>
               </thead>
               <tbody>
-                {triumphs.map((triumph) => (
-                  <tr key={triumph.id} className="border-b last:border-0">
+                {triumphRows.map(({ id, name, criteria, custom }) => (
+                  <tr key={id} className="border-b last:border-0">
                     <td className="w-2/5 px-4 py-2">
-                      <span className="font-medium">{triumph.triumph}</span>
+                      <span className="font-medium">{name}</span>
                     </td>
                     <td className="w-3/5 px-4 py-2">
-                      {triumph.criteria}
-                    </td>
-                    {showActions && <td />}
-                  </tr>
-                ))}
-                {customTriumphs.map((triumph) => (
-                  <tr key={triumph.id} className="border-b last:border-0">
-                    <td className="w-2/5 px-4 py-2">
-                      <span className="font-medium">{triumph.triumph}</span>
-                    </td>
-                    <td className="w-3/5 px-4 py-2">
-                      {getTriumphMeasurement(triumph.measurement).label}
+                      {criteria}
                     </td>
                     {showActions && (
                       <td className="w-[100px] px-2 py-2 text-right">
-                        <div className="flex items-center justify-end gap-1">
+                        {custom && <div className="flex items-center justify-end gap-1">
                           <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => setEditing(triumph)}
+                            onClick={() => setEditing(custom)}
                             className="h-8 w-8 p-0"
                             aria-label="Edit triumph"
                           >
@@ -368,13 +364,13 @@ export default function CampaignTriumphs({
                           <Button
                             variant="outline_remove"
                             size="sm"
-                            onClick={() => setDeleting(triumph)}
+                            onClick={() => setDeleting(custom)}
                             className="h-8 w-8 p-0"
                             aria-label="Delete triumph"
                           >
                             <LuTrash2 className="h-4 w-4" />
                           </Button>
-                        </div>
+                        </div>}
                       </td>
                     )}
                   </tr>

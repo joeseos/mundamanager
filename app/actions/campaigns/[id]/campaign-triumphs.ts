@@ -29,7 +29,7 @@ const RETURNED = {
 };
 
 function validate(params: SaveCampaignTriumphParams): string | null {
-  const name = params.triumph.trim();
+  const name = typeof params.triumph === 'string' ? params.triumph.trim() : '';
   if (!name) return 'Triumph name is required';
   if (name.length > 100) return 'Triumph name must be 100 characters or less';
   if (!isTriumphMeasurement(params.measurement)) return 'Pick what the triumph measures';

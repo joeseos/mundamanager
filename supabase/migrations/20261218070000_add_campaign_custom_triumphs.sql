@@ -2,6 +2,8 @@
 -- measures from the leaderboards the Triumphs tab already ranks. The campaign page
 -- shows a leaderboard per custom triumph. The measurement keys are listed in
 -- utils/campaigns/triumph-measurements.ts too.
+--
+-- DEPLOY ORDER: apply before deploying the code; the campaign page reads this table.
 
 BEGIN;
 
@@ -36,8 +38,8 @@ CREATE INDEX idx_campaign_custom_triumphs_created_by ON public.campaign_custom_t
 
 ALTER TABLE public.campaign_custom_triumphs ENABLE ROW LEVEL SECURITY;
 
--- Same rules as campaign_maps: every signed-in user reads, admins and the
--- campaign's owner/arbitrators write. A new row must name its creator.
+-- Signed-in users read, like campaigns; admins and the campaign's
+-- owner/arbitrators write, like campaign_maps. A new row must name its creator.
 CREATE POLICY "Allow authenticated users to view campaign custom triumphs"
   ON public.campaign_custom_triumphs FOR SELECT
   TO authenticated

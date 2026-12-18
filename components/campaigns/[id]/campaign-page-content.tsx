@@ -1069,7 +1069,7 @@ export default function CampaignPageContent({
                 canManage={!!safePermissions.canEditCampaign}
                 triumphs={campaignData.triumphs || []}
                 customTriumphs={campaignData.customTriumphs}
-                onCustomTriumphsChange={(customTriumphs) => setCampaignData(prev => ({ ...prev, customTriumphs }))}
+                onCustomTriumphsChange={(update) => setCampaignData(prev => ({ ...prev, customTriumphs: update(prev.customTriumphs) }))}
                 battles={campaignData.battles || []}
                 members={campaignData.members || []}
                 territories={campaignData.territories || []}
