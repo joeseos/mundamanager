@@ -25,6 +25,10 @@ const CHANGE_REFETCH_DEBOUNCE_MS = 300;
 // the response was on its way is replayed, not missed.
 const REPLAY_OVERLAP_MS = 10_000;
 
+// A dropped connection usually rejoins within seconds (retries after 1, 2, 5 and
+// 10 s), and the rejoin replays what was missed. Past this, refetch once instead.
+const REJOIN_GRACE_MS = 30_000;
+
 // Realtime keeps broadcasts for 72 hours, so a list read longer ago than this is
 // refetched on join instead of trusting replay (e.g. a laptop asleep for days).
 const REPLAY_MAX_AGE_MS = 48 * 60 * 60 * 1000;
@@ -347,11 +351,24 @@ export function useNotificationsRealtime(userId: string) {
     let hideTimer: ReturnType<typeof setTimeout> | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let changeTimer: ReturnType<typeof setTimeout> | null = null;
-    let joinFailed = false;
+    // Set from a failed join until the next successful one, even once it has fired
+    let rejoinTimer: ReturnType<typeof setTimeout> | null = null;
 
     const handleChange = () => {
       if (changeTimer) clearTimeout(changeTimer);
       changeTimer = setTimeout(() => queryClient.invalidateQueries({ queryKey }), CHANGE_REFETCH_DEBOUNCE_MS);
+    };
+
+    // Replay starts from when the cached list was read. A list too old to replay
+    // from is refetched now, and replay covers only what changes meanwhile.
+    const replaySince = () => {
+      const syncedAt = queryClient.getQueryData<NotificationsData>(queryKey)?.syncedAt;
+      if (!syncedAt) return null;
+
+      const since = Date.parse(syncedAt) - REPLAY_OVERLAP_MS;
+      if (Date.now() - since <= REPLAY_MAX_AGE_MS) return since;
+      queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+      return Date.now() - REPLAY_OVERLAP_MS;
     };
 
     const subscribe = () => {
@@ -364,35 +381,40 @@ export function useNotificationsRealtime(userId: string) {
         return;
       }
 
-      const syncedAt = queryClient.getQueryData<NotificationsData>(queryKey)?.syncedAt;
-      if (!syncedAt) return;
-
-      // Too old to replay from: refetch now and replay only what changes meanwhile
-      let since = Date.parse(syncedAt) - REPLAY_OVERLAP_MS;
-      if (Date.now() - since > REPLAY_MAX_AGE_MS) {
-        queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
-        since = Date.now() - REPLAY_OVERLAP_MS;
-      }
+      const since = replaySince();
+      if (since === null) return;
 
       try {
-        channel = supabase
-          .channel(topic, {
-            config: {
-              private: true,
-              // One replayed message is enough to know the list is out of date
-              broadcast: { replay: { since, limit: 1 } },
-            },
-          })
-          .on('broadcast', { event: 'change' }, handleChange)
-          .subscribe(status => {
-            // While joins fail nothing is replayed, so refetch once per failed streak.
-            // The client keeps retrying, and a later join replays from the same point.
-            if (status === 'SUBSCRIBED') joinFailed = false;
-            else if (!joinFailed && (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT')) {
-              joinFailed = true;
-              handleChange();
-            }
-          });
+        const joining = supabase.channel(topic, {
+          config: {
+            private: true,
+            // One replayed message is enough to know the list is out of date
+            broadcast: { replay: { since, limit: 1 } },
+          },
+        });
+        channel = joining.on('broadcast', { event: 'change' }, handleChange).subscribe(status => {
+          if (status === 'SUBSCRIBED') {
+            if (rejoinTimer) clearTimeout(rejoinTimer);
+            rejoinTimer = null;
+            return;
+          }
+          if (status !== 'CHANNEL_ERROR' && status !== 'TIMED_OUT') return;
+
+          // The client rejoins by itself (after a dropped connection, a phone waking
+          // up). Point that rejoin's replay at the list now cached, so it brings only
+          // what changed since then rather than refetching on every reconnect.
+          const rejoinSince = replaySince();
+          if (rejoinSince !== null) {
+            const { config } = joining.joinPush.payload() as { config: { broadcast: object } };
+            joining.updateJoinPayload({
+              config: { ...config, broadcast: { ...config.broadcast, replay: { since: rejoinSince, limit: 1 } } },
+            });
+          }
+
+          // Nothing is replayed while joins keep failing, so refetch once per failed
+          // streak if it outlasts a normal reconnect
+          rejoinTimer ??= setTimeout(handleChange, REJOIN_GRACE_MS);
+        });
       } catch (error) {
         console.error('Error setting up realtime subscription:', error);
       }
@@ -428,6 +450,7 @@ export function useNotificationsRealtime(userId: string) {
       if (hideTimer) clearTimeout(hideTimer);
       if (retryTimer) clearTimeout(retryTimer);
       if (changeTimer) clearTimeout(changeTimer);
+      if (rejoinTimer) clearTimeout(rejoinTimer);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       unsubscribe();
     };
