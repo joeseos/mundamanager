@@ -18,6 +18,7 @@ import { relations, sql } from 'drizzle-orm';
 import type { LiveBattleParticipant, LiveBattleStatus, LiveBattleRecord } from '@/types/live-battle';
 import type { BattleParticipant, BattleStatus, ScenarioTableType } from '@/types/campaign';
 import type { CampaignTradeItemKind, CampaignTradeStatus } from '@/types/campaign-trade';
+import type { TriumphMeasurement } from '@/utils/campaigns/triumph-measurements';
 import type { CollectionItem } from '@/app/actions/customise/custom-collections';
 import type { NotificationType } from '@/utils/notifications';
 import type { ForumPollDefinition } from '@/utils/forum-poll';
@@ -891,6 +892,15 @@ export const campaignResources = pgTable('campaign_resources', {
   campaign_id: uuid('campaign_id').notNull(),
   resource_name: text('resource_name').notNull(),
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow(),
+  updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
+});
+
+export const campaignCustomTriumphs = pgTable('campaign_custom_triumphs', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  campaign_id: uuid('campaign_id').notNull(),
+  triumph: text('triumph').notNull(),
+  measurement: text('measurement').$type<TriumphMeasurement>().notNull(),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
 });
 

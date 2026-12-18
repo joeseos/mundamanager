@@ -25,7 +25,8 @@ import {
   getCampaignTrades,
   getCampaignSharedTradingPosts,
   getCampaignMapWithObjects,
-  getCampaignOoaCounts
+  getCampaignOoaCounts,
+  getCampaignCustomTriumphs
 } from "@/app/lib/campaigns/[id]/get-campaign-data";
 import { getCampaignLiveBattles } from "@/app/lib/live-battles/get-live-battle-data";
 
@@ -101,7 +102,8 @@ export default async function CampaignPage(props: {
       customTradingPostTypes,
       campaignOoaCounts,
       allScenarioTables,
-      campaignTrades
+      campaignTrades,
+      campaignCustomTriumphs
     ] = await Promise.all([
       getCampaignBasic(params.id),
       getCampaignMembers(params.id),
@@ -124,7 +126,8 @@ export default async function CampaignPage(props: {
         return [];
       }),
       getScenarioTablesCached(),
-      getCampaignTrades(params.id, 100)
+      getCampaignTrades(params.id, 100),
+      getCampaignCustomTriumphs(params.id)
     ]);
 
     // Check if campaign exists
@@ -184,6 +187,7 @@ export default async function CampaignPage(props: {
       battles: campaignBattles,
       liveBattles,
       triumphs: campaignTriumphs,
+      customTriumphs: campaignCustomTriumphs,
       ooaCounts: campaignOoaCounts,
       captives: campaignCaptives,
       trades: campaignTrades

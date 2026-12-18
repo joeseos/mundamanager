@@ -78,6 +78,7 @@ export const TAGS = {
   campaignBattles: (id: string) => `campaign-battles-${id}`,
   campaignAllegiances: (id: string) => `campaign-allegiances-${id}`,
   campaignResources: (id: string) => `campaign-resources-${id}`,
+  campaignCustomTriumphs: (id: string) => `campaign-custom-triumphs-${id}`,
   campaignMap: (id: string) => `campaign-map-${id}`,
   campaignCaptives: (id: string) => `campaign-captives-${id}`,
   campaignTrades: (id: string) => `campaign-trades-${id}`,
@@ -223,6 +224,11 @@ export const invalidateCampaignResources = (campaignId: string) => {
   bust(TAGS.campaignResources(campaignId));
 };
 
+/** The campaign's custom triumphs changed (created, edited or deleted). */
+export const invalidateCampaignCustomTriumphs = (campaignId: string) => {
+  bust(TAGS.campaignCustomTriumphs(campaignId));
+};
+
 /** The map or its objects changed. */
 export const invalidateCampaignMap = (campaignId: string) => {
   bust(TAGS.campaignMap(campaignId));
@@ -254,6 +260,7 @@ export const invalidateCampaignAll = (campaignId: string) => {
   bust(TAGS.campaignBattles(campaignId));
   bust(TAGS.campaignAllegiances(campaignId));
   bust(TAGS.campaignResources(campaignId));
+  bust(TAGS.campaignCustomTriumphs(campaignId));
   bust(TAGS.campaignMap(campaignId));
   bust(TAGS.campaignCaptives(campaignId));
   bust(TAGS.campaignTrades(campaignId));
