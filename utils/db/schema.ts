@@ -900,6 +900,7 @@ export const campaignCustomTriumphs = pgTable('campaign_custom_triumphs', {
   campaign_id: uuid('campaign_id').notNull(),
   triumph: text('triumph').notNull(),
   measurement: text('measurement').$type<TriumphMeasurement>().notNull(),
+  created_by: uuid('created_by').default(sql`auth.uid()`),
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
 });
