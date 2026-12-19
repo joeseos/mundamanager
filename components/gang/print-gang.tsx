@@ -1291,9 +1291,11 @@ export default function PrintGang({ gang }: PrintGangProps) {
                     // DOM: FighterCardActionMenu is a fragment in print → FighterCard's `relative`
                     // wrapper → `.fighter-card-bg`. `contents` collapses that relative wrapper so
                     // the card is this slot's flex child (avoids a brittle :first-child grow chain).
+                    // Fixed height uses the same flex slot: Firefox split a lone inline-block card
+                    // across pages and lost its header art and credits circle.
                     <div
                       key={`${fighter.id}-${(fighter as { active_loadout_id?: string }).active_loadout_id ?? 'default'}`}
-                      className={`w-[630px] break-inside-avoid${scaleCardsToContent ? ' flex flex-col [&>*:first-child]:contents [&_.fighter-card-bg]:min-h-0 [&_.fighter-card-bg]:grow' : ''}`}
+                      className={`w-[630px] break-inside-avoid flex flex-col [&>*:first-child]:contents${scaleCardsToContent ? ' [&_.fighter-card-bg]:min-h-0 [&_.fighter-card-bg]:grow' : ''}`}
                     >
                       <FighterCard
                         {...fighter}
