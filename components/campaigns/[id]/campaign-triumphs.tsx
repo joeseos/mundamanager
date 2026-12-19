@@ -67,6 +67,8 @@ interface GangOoaCount {
 interface CampaignTriumphsProps {
   campaignId: string;
   canManage: boolean;
+  /** Custom campaigns show only the triumphs added to them, no standard leaderboards */
+  isCustomCampaign: boolean;
   triumphs: CampaignTriumph[];
   customTriumphs: CampaignCustomTriumph[];
   /** The tab unmounts on switch, so the list lives in the page's state */
@@ -149,6 +151,7 @@ function rankGangValues(
 export default function CampaignTriumphs({
   campaignId,
   canManage,
+  isCustomCampaign,
   triumphs,
   customTriumphs,
   onCustomTriumphsChange,
@@ -380,7 +383,7 @@ export default function CampaignTriumphs({
           </div>
         ) : (
           <div className="text-muted-foreground italic text-center p-4">
-            No triumphs available for this campaign type.
+            {isCustomCampaign ? 'No triumphs added to this campaign.' : 'No triumphs available for this campaign type.'}
           </div>
         )}
 
@@ -399,7 +402,7 @@ export default function CampaignTriumphs({
           </div>
         ))}
 
-        {STANDARD_LEADERBOARDS.map(({ title, measurement }) => {
+        {!isCustomCampaign && STANDARD_LEADERBOARDS.map(({ title, measurement }) => {
           const standings = renderStandings(measurement);
           return standings && (
             <div key={measurement}>
