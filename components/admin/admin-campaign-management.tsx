@@ -168,6 +168,10 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
   // Category selection
   const [selectedCategory, setSelectedCategory] = useState<CategoryType>('campaign-types');
 
+  // Edition is the top-level filter for every category: only rows of the chosen
+  // edition are offered, and created/saved rows keep that edition
+  const [editionId, setEditionId] = useState('');
+
   // Submission loading state
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -229,7 +233,6 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
   const [selectedCampaignTypeId, setSelectedCampaignTypeId] = useState('');
   const [campaignTypeName, setCampaignTypeName] = useState('');
   const [imageUrl, setImageUrl] = useState('');
-  const [campaignTypeEditionId, setCampaignTypeEditionId] = useState('');
   const [isCreateModeCampaignType, setIsCreateModeCampaignType] = useState(false);
   
   // Relationship management for campaign types
@@ -253,7 +256,6 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
   const [territoryCredits, setTerritoryCredits] = useState('');
   const [territoryControlledGangTypeId, setTerritoryControlledGangTypeId] = useState('');
   const [territoryControlledCredits, setTerritoryControlledCredits] = useState('');
-  const [territoryEditionId, setTerritoryEditionId] = useState('');
   const [isCreateModeTerritory, setIsCreateModeTerritory] = useState(false);
   
   // Triumphs form state
@@ -263,9 +265,7 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
   const [triumphCampaignTypeId, setTriumphCampaignTypeId] = useState('');
   const [isCreateModeTriumph, setIsCreateModeTriumph] = useState(false);
 
-  const handleCategoryChange = (category: CategoryType) => {
-    setSelectedCategory(category);
-    // Reset all form states
+  const resetForms = () => {
     setSelectedCampaignTypeId('');
     setCampaignTypeName('');
     setImageUrl('');
@@ -292,6 +292,16 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
     setIsCreateModeTriumph(false);
   };
 
+  const handleCategoryChange = (category: CategoryType) => {
+    setSelectedCategory(category);
+    resetForms();
+  };
+
+  const handleEditionChange = (newEditionId: string) => {
+    setEditionId(newEditionId);
+    resetForms();
+  };
+
   const [prevRelatedKey, setPrevRelatedKey] = useState('');
   const relatedKey = `${selectedCampaignTypeId}:${isCreateModeCampaignType}:${territories.length}:${triumphs.length}`;
   if (relatedKey !== prevRelatedKey) {
@@ -305,50 +315,17 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
     }
   }
 
-  // Edition is the top-level filter per section: only rows of the chosen
-  // edition are offered for editing, and created/saved rows keep that edition
-  const filteredCampaignTypes = campaignTypeEditionId
-    ? campaignTypes.filter(ct => ct.edition_id === campaignTypeEditionId)
+  const filteredCampaignTypes = editionId
+    ? campaignTypes.filter(ct => ct.edition_id === editionId)
     : campaignTypes;
+  const filteredCampaignTypeIds = new Set(filteredCampaignTypes.map(ct => ct.id));
 
-  const filteredTerritories = territoryEditionId
-    ? territories.filter(t => t.edition_id === territoryEditionId)
+  const filteredTerritories = editionId
+    ? territories.filter(t => t.edition_id === editionId)
     : territories;
 
-  const handleCampaignTypeEditionChange = (newEditionId: string) => {
-    setCampaignTypeEditionId(newEditionId);
-    if (newEditionId && selectedCampaignTypeId) {
-      const selected = campaignTypes.find(ct => ct.id === selectedCampaignTypeId);
-      if (selected && selected.edition_id !== newEditionId) {
-        setSelectedCampaignTypeId('');
-        setCampaignTypeName('');
-        setImageUrl('');
-        setIsCreateModeCampaignType(false);
-        setRelatedTerritories([]);
-        setRelatedTriumphs([]);
-        setRelatedTradingPostIds([]);
-        setCampaignTypeResources([]);
-        setCampaignTypePhases([]);
-      }
-    }
-  };
-
-  const handleTerritoryEditionChange = (newEditionId: string) => {
-    setTerritoryEditionId(newEditionId);
-    if (newEditionId && selectedTerritoryId) {
-      const selected = territories.find(t => t.id === selectedTerritoryId);
-      if (selected && selected.edition_id !== newEditionId) {
-        setSelectedTerritoryId('');
-        setTerritoryName('');
-        setTerritoryCampaignTypeId('');
-        setTerritoryCardValue('');
-        setTerritoryCredits('');
-        setTerritoryControlledGangTypeId('');
-        setTerritoryControlledCredits('');
-        setIsCreateModeTerritory(false);
-      }
-    }
-  };
+  // Triumphs have no edition of their own; they follow their campaign type's
+  const filteredTriumphs = triumphs.filter(t => filteredCampaignTypeIds.has(t.campaign_type_id));
 
   const invalidateAllData = () => Promise.all([
     queryClient.invalidateQueries({ queryKey: ['admin-campaign-types'] }),
@@ -364,7 +341,6 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
     if (selected) {
       setCampaignTypeName(selected.campaign_type_name ?? '');
       setImageUrl(selected.image_url || '');
-      setCampaignTypeEditionId(selected.edition_id ?? '');
       setRelatedTradingPostIds(selected.trading_posts || []);
       setCampaignTypeResources(selected.campaign_type_resources?.map(r => r.resource_name) ?? []);
       setCampaignTypePhases(selected.phases ?? []);
@@ -402,7 +378,7 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
             campaign_type_name: campaignTypeName.trim(),
             image_url: imageUrl.trim() || null,
             trading_posts: relatedTradingPostIds.length > 0 ? relatedTradingPostIds : null,
-            edition_id: campaignTypeEditionId || null,
+            edition_id: editionId || null,
             resources: campaignTypeResources,
             phases: campaignTypePhases
           });
@@ -414,7 +390,7 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
             campaign_type_name: campaignTypeName.trim(),
             image_url: imageUrl.trim() || null,
             trading_posts: relatedTradingPostIds.length > 0 ? relatedTradingPostIds : null,
-            edition_id: campaignTypeEditionId || null,
+            edition_id: editionId || null,
             resources: campaignTypeResources,
             phases: campaignTypePhases
           });
@@ -538,7 +514,6 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
       setTerritoryCredits(selected.credits?.toString() ?? '');
       setTerritoryControlledGangTypeId(selected.controlled_gang_type_id ?? '');
       setTerritoryControlledCredits(selected.controlled_credits?.toString() ?? '');
-      setTerritoryEditionId(selected.edition_id ?? '');
     }
   };
 
@@ -575,7 +550,7 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
             credits: territoryCredits.trim() === '' ? null : Number(territoryCredits),
             controlled_gang_type_id: territoryControlledGangTypeId || null,
             controlled_credits: territoryControlledCredits.trim() === '' ? null : Number(territoryControlledCredits),
-            edition_id: territoryEditionId || null
+            edition_id: editionId || null
           });
           break;
         case OperationType.UPDATE:
@@ -588,7 +563,7 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
             credits: territoryCredits.trim() === '' ? null : Number(territoryCredits),
             controlled_gang_type_id: territoryControlledGangTypeId || null,
             controlled_credits: territoryControlledCredits.trim() === '' ? null : Number(territoryControlledCredits),
-            edition_id: territoryEditionId || null
+            edition_id: editionId || null
           });
           break;
         default:
@@ -709,11 +684,11 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
   };
 
   // Relationship management handlers
-  const availableTerritories = territories.filter(t => 
+  const availableTerritories = filteredTerritories.filter(t =>
     !relatedTerritories.some(rt => rt.id === t.id)
   );
-  
-  const availableTriumphs = triumphs.filter(t => 
+
+  const availableTriumphs = filteredTriumphs.filter(t =>
     !relatedTriumphs.some(rt => rt.id === t.id)
   );
 
@@ -832,7 +807,7 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
       ].filter(Boolean).join(' ')
     };
   });
-  const campaignTypeSelectOptions = campaignTypes.map((type) => ({
+  const campaignTypeSelectOptions = filteredCampaignTypes.map((type) => ({
     value: type.id,
     label: type.campaign_type_name
   }));
@@ -858,6 +833,12 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
 
         <div className="px-[10px] py-4">
           <div className="space-y-4">
+            <EditionSelect
+              value={editionId}
+              onChange={handleEditionChange}
+              defaultToCurrent
+            />
+
             {/* Category Selector */}
             <div>
               <label className="block text-sm font-medium text-muted-foreground mb-1">
@@ -878,9 +859,10 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
 
             {selectedCategory === 'portraits' && (
               <AdminPortraitForm
+                key={editionId}
                 ref={portraitFormRef}
                 catalogue="campaign"
-                campaignTypes={campaignTypes}
+                campaignTypes={filteredCampaignTypes}
                 onStateChange={handlePortraitState}
                 groupLabelPlaceholder="E.g. Law and Misrule"
                 deleteWarning="Delete this portrait? Campaigns using it will fall back to their campaign type image."
@@ -890,12 +872,6 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
             {/* Campaign Types Section */}
             {selectedCategory === 'campaign-types' && (
               <>
-                <EditionSelect
-                  value={campaignTypeEditionId}
-                  onChange={handleCampaignTypeEditionChange}
-                  defaultToCurrent
-                />
-
                 <div>
                   <div className="flex justify-between items-center mb-1">
                     <label className="block text-sm font-medium text-muted-foreground">
@@ -1095,12 +1071,6 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
             {/* Territories Section */}
             {selectedCategory === 'territories' && (
               <>
-                <EditionSelect
-                  value={territoryEditionId}
-                  onChange={handleTerritoryEditionChange}
-                  defaultToCurrent
-                />
-
                 <div>
                   <div className="flex justify-between items-center mb-1">
                     <label className="block text-sm font-medium text-muted-foreground">
@@ -1198,7 +1168,7 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
                       onValueChange={setTerritoryControlledGangTypeId}
                       options={gangTypes
                         .filter(gangType => !hasParentGangType(gangType))
-                        .filter(gangType => !territoryEditionId || gangType.edition_id === territoryEditionId)
+                        .filter(gangType => !editionId || gangType.edition_id === editionId)
                         .map(gangType => ({ value: gangType.id, label: gangType.gang_type }))}
                       placeholder="Select a gang type"
                       clearable
@@ -1246,7 +1216,7 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
                     disabled={isLoading}
                   >
                     <option value="">Select a triumph to edit</option>
-                    {triumphs.map((triumph) => (
+                    {filteredTriumphs.map((triumph) => (
                       <option key={triumph.id} value={triumph.id}>
                         {triumph.triumph}
                       </option>
@@ -1297,7 +1267,7 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
                     disabled={!isCreateModeTriumph && !selectedTriumphId}
                   >
                     <option value="">Select a campaign type</option>
-                    {campaignTypes.map((type) => (
+                    {filteredCampaignTypes.map((type) => (
                       <option key={type.id} value={type.id}>
                         {type.campaign_type_name}
                       </option>
