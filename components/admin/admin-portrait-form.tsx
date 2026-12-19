@@ -52,7 +52,10 @@ export interface PortraitFormHandle {
 interface AdminPortraitFormProps {
   catalogue: PortraitCatalogueKey;
   onStateChange: (state: PortraitFormState) => void;
-  /** When set, the group label is a campaign type instead of free text. */
+  /**
+   * When set, the group label is a campaign type instead of free text, and only
+   * portraits of these campaign types are listed.
+   */
   campaignTypes?: { id: string; campaign_type_name: string | null }[];
   groupLabelPlaceholder: string;
   deleteWarning: string;
@@ -214,14 +217,16 @@ export const AdminPortraitForm = forwardRef<PortraitFormHandle, AdminPortraitFor
     });
 
     const options = useMemo(() => {
-      return [...portraits]
+      const typeIds = campaignTypes && new Set(campaignTypes.map((type) => type.id));
+      return portraits
+        .filter((portrait) => !typeIds || typeIds.has(portrait.campaign_type_id ?? ''))
         .sort((a, b) => {
           const group = a.group_label.localeCompare(b.group_label, undefined, { sensitivity: 'base' });
           if (group !== 0) return group;
           return comparePortraits(a, b);
         })
         .map((portrait) => portraitOption(portrait));
-    }, [portraits]);
+    }, [portraits, campaignTypes]);
 
     const selectedPortrait = portraits.find((portrait) => portrait.id === selectedId);
     const fieldsDisabled = (!isCreateMode && !selectedId) || isBusy || isLoading || isProcessing;
