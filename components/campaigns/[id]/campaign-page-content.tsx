@@ -1067,6 +1067,7 @@ export default function CampaignPageContent({
               <CampaignTriumphs
                 campaignId={campaignData.id}
                 canManage={!!safePermissions.canEditCampaign}
+                isCustomCampaign={campaignData.campaign_type_name === 'Custom'}
                 triumphs={campaignData.triumphs || []}
                 customTriumphs={campaignData.customTriumphs}
                 onCustomTriumphsChange={(update) => setCampaignData(prev => ({ ...prev, customTriumphs: update(prev.customTriumphs) }))}
