@@ -4849,6 +4849,37 @@ COMMENT ON COLUMN public.campaign_battles.objective_name IS 'N26 custom Objectiv
 
 
 --
+-- Name: campaign_custom_triumphs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.campaign_custom_triumphs (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    campaign_id uuid NOT NULL,
+    triumph text NOT NULL,
+    measurement text NOT NULL,
+    created_by uuid DEFAULT auth.uid(),
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone,
+    CONSTRAINT campaign_custom_triumphs_measurement_check CHECK ((measurement = ANY (ARRAY['territories'::text, 'battles_fought'::text, 'victories'::text, 'ooa_caused'::text, 'rating'::text, 'wealth'::text, 'reputation'::text, 'allegiance_victories'::text]))),
+    CONSTRAINT campaign_custom_triumphs_triumph_length CHECK (((char_length(btrim(triumph)) >= 1) AND (char_length(btrim(triumph)) <= 100)))
+);
+
+
+--
+-- Name: TABLE campaign_custom_triumphs; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.campaign_custom_triumphs IS 'Triumphs created by owners/arbitrators for one campaign, each ranked by one measurement';
+
+
+--
+-- Name: COLUMN campaign_custom_triumphs.created_by; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.campaign_custom_triumphs.created_by IS 'Who added the triumph, so it can move to that user if triumphs later become user-owned custom content.';
+
+
+--
 -- Name: campaign_gang_resources; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -7735,6 +7766,14 @@ ALTER TABLE ONLY public.campaign_battles
 
 
 --
+-- Name: campaign_custom_triumphs campaign_custom_triumphs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.campaign_custom_triumphs
+    ADD CONSTRAINT campaign_custom_triumphs_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: campaign_gang_resources campaign_gang_resources_campaign_gang_id_campaign_resource__key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10252,6 +10291,20 @@ CREATE INDEX idx_campaign_allegiances_campaign_id ON public.campaign_allegiances
 
 
 --
+-- Name: idx_campaign_custom_triumphs_campaign_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_campaign_custom_triumphs_campaign_id ON public.campaign_custom_triumphs USING btree (campaign_id);
+
+
+--
+-- Name: idx_campaign_custom_triumphs_created_by; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_campaign_custom_triumphs_created_by ON public.campaign_custom_triumphs USING btree (created_by);
+
+
+--
 -- Name: idx_campaign_gang_resources_campaign_gang_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -11414,6 +11467,22 @@ ALTER TABLE ONLY public.campaign_battles
 
 ALTER TABLE ONLY public.campaign_battles
     ADD CONSTRAINT campaign_battles_territory_id_fkey FOREIGN KEY (territory_id) REFERENCES public.territories(id) ON DELETE SET NULL;
+
+
+--
+-- Name: campaign_custom_triumphs campaign_custom_triumphs_campaign_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.campaign_custom_triumphs
+    ADD CONSTRAINT campaign_custom_triumphs_campaign_id_fkey FOREIGN KEY (campaign_id) REFERENCES public.campaigns(id) ON DELETE CASCADE;
+
+
+--
+-- Name: campaign_custom_triumphs campaign_custom_triumphs_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.campaign_custom_triumphs
+    ADD CONSTRAINT campaign_custom_triumphs_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.profiles(id) ON DELETE SET NULL;
 
 
 --
@@ -14035,6 +14104,13 @@ CREATE POLICY "Allow authenticated users to view campaign battles" ON public.cam
 
 
 --
+-- Name: campaign_custom_triumphs Allow authenticated users to view campaign custom triumphs; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Allow authenticated users to view campaign custom triumphs" ON public.campaign_custom_triumphs FOR SELECT TO authenticated USING (true);
+
+
+--
 -- Name: campaign_gangs Allow authenticated users to view campaign gangs; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -15706,6 +15782,13 @@ CREATE POLICY "Only admins or campaign arbs can delete campaign maps" ON public.
 
 
 --
+-- Name: campaign_custom_triumphs Only admins or campaign arbs can delete custom triumphs; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Only admins or campaign arbs can delete custom triumphs" ON public.campaign_custom_triumphs FOR DELETE TO authenticated USING ((( SELECT private.is_admin() AS is_admin) OR ( SELECT private.is_arb(campaign_custom_triumphs.campaign_id) AS is_arb)));
+
+
+--
 -- Name: campaign_map_objects Only admins or campaign arbs can insert campaign map objects; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -15719,6 +15802,13 @@ CREATE POLICY "Only admins or campaign arbs can insert campaign map objects" ON 
 --
 
 CREATE POLICY "Only admins or campaign arbs can insert campaign maps" ON public.campaign_maps FOR INSERT TO authenticated WITH CHECK ((( SELECT private.is_admin() AS is_admin) OR ( SELECT private.is_arb(campaign_maps.campaign_id) AS is_arb)));
+
+
+--
+-- Name: campaign_custom_triumphs Only admins or campaign arbs can insert custom triumphs; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Only admins or campaign arbs can insert custom triumphs" ON public.campaign_custom_triumphs FOR INSERT TO authenticated WITH CHECK (((( SELECT private.is_admin() AS is_admin) OR ( SELECT private.is_arb(campaign_custom_triumphs.campaign_id) AS is_arb)) AND (created_by = ( SELECT auth.uid() AS uid))));
 
 
 --
@@ -15737,6 +15827,13 @@ CREATE POLICY "Only admins or campaign arbs can update campaign map objects" ON 
 --
 
 CREATE POLICY "Only admins or campaign arbs can update campaign maps" ON public.campaign_maps FOR UPDATE TO authenticated USING ((( SELECT private.is_admin() AS is_admin) OR ( SELECT private.is_arb(campaign_maps.campaign_id) AS is_arb))) WITH CHECK ((( SELECT private.is_admin() AS is_admin) OR ( SELECT private.is_arb(campaign_maps.campaign_id) AS is_arb)));
+
+
+--
+-- Name: campaign_custom_triumphs Only admins or campaign arbs can update custom triumphs; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Only admins or campaign arbs can update custom triumphs" ON public.campaign_custom_triumphs FOR UPDATE TO authenticated USING ((( SELECT private.is_admin() AS is_admin) OR ( SELECT private.is_arb(campaign_custom_triumphs.campaign_id) AS is_arb))) WITH CHECK ((( SELECT private.is_admin() AS is_admin) OR ( SELECT private.is_arb(campaign_custom_triumphs.campaign_id) AS is_arb)));
 
 
 --
@@ -16644,6 +16741,12 @@ ALTER TABLE public.campaign_allegiances ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.campaign_battles ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: campaign_custom_triumphs; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.campaign_custom_triumphs ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: campaign_gang_resources; Type: ROW SECURITY; Schema: public; Owner: -
