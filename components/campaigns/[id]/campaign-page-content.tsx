@@ -26,6 +26,7 @@ import CampaignTradeModal from "@/components/campaigns/[id]/campaign-trade-modal
 import type { CampaignTrade } from '@/types/campaign-trade';
 import CampaignAddTerritoryModal from "@/components/campaigns/[id]/campaign-add-territory-modal";
 import CampaignTriumphs from "@/components/campaigns/[id]/campaign-triumphs";
+import type { CampaignCustomTriumph } from "@/utils/campaigns/triumph-measurements";
 import { formatLocalDate } from '@/utils/local-date';
 import type { CampaignPermissions } from '@/types/user-permissions';
 import type { Battle, CampaignType, ScenarioTableWithEntries } from '@/types/campaign';
@@ -151,6 +152,7 @@ interface CampaignPageContentProps {
       updated_at: string | null;
     }[];
     ooaCounts?: { gang_id: string; ooa_count: number }[];
+    customTriumphs: CampaignCustomTriumph[];
     captives?: Array<{
       gangId: string;
       gangName: string;
@@ -1062,18 +1064,17 @@ export default function CampaignPageContent({
           {/* Triumphs tab content */}
           {activeTab === 5 && (
             <div className="bg-card shadow-md rounded-lg p-4">
-              <div>
-                <div className="flex justify-between items-start mb-4">
-                  <h2 className="text-xl md:text-2xl font-bold">Triumphs</h2>
-                </div>
-                <CampaignTriumphs
-                  triumphs={campaignData.triumphs || []}
-                  battles={campaignData.battles || []}
-                  members={campaignData.members || []}
-                  territories={campaignData.territories || []}
-                  ooaCounts={campaignData.ooaCounts || []}
-                />
-              </div>
+              <CampaignTriumphs
+                campaignId={campaignData.id}
+                canManage={!!safePermissions.canEditCampaign}
+                triumphs={campaignData.triumphs || []}
+                customTriumphs={campaignData.customTriumphs}
+                onCustomTriumphsChange={(update) => setCampaignData(prev => ({ ...prev, customTriumphs: update(prev.customTriumphs) }))}
+                battles={campaignData.battles || []}
+                members={campaignData.members || []}
+                territories={campaignData.territories || []}
+                ooaCounts={campaignData.ooaCounts || []}
+              />
             </div>
           )}
 

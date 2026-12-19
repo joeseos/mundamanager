@@ -8,6 +8,7 @@ import { campaignTerritories } from '@/utils/db/schema';
 import type { CampaignAllegiance } from '@/utils/campaigns/allegiances';
 import { getWinnerIds, getClaimerGangId, parseParticipants } from '@/utils/battle-winners';
 import type { CampaignResource } from '@/utils/campaigns/resources';
+import type { CampaignCustomTriumph } from '@/utils/campaigns/triumph-measurements';
 import { CAMPAIGN_TERRITORY_FIELDS, shapeCampaignTerritory } from '@/utils/campaigns/territories';
 import { getGangCampaigns, sumFighterKills } from '@/app/lib/shared/gang-data';
 import { getScenarioTablesCached } from '@/app/lib/reference-data';
@@ -617,6 +618,26 @@ export async function getCampaignAllegiances(campaignId: string) {
     [`campaign-allegiances-v2-${campaignId}`],
     {
       tags: [TAGS.campaignAllegiances(campaignId)],
+      revalidate: false
+    }
+  )();
+}
+
+/**
+ * Get the triumphs the campaign's owners and arbitrators created, oldest first
+ */
+export async function getCampaignCustomTriumphs(campaignId: string): Promise<CampaignCustomTriumph[]> {
+  return unstable_cache(
+    async () => {
+      return getAppDb().query.campaignCustomTriumphs.findMany({
+        columns: { id: true, triumph: true, measurement: true },
+        where: (triumph, { eq }) => eq(triumph.campaign_id, campaignId),
+        orderBy: (triumph, { asc }) => [asc(triumph.created_at), asc(triumph.id)],
+      });
+    },
+    [`campaign-custom-triumphs-${campaignId}`],
+    {
+      tags: [TAGS.campaignCustomTriumphs(campaignId)],
       revalidate: false
     }
   )();

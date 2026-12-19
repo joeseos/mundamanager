@@ -1,11 +1,28 @@
 "use client"
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { toast } from 'sonner';
+import { LuSquarePen, LuTrash2 } from 'react-icons/lu';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Combobox } from '@/components/ui/combobox';
+import { Input } from '@/components/ui/input';
+import Modal from '@/components/ui/modal';
 import type { Battle, BattleParticipant } from '@/types/campaign';
 import { getWinnerIds } from '@/utils/battle-winners';
 import { compactGangTypeLabel } from '@/utils/gang-type-label';
+import {
+  TRIUMPH_MEASUREMENTS,
+  getTriumphMeasurement,
+  type CampaignCustomTriumph,
+  type TriumphMeasurement,
+} from '@/utils/campaigns/triumph-measurements';
+import {
+  createCampaignTriumph,
+  deleteCampaignTriumph,
+  updateCampaignTriumph,
+} from '@/app/actions/campaigns/[id]/campaign-triumphs';
 
 interface CampaignTriumph {
   id: string;
@@ -48,7 +65,12 @@ interface GangOoaCount {
 }
 
 interface CampaignTriumphsProps {
+  campaignId: string;
+  canManage: boolean;
   triumphs: CampaignTriumph[];
+  customTriumphs: CampaignCustomTriumph[];
+  /** The tab unmounts on switch, so the list lives in the page's state */
+  onCustomTriumphsChange: (update: (customTriumphs: CampaignCustomTriumph[]) => CampaignCustomTriumph[]) => void;
   battles?: Battle[];
   members?: TriumphMember[];
   territories?: TriumphTerritory[];
@@ -124,7 +146,21 @@ function rankGangValues(
   return applyCompetitionRanking(sorted);
 }
 
-export default function CampaignTriumphs({ triumphs, battles = [], members = [], territories = [], ooaCounts = [] }: CampaignTriumphsProps) {
+export default function CampaignTriumphs({
+  campaignId,
+  canManage,
+  triumphs,
+  customTriumphs,
+  onCustomTriumphsChange,
+  battles = [],
+  members = [],
+  territories = [],
+  ooaCounts = [],
+}: CampaignTriumphsProps) {
+  // undefined: closed; null: adding; a triumph: editing it
+  const [editing, setEditing] = useState<CampaignCustomTriumph | null | undefined>(undefined);
+  const [deleting, setDeleting] = useState<CampaignCustomTriumph | null>(null);
+
   const gangMap = useMemo(() => {
     const map = new Map<string, GangInfo>();
     members.forEach(member => {
@@ -228,129 +264,279 @@ export default function CampaignTriumphs({ triumphs, battles = [], members = [],
     [gangMap]
   );
 
-  const hasBattleData = battles.length > 0;
-  const hasTerritoryData = territories.length > 0;
-  const hasGangData = gangMap.size > 0;
+  const gangRankings: Record<Exclude<TriumphMeasurement, 'allegiance_victories'>, RankedEntry[]> = {
+    territories: topByTerritories,
+    battles_fought: topByBattlesFought,
+    victories: topByVictories,
+    ooa_caused: topByOoa,
+    rating: topByRating,
+    wealth: topByWealth,
+    reputation: topByReputation,
+  };
+
+  /** The standings table for a measurement, or null while nobody scores */
+  const renderStandings = (measurement: TriumphMeasurement) => {
+    if (measurement === 'allegiance_victories') {
+      return victoriesByAllegiance.length > 0 ? <AllegianceTable rows={victoriesByAllegiance} /> : null;
+    }
+    const entries = gangRankings[measurement];
+    return entries.length > 0
+      ? <RankedTable entries={entries} valueLabel={getTriumphMeasurement(measurement).valueLabel} />
+      : null;
+  };
+
+  const handleSaved = (saved: CampaignCustomTriumph) => {
+    onCustomTriumphsChange((list) =>
+      list.some((t) => t.id === saved.id)
+        ? list.map((t) => (t.id === saved.id ? saved : t))
+        : [...list, saved]
+    );
+  };
+
+  const handleDelete = async () => {
+    if (!deleting) return false;
+    const result = await deleteCampaignTriumph({ campaignId, triumphId: deleting.id });
+    if (!result.success) {
+      toast.error(result.error || 'Failed to delete triumph');
+      return false;
+    }
+    const deletedId = deleting.id;
+    onCustomTriumphsChange((list) => list.filter((t) => t.id !== deletedId));
+    toast.success('Triumph deleted');
+    return true;
+  };
+
+  const showActions = canManage && customTriumphs.length > 0;
+
+  // The campaign type's triumphs, then the campaign's own (editable) ones
+  const triumphRows = [
+    ...triumphs.map((t) => ({ id: t.id, name: t.triumph, criteria: t.criteria, custom: null })),
+    ...customTriumphs.map((t) => ({ id: t.id, name: t.triumph, criteria: getTriumphMeasurement(t.measurement).label, custom: t })),
+  ];
 
   return (
-    <div className="space-y-8">
-      {/* Triumphs definitions table */}
-      {triumphs && triumphs.length > 0 ? (
-        <div className="rounded-md border overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-muted border-b">
-                <th className="w-2/5 px-4 py-2 text-left font-medium whitespace-nowrap">Triumph</th>
-                <th className="w-3/5 px-4 py-2 text-left font-medium whitespace-nowrap">Criteria</th>
-              </tr>
-            </thead>
-            <tbody>
-              {triumphs.map((triumph) => (
-                <tr key={triumph.id} className="border-b last:border-0">
-                  <td className="w-2/5 px-4 py-2">
-                    <span className="font-medium">{triumph.triumph}</span>
-                  </td>
-                  <td className="w-3/5 px-4 py-2">
-                    {triumph.criteria}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div className="text-muted-foreground italic text-center p-4">
-          No triumphs available for this campaign type.
-        </div>
-      )}
+    <>
+      <div className="flex justify-between items-start mb-4">
+        <h2 className="text-xl md:text-2xl font-bold">Triumphs</h2>
+        {canManage && (
+          <Button
+            className="bg-neutral-900 hover:bg-gray-800 text-white shrink-0"
+            onClick={() => setEditing(null)}
+          >
+            Add
+          </Button>
+        )}
+      </div>
 
-      {/* Victories by Allegiance */}
-      {hasBattleData && victoriesByAllegiance.length > 0 && (
-        <div>
-          <h3 className="text-lg font-bold mb-3">Victories by Allegiance</h3>
+      <div className="space-y-8">
+        {/* Triumphs definitions table */}
+        {triumphRows.length > 0 ? (
           <div className="rounded-md border overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-muted border-b">
-                  <th className="w-16 px-4 py-2 font-medium">
-                    <div className="flex justify-center">Rank</div>
-                  </th>
-                  <th className="px-4 py-2 text-left font-medium">Allegiance</th>
-                  <th className="px-4 py-2 text-right font-medium">Victories</th>
+                  <th className="w-2/5 px-4 py-2 text-left font-medium whitespace-nowrap">Triumph</th>
+                  <th className="w-3/5 px-4 py-2 text-left font-medium whitespace-nowrap">Criteria</th>
+                  {showActions && <th className="w-[100px] px-4 py-2" />}
                 </tr>
               </thead>
               <tbody>
-                {victoriesByAllegiance.map((row) => (
-                  <tr key={row.name} className="border-b last:border-0">
-                    <td className="w-16 px-4 py-2 align-middle">
-                      <div className="flex justify-center font-medium">{formatRank(row.rank)}</div>
+                {triumphRows.map(({ id, name, criteria, custom }) => (
+                  <tr key={id} className="border-b last:border-0">
+                    <td className="w-2/5 px-4 py-2">
+                      <span className="font-medium">{name}</span>
                     </td>
-                    <td className="px-4 py-2 font-medium">{row.name}</td>
-                    <td className="px-4 py-2 text-right font-medium">{row.victories}</td>
+                    <td className="w-3/5 px-4 py-2">
+                      {criteria}
+                    </td>
+                    {showActions && (
+                      <td className="w-[100px] px-2 py-2 text-right">
+                        {custom && <div className="flex items-center justify-end gap-1">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setEditing(custom)}
+                            className="h-8 w-8 p-0"
+                            aria-label="Edit triumph"
+                          >
+                            <LuSquarePen className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            variant="outline_remove"
+                            size="sm"
+                            onClick={() => setDeleting(custom)}
+                            className="h-8 w-8 p-0"
+                            aria-label="Delete triumph"
+                          >
+                            <LuTrash2 className="h-4 w-4" />
+                          </Button>
+                        </div>}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </div>
+        ) : (
+          <div className="text-muted-foreground italic text-center p-4">
+            No triumphs available for this campaign type.
+          </div>
+        )}
+
+        {/* The campaign's own triumphs, each ranked by its measurement */}
+        {customTriumphs.map((triumph) => (
+          <div key={triumph.id}>
+            <div className="flex items-baseline justify-between gap-2 mb-3">
+              <h3 className="text-lg font-bold">{triumph.triumph}</h3>
+              <span className="text-xs font-normal text-muted-foreground whitespace-nowrap">
+                {getTriumphMeasurement(triumph.measurement).label}
+              </span>
+            </div>
+            {renderStandings(triumph.measurement) ?? (
+              <div className="text-muted-foreground italic text-center p-4">No standings yet.</div>
+            )}
+          </div>
+        ))}
+
+        {STANDARD_LEADERBOARDS.map(({ title, measurement }) => {
+          const standings = renderStandings(measurement);
+          return standings && (
+            <div key={measurement}>
+              <h3 className="text-lg font-bold mb-3">{title}</h3>
+              {standings}
+            </div>
+          );
+        })}
+      </div>
+
+      {editing !== undefined && (
+        <CustomTriumphModal
+          campaignId={campaignId}
+          triumph={editing}
+          onClose={() => setEditing(undefined)}
+          onSaved={handleSaved}
+        />
       )}
 
-      
-      {/* Top Gangs by Territories Controlled */}
-      {hasTerritoryData && topByTerritories.length > 0 && (
-        <div>
-          <h3 className="text-lg font-bold mb-3">Top Gangs by Territories Controlled</h3>
-          <RankedTable entries={topByTerritories} valueLabel="Territories" />
-        </div>
+      {deleting && (
+        <Modal
+          title="Delete Triumph"
+          content={`Are you sure you want to delete ${deleting.triumph}?`}
+          onClose={() => setDeleting(null)}
+          onConfirm={handleDelete}
+          confirmText="Delete"
+        />
       )}
+    </>
+  );
+}
 
-      {/* Top Gangs by Battles Fought */}
-      {hasBattleData && topByBattlesFought.length > 0 && (
-        <div>
-          <h3 className="text-lg font-bold mb-3">Top Gangs by Battles Fought</h3>
-          <RankedTable entries={topByBattlesFought} valueLabel="Battles" />
-        </div>
-      )}
+const STANDARD_LEADERBOARDS: Array<{ title: string; measurement: TriumphMeasurement }> = [
+  { title: 'Victories by Allegiance', measurement: 'allegiance_victories' },
+  { title: 'Top Gangs by Territories Controlled', measurement: 'territories' },
+  { title: 'Top Gangs by Battles Fought', measurement: 'battles_fought' },
+  { title: 'Top Gangs by Victories', measurement: 'victories' },
+  { title: 'Top Gangs by OOA Caused', measurement: 'ooa_caused' },
+  { title: 'Top Gangs by Rating', measurement: 'rating' },
+  { title: 'Top Gangs by Wealth', measurement: 'wealth' },
+  { title: 'Top Gangs by Reputation', measurement: 'reputation' },
+];
 
-      {/* Top Gangs by Victories */}
-      {hasBattleData && topByVictories.length > 0 && (
-        <div>
-          <h3 className="text-lg font-bold mb-3">Top Gangs by Victories</h3>
-          <RankedTable entries={topByVictories} valueLabel="Victories" />
-        </div>
-      )}
+function CustomTriumphModal({
+  campaignId,
+  triumph,
+  onClose,
+  onSaved,
+}: {
+  campaignId: string;
+  /** null when adding */
+  triumph: CampaignCustomTriumph | null;
+  onClose: () => void;
+  onSaved: (triumph: CampaignCustomTriumph) => void;
+}) {
+  const [name, setName] = useState(triumph?.triumph ?? '');
+  const [measurement, setMeasurement] = useState<TriumphMeasurement | ''>(triumph?.measurement ?? '');
 
-      {/* Top Gangs by OOA Caused */}
-      {hasGangData && topByOoa.length > 0 && (
-        <div>
-          <h3 className="text-lg font-bold mb-3">Top Gangs by OOA Caused</h3>
-          <RankedTable entries={topByOoa} valueLabel="OOA" />
-        </div>
-      )}
+  const handleSave = async () => {
+    if (!measurement) return false;
+    const params = { campaignId, triumph: name, measurement };
+    const result = triumph
+      ? await updateCampaignTriumph({ ...params, triumphId: triumph.id })
+      : await createCampaignTriumph(params);
+    if (!result.success) {
+      toast.error(result.error);
+      return false;
+    }
+    onSaved(result.data);
+    toast.success(triumph ? 'Triumph updated' : 'Triumph added');
+    return true;
+  };
 
-      {/* Top Gangs by Rating */}
-      {hasGangData && topByRating.length > 0 && (
-        <div>
-          <h3 className="text-lg font-bold mb-3">Top Gangs by Rating</h3>
-          <RankedTable entries={topByRating} valueLabel="Rating" />
+  return (
+    <Modal
+      title={triumph ? 'Edit Triumph' : 'Add Triumph'}
+      onClose={onClose}
+      onConfirm={handleSave}
+      confirmText={triumph ? 'Save' : 'Add'}
+      confirmDisabled={!name.trim() || !measurement}
+      content={
+        <div className="space-y-4">
+          <div>
+            <label htmlFor="triumph-name" className="block text-sm font-medium text-muted-foreground mb-1">
+              Name *
+            </label>
+            <Input
+              id="triumph-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={100}
+              placeholder="e.g. Slaughterer"
+            />
+          </div>
+          <div>
+            <label htmlFor="triumph-measurement" className="block text-sm font-medium text-muted-foreground mb-1">
+              Measurement *
+            </label>
+            <Combobox
+              id="triumph-measurement"
+              value={measurement}
+              onValueChange={(value) => setMeasurement(value as TriumphMeasurement)}
+              options={TRIUMPH_MEASUREMENTS.map((m) => ({ value: m.key, label: m.label }))}
+              placeholder="Select what the triumph ranks"
+            />
+          </div>
         </div>
-      )}
+      }
+    />
+  );
+}
 
-      {/* Top Gangs by Wealth */}
-      {hasGangData && topByWealth.length > 0 && (
-        <div>
-          <h3 className="text-lg font-bold mb-3">Top Gangs by Wealth</h3>
-          <RankedTable entries={topByWealth} valueLabel="Wealth" />
-        </div>
-      )}
-
-      {/* Top Gangs by Reputation */}
-      {hasGangData && topByReputation.length > 0 && (
-        <div>
-          <h3 className="text-lg font-bold mb-3">Top Gangs by Reputation</h3>
-          <RankedTable entries={topByReputation} valueLabel="Reputation" />
-        </div>
-      )}
+function AllegianceTable({ rows }: { rows: RankedAllegianceEntry[] }) {
+  return (
+    <div className="rounded-md border overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="bg-muted border-b">
+            <th className="w-16 px-4 py-2 font-medium">
+              <div className="flex justify-center">Rank</div>
+            </th>
+            <th className="px-4 py-2 text-left font-medium">Allegiance</th>
+            <th className="px-4 py-2 text-right font-medium">Victories</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.name} className="border-b last:border-0">
+              <td className="w-16 px-4 py-2 align-middle">
+                <div className="flex justify-center font-medium">{formatRank(row.rank)}</div>
+              </td>
+              <td className="px-4 py-2 font-medium">{row.name}</td>
+              <td className="px-4 py-2 text-right font-medium">{row.victories}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
