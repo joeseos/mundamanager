@@ -423,6 +423,9 @@ export function useNotificationsRealtime(userId: string) {
     const unsubscribe = () => {
       if (!channel) return;
 
+      // The next join replays from the cached list, so a pending fallback refetch isn't needed
+      if (rejoinTimer) clearTimeout(rejoinTimer);
+      rejoinTimer = null;
       leaving = supabase.removeChannel(channel);
       channel = null;
     };
@@ -450,7 +453,6 @@ export function useNotificationsRealtime(userId: string) {
       if (hideTimer) clearTimeout(hideTimer);
       if (retryTimer) clearTimeout(retryTimer);
       if (changeTimer) clearTimeout(changeTimer);
-      if (rejoinTimer) clearTimeout(rejoinTimer);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       unsubscribe();
     };
