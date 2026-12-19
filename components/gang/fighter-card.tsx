@@ -151,6 +151,7 @@ const FighterCard = memo(function FighterCard({
   const isNormalView = viewMode === 'normal' || viewMode === undefined;
   const isPrintView = viewMode === 'print';
   const isCompactView = viewMode !== undefined && isCompactGangViewMode(viewMode);
+  const isTightLayoutView = isPrintView || isCompactView;
 
   const detailValueClass = `min-w-0 text-sm break-words${isPrintView ? ' [overflow-wrap:anywhere]' : ''}`;
   const detailNoteClass = `${detailValueClass} prose prose-sm max-w-none`;
@@ -164,6 +165,7 @@ const FighterCard = memo(function FighterCard({
   const compactCardSize = 'w-full min-w-0 grow min-h-0';
   const isPrintAutoHeight = isPrintView && scaleToContent;
   const printCardSize = isPrintAutoHeight ? 'w-[630px] h-auto shrink-0' : 'w-[630px] h-[435px] shrink-0';
+  const useTightLayoutWrapping = isTightLayoutView && !isPrintAutoHeight;
 
   const viewportWidth = useViewportWidth();
 
@@ -542,7 +544,7 @@ const FighterCard = memo(function FighterCard({
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-foreground" />
         </div>
       )}
-      <div className={isCompactView ? 'absolute inset-0 overflow-hidden' : 'contents'}>
+      <div className={useTightLayoutWrapping ? 'absolute inset-0 overflow-hidden' : 'contents'}>
       <div
         ref={isCompactView ? compactContentRef : undefined}
         className={
@@ -551,11 +553,11 @@ const FighterCard = memo(function FighterCard({
             // any trailing child margin (e.g. the header's mb-[90px] when a card has no other content,
             // like an inactive fighter) so it's included in scrollHeight instead of collapsing through.
             ? 'pl-2 pr-2 min-w-0 w-full overflow-hidden'
-            // Print stays in normal flow, fixed height or not: Firefox drops or splits
-            // absolutely positioned card content at page breaks.
-            : isPrintView
-              ? 'pl-2 pr-2'
-              : 'contents'
+            : useTightLayoutWrapping
+              ? 'pl-2 pr-2 min-w-0 w-full h-full'
+              : isPrintAutoHeight
+                ? 'pl-2 pr-2'
+                : 'contents'
         }
         style={compactInnerScaleStyle}
       >
