@@ -410,9 +410,9 @@ export function AdminFighterEquipmentSelection({
                           {category.default[0].replacements.map((item, index) => {
                             const equipmentItem = equipment.find(e => e.id === item.id);
                         return (
-                              <div key={item.id} className="flex items-center gap-2 bg-muted p-2 rounded-sm">
+                              <div key={item.id} className="flex flex-wrap items-center gap-2 bg-muted p-2 rounded-sm">
                                 <span>{equipmentItem?.equipment_name || 'Unknown Equipment'}</span>
-                                <div className="ml-auto flex items-end gap-4">
+                                <div className="ml-auto flex items-end gap-2">
                                   <div>
                                     <label className="block text-xs text-muted-foreground">Cost</label>
                                     <input
@@ -442,7 +442,7 @@ export function AdminFighterEquipmentSelection({
                                           };
                                         });
                                       }}
-                                      className="w-20 p-1 border rounded-sm"
+                                      className="w-16 p-1 border rounded-sm"
                                     />
                                   </div>
                                   {category.replacement_mode === 'strict' && (
