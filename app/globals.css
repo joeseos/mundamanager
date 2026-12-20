@@ -241,6 +241,14 @@ Enforcing `cursor: pointer` has the default value. */
     border-width: 3px !important; /* Firefox workaround when printing borders less than border-4 in tailwind */
   }
 
+  /* Firefox mis-paginates overflow:hidden boxes: cards after a page break lose their
+     content or header, and a blank page is added. clip-path clips the same way without
+     touching layout. */
+  .print-gang-cards .print-fighter-card {
+    overflow: visible;
+    clip-path: inset(0 round 0.5rem);
+  }
+
   .fancy-print-top-bar {
     background-image: none !important;
   }
