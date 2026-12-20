@@ -14,8 +14,8 @@ interface EquipmentWithId extends Equipment {
 export interface EquipmentReplacement {
   id: string;
   cost: number;
-  /** Strict groups only: copies a pick of this option gives. Other modes ignore it. */
-  max_quantity?: number;
+  /** Strict groups only: copies a pick of this option gives */
+  quantity?: number;
 }
 
 export interface EquipmentOption {
@@ -450,9 +450,9 @@ export function AdminFighterEquipmentSelection({
                                       <label className="block text-xs text-muted-foreground">Number Given</label>
                                       <input
                                         type="number"
-                                        value={item.max_quantity ?? 1}
+                                        value={item.quantity ?? 1}
                                         onChange={e => {
-                                          const max_quantity = parseInt(e.target.value) || 1;
+                                          const quantity = parseInt(e.target.value) || 1;
                                           setEquipmentSelection(prev => {
                                             const defaults = prev[categoryId].default || [];
                                             if (defaults.length === 0) return prev;
@@ -461,7 +461,7 @@ export function AdminFighterEquipmentSelection({
                                                 ? {
                                                     ...d,
                                                     replacements: d.replacements?.map((r, ri) =>
-                                                      ri === index ? { ...r, max_quantity } : r
+                                                      ri === index ? { ...r, quantity } : r
                                                     )
                                                   }
                                                 : d

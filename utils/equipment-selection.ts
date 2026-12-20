@@ -55,7 +55,7 @@ export function normalizeEquipmentSelection(
                   defaultItem.replacements.forEach(replacement => {
                     const existing = allReplacements.find(r => r.id === replacement.id);
                     if (existing) {
-                      existing.max_quantity = Math.max(existing.max_quantity ?? 1, replacement.max_quantity || 1);
+                      existing.quantity = Math.max(existing.quantity ?? 1, replacement.quantity || 1);
                     } else {
                       allReplacements.push({
                         id: replacement.id,
@@ -63,7 +63,7 @@ export function normalizeEquipmentSelection(
                         equipment_type: replacement.equipment_type,
                         equipment_category: replacement.equipment_category,
                         cost: replacement.cost || 0,
-                        max_quantity: replacement.max_quantity || 1,
+                        quantity: replacement.quantity || 1,
                         is_editable: replacement.is_editable || false,
                       });
                     }
