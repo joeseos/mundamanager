@@ -249,6 +249,23 @@ Enforcing `cursor: pointer` has the default value. */
     clip-path: inset(0 round 0.5rem);
   }
 
+  /* Safari splits flex items across pages even with break-inside: avoid, but it moves a
+     whole line to the next page. So there, fixed-height cards print as inline boxes on
+     lines. Firefox paginates these worse than flex items, so this is Apple WebKit only. */
+  @supports (font: -apple-system-body) {
+    .print-gang-cards.print-gang-cards-fixed {
+      display: block;
+    }
+    .print-gang-cards-fixed > :not(.contents),
+    .print-gang-cards-fixed > .contents > * {
+      vertical-align: top;
+      margin: 0 6px 6px 0;
+    }
+    .print-gang-cards-fixed > .contents > * {
+      display: inline-flex;
+    }
+  }
+
   .fancy-print-top-bar {
     background-image: none !important;
   }
