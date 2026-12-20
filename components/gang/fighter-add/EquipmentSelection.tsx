@@ -231,7 +231,7 @@ export function EquipmentSelection({
                           setSelectedEquipment(withCategoryDefaults);
                           if (selectedOption) {
                             setFighterCost((prevCost) =>
-                              String(parseInt(prevCost || '0') - (selectedOption.cost || 0) * selectedOption.max_quantity)
+                              String(parseInt(prevCost || '0') - (selectedOption.cost || 0) * (selectedOption.max_quantity ?? 1))
                             );
                           }
                         }}
@@ -315,7 +315,7 @@ export function EquipmentSelection({
                     // === OPTIONAL + STRICT MODE: radio buttons ===
                     if (isOptional && replacementMode === 'strict') {
                       // A strict pick grants its own count: one shotgun for a pistol + club, two matrices for two launchers.
-                      const quantity = option.max_quantity;
+                      const quantity = option.max_quantity ?? 1;
                       return (
                         <div key={uniqueOptionId} className="flex items-center gap-2">
                           <input
@@ -325,7 +325,7 @@ export function EquipmentSelection({
                             checked={selectedOptionId === uniqueOptionId}
                             onChange={() => {
                               const optionCost = option.cost || 0;
-                              const prevCost = selectedOption ? (selectedOption.cost || 0) * selectedOption.max_quantity : 0;
+                              const prevCost = selectedOption ? (selectedOption.cost || 0) * (selectedOption.max_quantity ?? 1) : 0;
 
                               setSelectedEquipmentIds((prev) => [...withoutCategoryIds(prev), uniqueOptionId]);
 
