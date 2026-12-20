@@ -256,6 +256,7 @@ Enforcing `cursor: pointer` has the default value. */
     .print-gang-cards.print-gang-cards-fixed {
       display: block;
     }
+    /* Gang card and Additional Details are already inline-block via .print-fighter-card. */
     .print-gang-cards-fixed > :not(.contents),
     .print-gang-cards-fixed > .contents > * {
       vertical-align: top;
