@@ -7301,8 +7301,6 @@ CREATE TABLE public.notifications (
     CONSTRAINT notifications_type_check CHECK (((type)::text = ANY (ARRAY['info'::text, 'warning'::text, 'error'::text, 'campaign_invite'::text, 'friend_request'::text, 'battle_invite'::text, 'gang_invite'::text, 'campaign_join_request'::text, 'campaign_challenge'::text, 'user_message'::text, 'campaign_message'::text, 'mm_staff_message'::text, 'mm_announcement'::text, 'forum_reply'::text, 'forum_mention'::text, 'forum_article'::text, 'campaign_trade'::text])))
 );
 
-ALTER TABLE ONLY public.notifications REPLICA IDENTITY FULL;
-
 
 --
 -- Name: COLUMN notifications.is_html; Type: COMMENT; Schema: public; Owner: -
