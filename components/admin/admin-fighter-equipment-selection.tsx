@@ -412,7 +412,7 @@ export function AdminFighterEquipmentSelection({
                         return (
                               <div key={item.id} className="flex items-center gap-2 bg-muted p-2 rounded-sm">
                                 <span>{equipmentItem?.equipment_name || 'Unknown Equipment'}</span>
-                                <div className="ml-auto flex items-center gap-4">
+                                <div className="ml-auto flex items-end gap-4">
                                   <div>
                                     <label className="block text-xs text-muted-foreground">Cost</label>
                                     <input
