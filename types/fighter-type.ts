@@ -3,7 +3,8 @@ import type { EquipmentGrants } from '@/types/equipment';
 export interface EquipmentOption {
   id: string;
   cost: number;
-  max_quantity: number;
+  /** Optional groups: copies a pick of this option gives (used by strict groups) */
+  quantity?: number;
   equipment_name?: string;
   equipment_type?: string;
   equipment_category?: string;
@@ -30,8 +31,8 @@ export interface DefaultEquipment {
 export interface EquipmentSelectionItem {
   id: string;
   cost?: number;
+  /** A default's starting copies, or the copies a pick of a strict group's replacement gives */
   quantity?: number;
-  max_quantity?: number;
   is_default?: boolean;
   is_editable?: boolean;
   replacement_mode?: 'flexible' | 'strict';

@@ -926,7 +926,6 @@ export function AdminEditFighterTypeModal({ onClose }: AdminEditFighterTypeModal
               options: category.options?.map(option => ({
                 id: option.id,
                 cost: option.cost,
-                max_quantity: option.max_quantity,
                 replaces: option.replaces,
                 max_replace: option.max_replace
               }))

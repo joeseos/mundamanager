@@ -14,23 +14,18 @@ interface EquipmentWithId extends Equipment {
 export interface EquipmentReplacement {
   id: string;
   cost: number;
-  max_quantity: number;
+  /** Strict groups only: copies a pick of this option gives */
+  quantity?: number;
 }
 
 export interface EquipmentOption {
   id: string;
   cost: number;
-  max_quantity?: number;
   equipment_name?: string;
   replaces?: string[];
   max_replace?: number;
   is_default?: boolean;
   can_be_replaced?: boolean;
-  replacement?: {
-    id: string;
-    cost: number;
-    max_quantity: number;
-  };
   quantity?: number;
   replacements?: EquipmentReplacement[];
 }
@@ -226,6 +221,11 @@ export function AdminFighterEquipmentSelection({
                     <option value="flexible">Flexible (mix and match)</option>
                     <option value="strict">Strict (replace all as group)</option>
                   </select>
+                  {category.replacement_mode === 'strict' && (
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Picking an option replaces every default item with the option&apos;s Number Given copies.
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -247,7 +247,7 @@ export function AdminFighterEquipmentSelection({
                             ...prev[categoryId],
                             default: [
                               ...(prev[categoryId].default || []),
-                              { id: value, quantity: 1, cost: 0, max_quantity: 1 }
+                              { id: value, quantity: 1, cost: 0 }
                             ]
                           }
                         }));
@@ -340,8 +340,6 @@ export function AdminFighterEquipmentSelection({
                           setEquipmentSelection(prev => {
                             const defaults = prev[categoryId].default || [];
                             if (defaults.length === 0) return prev;
-                            // A strict pick gives max_quantity copies, so start at 1; flexible starts at all default slots
-                            const max_quantity = prev[categoryId].replacement_mode === 'strict' ? 1 : defaultSlots(defaults);
                             // Attach to the first default
                             const updatedDefaults = defaults.map((d, i) =>
                               i === 0
@@ -349,7 +347,7 @@ export function AdminFighterEquipmentSelection({
                                     ...d,
                                     replacements: [
                                       ...(d.replacements || []),
-                                      { id: value, cost: 0, max_quantity }
+                                      { id: value, cost: 0 }
                                     ]
                                   }
                                 : d
@@ -370,7 +368,7 @@ export function AdminFighterEquipmentSelection({
                               ...prev[categoryId],
                               options: [
                                 ...(prev[categoryId].options || []),
-                                { id: value, cost: 0, max_quantity: 1 }
+                                { id: value, cost: 0 }
                               ]
                             }
                           }));
@@ -412,9 +410,9 @@ export function AdminFighterEquipmentSelection({
                           {category.default[0].replacements.map((item, index) => {
                             const equipmentItem = equipment.find(e => e.id === item.id);
                         return (
-                              <div key={item.id} className="flex items-center gap-2 bg-muted p-2 rounded-sm">
+                              <div key={item.id} className="flex flex-wrap items-center gap-2 bg-muted p-2 rounded-sm">
                                 <span>{equipmentItem?.equipment_name || 'Unknown Equipment'}</span>
-                                <div className="ml-auto flex items-center gap-4">
+                                <div className="ml-auto flex items-end gap-2">
                                   <div>
                                     <label className="block text-xs text-muted-foreground">Cost</label>
                                     <input
@@ -444,41 +442,43 @@ export function AdminFighterEquipmentSelection({
                                           };
                                         });
                                       }}
-                                      className="w-20 p-1 border rounded-sm"
-                                    />
-                                  </div>
-                                  <div>
-                                    <label className="block text-xs text-muted-foreground">{category.replacement_mode === 'strict' ? 'Number Given' : 'Max Number'}</label>
-                                    <input
-                                      type="number"
-                                      value={item.max_quantity}
-                                      onChange={e => {
-                                        const max_quantity = parseInt(e.target.value) || 1;
-                                        setEquipmentSelection(prev => {
-                                          const defaults = prev[categoryId].default || [];
-                                          if (defaults.length === 0) return prev;
-                                          const updatedDefaults = defaults.map((d, i) =>
-                                            i === 0
-                                              ? {
-                                                  ...d,
-                                                  replacements: d.replacements?.map((r, ri) =>
-                                                    ri === index ? { ...r, max_quantity } : r
-                                                  )
-                                                }
-                                              : d
-                                          );
-                                          return {
-                                            ...prev,
-                                            [categoryId]: {
-                                              ...prev[categoryId],
-                                              default: updatedDefaults
-                                            }
-                                          };
-                                        });
-                                      }}
                                       className="w-16 p-1 border rounded-sm"
                                     />
                                   </div>
+                                  {category.replacement_mode === 'strict' && (
+                                    <div>
+                                      <label className="block text-xs text-muted-foreground">Number Given</label>
+                                      <input
+                                        type="number"
+                                        value={item.quantity ?? 1}
+                                        onChange={e => {
+                                          const quantity = parseInt(e.target.value) || 1;
+                                          setEquipmentSelection(prev => {
+                                            const defaults = prev[categoryId].default || [];
+                                            if (defaults.length === 0) return prev;
+                                            const updatedDefaults = defaults.map((d, i) =>
+                                              i === 0
+                                                ? {
+                                                    ...d,
+                                                    replacements: d.replacements?.map((r, ri) =>
+                                                      ri === index ? { ...r, quantity } : r
+                                                    )
+                                                  }
+                                                : d
+                                            );
+                                            return {
+                                              ...prev,
+                                              [categoryId]: {
+                                                ...prev[categoryId],
+                                                default: updatedDefaults
+                                              }
+                                            };
+                                          });
+                                        }}
+                                        className="w-16 p-1 border rounded-sm"
+                                      />
+                                    </div>
+                                  )}
                                   <button
                                     onClick={() => {
                                       setEquipmentSelection(prev => {
@@ -545,26 +545,6 @@ export function AdminFighterEquipmentSelection({
                                         }));
                                       }}
                                       className="w-20 p-1 border rounded-sm"
-                                    />
-                                  </div>
-                                  <div>
-                                    <label className="block text-xs text-muted-foreground">Max Number</label>
-                                    <input
-                                      type="number"
-                                      value={item.max_quantity}
-                                      onChange={e => {
-                                        const max_quantity = parseInt(e.target.value) || 1;
-                                        setEquipmentSelection(prev => ({
-                                          ...prev,
-                                          [categoryId]: {
-                                            ...prev[categoryId],
-                                            options: prev[categoryId].options?.map((o, i) =>
-                                              i === index ? { ...o, max_quantity } : o
-                                            )
-                                          }
-                                        }));
-                                      }}
-                                      className="w-16 p-1 border rounded-sm"
                                     />
                                   </div>
                                   <button
