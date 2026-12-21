@@ -2410,7 +2410,7 @@ BEGIN
                                                                             'equipment_type', re.equipment_type,
                                                                             'equipment_category', re.equipment_category,
                                                                             'cost', (repl->>'cost')::numeric,
-                                                                            'max_quantity', (repl->>'max_quantity')::integer,
+                                                                            'quantity', (repl->>'quantity')::integer,
                                                                             'is_editable', COALESCE(re.is_editable, false)
                                                                         )
                                                                     )
@@ -2452,7 +2452,7 @@ BEGIN
                                                                         'equipment_type', re.equipment_type,
                                                                         'equipment_category', re.equipment_category,
                                                                         'cost', (repl->>'cost')::numeric,
-                                                                        'max_quantity', (repl->>'max_quantity')::integer,
+                                                                        'quantity', (repl->>'quantity')::integer,
                                                                         'is_editable', COALESCE(re.is_editable, false)
                                                                     )
                                                                 )
@@ -2501,7 +2501,7 @@ BEGIN
                                                                             'equipment_type', re.equipment_type,
                                                                             'equipment_category', re.equipment_category,
                                                                             'cost', (repl->>'cost')::numeric,
-                                                                            'max_quantity', (repl->>'max_quantity')::integer,
+                                                                            'quantity', (repl->>'quantity')::integer,
                                                                             'is_editable', COALESCE(re.is_editable, false)
                                                                         )
                                                                     )
@@ -2543,7 +2543,7 @@ BEGIN
                                                                         'equipment_type', re.equipment_type,
                                                                         'equipment_category', re.equipment_category,
                                                                         'cost', (repl->>'cost')::numeric,
-                                                                        'max_quantity', (repl->>'max_quantity')::integer,
+                                                                        'quantity', (repl->>'quantity')::integer,
                                                                         'is_editable', COALESCE(re.is_editable, false)
                                                                     )
                                                                 )
@@ -2594,7 +2594,7 @@ BEGIN
                                                                             'equipment_type', re.equipment_type,
                                                                             'equipment_category', re.equipment_category,
                                                                             'cost', (repl->>'cost')::numeric,
-                                                                            'max_quantity', (repl->>'max_quantity')::integer,
+                                                                            'quantity', (repl->>'quantity')::integer,
                                                                             'is_editable', COALESCE(re.is_editable, false)
                                                                         )
                                                                     )
@@ -2636,7 +2636,7 @@ BEGIN
                                                                         'equipment_type', re.equipment_type,
                                                                         'equipment_category', re.equipment_category,
                                                                         'cost', (repl->>'cost')::numeric,
-                                                                        'max_quantity', (repl->>'max_quantity')::integer,
+                                                                        'quantity', (repl->>'quantity')::integer,
                                                                         'is_editable', COALESCE(re.is_editable, false)
                                                                     )
                                                                 )
@@ -2685,7 +2685,7 @@ BEGIN
                                                                             'equipment_type', re.equipment_type,
                                                                             'equipment_category', re.equipment_category,
                                                                             'cost', (repl->>'cost')::numeric,
-                                                                            'max_quantity', (repl->>'max_quantity')::integer,
+                                                                            'quantity', (repl->>'quantity')::integer,
                                                                             'is_editable', COALESCE(re.is_editable, false)
                                                                         )
                                                                     )
@@ -2727,7 +2727,7 @@ BEGIN
                                                                         'equipment_type', re.equipment_type,
                                                                         'equipment_category', re.equipment_category,
                                                                         'cost', (repl->>'cost')::numeric,
-                                                                        'max_quantity', (repl->>'max_quantity')::integer,
+                                                                        'quantity', (repl->>'quantity')::integer,
                                                                         'is_editable', COALESCE(re.is_editable, false)
                                                                     )
                                                                 )
@@ -2778,7 +2778,7 @@ BEGIN
                                                                             'equipment_type', re.equipment_type,
                                                                             'equipment_category', re.equipment_category,
                                                                             'cost', (repl->>'cost')::numeric,
-                                                                            'max_quantity', (repl->>'max_quantity')::integer,
+                                                                            'quantity', (repl->>'quantity')::integer,
                                                                             'is_editable', COALESCE(re.is_editable, false)
                                                                         )
                                                                     )
@@ -2820,7 +2820,7 @@ BEGIN
                                                                         'equipment_type', re.equipment_type,
                                                                         'equipment_category', re.equipment_category,
                                                                         'cost', (repl->>'cost')::numeric,
-                                                                        'max_quantity', (repl->>'max_quantity')::integer,
+                                                                        'quantity', (repl->>'quantity')::integer,
                                                                         'is_editable', COALESCE(re.is_editable, false)
                                                                     )
                                                                 )
@@ -2869,7 +2869,7 @@ BEGIN
                                                                             'equipment_type', re.equipment_type,
                                                                             'equipment_category', re.equipment_category,
                                                                             'cost', (repl->>'cost')::numeric,
-                                                                            'max_quantity', (repl->>'max_quantity')::integer,
+                                                                            'quantity', (repl->>'quantity')::integer,
                                                                             'is_editable', COALESCE(re.is_editable, false)
                                                                         )
                                                                     )
@@ -2911,7 +2911,7 @@ BEGIN
                                                                         'equipment_type', re.equipment_type,
                                                                         'equipment_category', re.equipment_category,
                                                                         'cost', (repl->>'cost')::numeric,
-                                                                        'max_quantity', (repl->>'max_quantity')::integer,
+                                                                        'quantity', (repl->>'quantity')::integer,
                                                                         'is_editable', COALESCE(re.is_editable, false)
                                                                     )
                                                                 )
@@ -2962,7 +2962,7 @@ BEGIN
                                                                             'equipment_type', re.equipment_type,
                                                                             'equipment_category', re.equipment_category,
                                                                             'cost', (repl->>'cost')::numeric,
-                                                                            'max_quantity', (repl->>'max_quantity')::integer,
+                                                                            'quantity', (repl->>'quantity')::integer,
                                                                             'is_editable', COALESCE(re.is_editable, false)
                                                                         )
                                                                     )
@@ -3004,7 +3004,7 @@ BEGIN
                                                                         'equipment_type', re.equipment_type,
                                                                         'equipment_category', re.equipment_category,
                                                                         'cost', (repl->>'cost')::numeric,
-                                                                        'max_quantity', (repl->>'max_quantity')::integer,
+                                                                        'quantity', (repl->>'quantity')::integer,
                                                                         'is_editable', COALESCE(re.is_editable, false)
                                                                     )
                                                                 )
@@ -3053,7 +3053,7 @@ BEGIN
                                                                             'equipment_type', re.equipment_type,
                                                                             'equipment_category', re.equipment_category,
                                                                             'cost', (repl->>'cost')::numeric,
-                                                                            'max_quantity', (repl->>'max_quantity')::integer,
+                                                                            'quantity', (repl->>'quantity')::integer,
                                                                             'is_editable', COALESCE(re.is_editable, false)
                                                                         )
                                                                     )
@@ -3095,7 +3095,7 @@ BEGIN
                                                                         'equipment_type', re.equipment_type,
                                                                         'equipment_category', re.equipment_category,
                                                                         'cost', (repl->>'cost')::numeric,
-                                                                        'max_quantity', (repl->>'max_quantity')::integer,
+                                                                        'quantity', (repl->>'quantity')::integer,
                                                                         'is_editable', COALESCE(re.is_editable, false)
                                                                     )
                                                                 )
