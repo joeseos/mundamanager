@@ -129,11 +129,39 @@ const OWN_RULE_ACTIONS: Record<string, readonly PostCycleActionId[]> = {
 const hasOwnRuleFor = (fighter: PostCycleFighter, action: PostCycleActionId): boolean =>
   OWN_RULE_ACTIONS[fighter.fighter_type?.toLowerCase() ?? '']?.includes(action) ?? false;
 
-/** The Connected skill: one more Visit Trading Post for 1 Trade Point, besides the model's own action. */
-export const CONNECTED_TRADE_POINTS = 1;
+export type ExtraActionId = 'connected' | 'master_of_the_forge';
 
-export const canMakeConnectedVisit = (fighter: PostCycleFighter): boolean =>
-  canActInPostCycle(fighter) && fighter.skills?.Connected !== undefined && !hasSubtype(fighter, SPYRER);
+/**
+ * Rules that give a fighter one more action of a set kind, besides their own.
+ * Master of the Forge is keyed by fighters.fighter_type like DOC_DISCOUNTS,
+ * since N26 fighter types store no special rules.
+ */
+export const EXTRA_ACTIONS: Record<
+  ExtraActionId,
+  {
+    label: string;
+    action: PostCycleActionId;
+    canTake: (fighter: PostCycleFighter, availability: PostCycleAvailability) => boolean;
+  }
+> = {
+  // The skill, on any model including vehicles; its visit brings back 1 Trade Point.
+  connected: {
+    label: 'Connected',
+    action: 'visit_trading_post',
+    canTake: (fighter) =>
+      canActInPostCycle(fighter) && fighter.skills?.Connected !== undefined && !hasSubtype(fighter, SPYRER),
+  },
+  master_of_the_forge: {
+    label: 'Master of the Forge',
+    action: 'enhance_weapon',
+    canTake: (fighter, availability) =>
+      fighter.fighter_type?.toLowerCase() === 'forge despot' &&
+      canPerformPostCycleAction(fighter, 'enhance_weapon', availability),
+  },
+};
+
+export const extraActionsFor = (fighter: PostCycleFighter, availability: PostCycleAvailability): ExtraActionId[] =>
+  (Object.keys(EXTRA_ACTIONS) as ExtraActionId[]).filter((id) => EXTRA_ACTIONS[id].canTake(fighter, availability));
 
 /** Must match the seeded N26 effect_name exactly. */
 export const CRITICAL_INJURY_EFFECT_NAME = 'Critical Injury';
@@ -323,11 +351,15 @@ function hasSubtype(fighter: PostCycleFighter, subtypes: readonly string[]): boo
 }
 
 /**
- * Visit Trading Post: a Leader brings back 2 Trade Points, any other visitor 1.
- * The Finest Merchandise lets an Underhive Trader visit as if they were a Leader.
+ * Visit Trading Post: a Leader brings back 2 Trade Points, any other visitor 1,
+ * and so does every Connected visit. The Finest Merchandise lets an Underhive
+ * Trader visit as if they were a Leader.
  */
-export const tradingPostTradePoints = (performer: PostCycleFighter): number =>
-  hasSubtype(performer, LEADER) || performer.fighter_type?.toLowerCase() === 'underhive trader' ? 2 : 1;
+export const tradingPostTradePoints = (performer: PostCycleFighter, extra?: ExtraActionId): number =>
+  extra !== 'connected' &&
+  (hasSubtype(performer, LEADER) || performer.fighter_type?.toLowerCase() === 'underhive trader')
+    ? 2
+    : 1;
 
 export const tradePointsText = (points: number): string =>
   `${points} Trade Point${points === 1 ? '' : 's'}`;
@@ -492,7 +524,8 @@ export type SuitEvolutionPick =
   | { kind: 'clear_glitches' }
   | { kind: 'augment'; itemId: string; upgradeId: string };
 
-export type PostCycleAssignment =
+/** extra: the rule giving this action besides the fighter's own, if any. */
+export type PostCycleAssignment = (
   /**
    * goodStuff: the +1s bought for the roll, 0 to MAX_GOOD_STUFF; missing means 0.
    * result: picked, or filled by the panel's Roll; die is that roll's D6, for the log.
@@ -514,8 +547,6 @@ export type PostCycleAssignment =
   | { fighterId: string; action: 'enhance_weapon'; weaponId: string; upgradeId: string }
   /** Each pick spends SUIT_EVOLUTION_KILL_COST; the action repeats while the Kill Count allows. */
   | { fighterId: string; action: 'suit_evolution'; picks: SuitEvolutionPick[] }
-  /** Connected's extra visit, made besides the model's own action. */
-  | { fighterId: string; action: 'visit_trading_post'; connected: true }
   | {
       fighterId: string;
       action: Exclude<
@@ -527,7 +558,8 @@ export type PostCycleAssignment =
         | 'enhance_weapon'
         | 'suit_evolution'
       >;
-    };
+    }
+) & { extra?: ExtraActionId };
 
 /** The fighter taken to the Doc, for the two actions that have one. */
 export const patientOf = (assignment: PostCycleAssignment): string | null =>
@@ -567,10 +599,12 @@ export function validatePostCycleAssignment(
 
   const label = performer.fighter_name;
 
-  if (assignment.action === 'visit_trading_post' && 'connected' in assignment) {
-    return canMakeConnectedVisit(performer) ? [] : [`${label} cannot make a Connected visit.`];
-  }
-  if (!canPerformPostCycleAction(performer, assignment.action, availability)) {
+  const { extra } = assignment;
+  if (extra) {
+    if (EXTRA_ACTIONS[extra].action !== assignment.action || !EXTRA_ACTIONS[extra].canTake(performer, availability)) {
+      issues.push(`${label} cannot use ${EXTRA_ACTIONS[extra].label}.`);
+    }
+  } else if (!canPerformPostCycleAction(performer, assignment.action, availability)) {
     issues.push(`${label} cannot perform ${POST_CYCLE_ACTIONS[assignment.action].label}.`);
   }
 
