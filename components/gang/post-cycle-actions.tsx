@@ -274,7 +274,7 @@ export default function PostCycleActions({
   const [collectReputation, setCollectReputation] = useState(false);
   const [collectTerritoryIds, setCollectTerritoryIds] = useState<string[]>([]);
   const [incomeFailure, setIncomeFailure] = useState<string | null>(null);
-  /** Why an action failed on the last Confirm, keyed by the fighter taking it. */
+  /** Why an action failed on the last Confirm, keyed like rows. */
   const [failures, setFailures] = useState<Record<string, string>>({});
   /** The fighter whose Gang Tactic is being picked, and the pick so far. */
   const [tacticsPickerFor, setTacticsPickerFor] = useState<string | null>(null);
@@ -698,7 +698,7 @@ export default function PostCycleActions({
 
     for (const [i, result] of sequence.actions.entries()) {
       const assignment = queue[i];
-      const { fighterId } = assignment;
+      const key = rowKey(assignment.fighterId, assignment.extra);
 
       // skipRatingUpdate: the authoritative rating arrives with the gang below.
       for (const change of result.outcome?.changes ?? []) {
@@ -711,13 +711,13 @@ export default function PostCycleActions({
 
       if (!result.success) {
         failed++;
-        setFailures((prev) => ({ ...prev, [fighterId]: result.error || 'The action failed.' }));
+        setFailures((prev) => ({ ...prev, [key]: result.error || 'The action failed.' }));
       }
 
       // A partial failure still spent the action, so its row is cleared too.
       if (result.landed) {
         setRows((prev) => {
-          const { [rowKey(fighterId, assignment.extra)]: _done, ...rest } = prev;
+          const { [key]: _done, ...rest } = prev;
           return rest;
         });
       }
@@ -797,7 +797,8 @@ export default function PostCycleActions({
               {actors.map((fighter) => {
                 const row = rows[fighter.id];
                 const extras = extraActionsFor(fighter, availability);
-                const states = rowKeysOf(fighter, availability).flatMap((key) => rowStates.get(key) ?? []);
+                const keys = rowKeysOf(fighter, availability);
+                const states = keys.flatMap((key) => rowStates.get(key) ?? []);
                 const effect = states.map((state, i) => (
                   <span key={i} className="block">
                     {effectOf(state.assignment)}
@@ -808,7 +809,7 @@ export default function PostCycleActions({
                   ? fighterById.get(row.targetFighterId)
                   : undefined;
                 // Shown even once the row is cleared, for an action that partly applied.
-                const failure = failures[fighter.id];
+                const rowFailures = keys.flatMap((key) => failures[key] ?? []);
                 // Suit Evolution: a Combobox per pick, plus an empty one while the Kill Count covers another.
                 const evolutionCount = row?.evolutions?.length ?? 0;
                 const evolutionSlots = Math.max(
@@ -1019,8 +1020,8 @@ export default function PostCycleActions({
                         );
                       })}
 
-                      {[...rowIssues, ...(failure ? [failure] : [])].map((message) => (
-                        <p key={message} className="text-xs text-red-600">
+                      {[...rowIssues, ...rowFailures].map((message, i) => (
+                        <p key={i} className="text-xs text-red-600">
                           {message}
                         </p>
                       ))}
