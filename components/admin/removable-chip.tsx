@@ -1,7 +1,7 @@
 import { HiX } from "react-icons/hi";
 
 /** A rounded label with an × that removes it, as in the admin editors' selected-item lists. */
-export function RemovableChip({ label, onRemove }: { label: React.ReactNode; onRemove: () => void }) {
+export function RemovableChip({ label, onRemove }: { label: string; onRemove: () => void }) {
   return (
     <div className="flex items-center gap-1 px-2 py-1 rounded-full text-sm bg-muted">
       <span>{label}</span>

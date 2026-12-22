@@ -49,6 +49,7 @@ export function FighterTypeAvailabilityEditor({
     setRuleExcluded(false);
   };
 
+  // Modal closes the dialog itself unless this returns false.
   const handleAdd = () => {
     const rule: FighterTypeGrant = {
       fighter_type_id: ruleTarget === 'subtype' ? null : fighterTypeId,
@@ -65,7 +66,6 @@ export function FighterTypeAvailabilityEditor({
     }
 
     onAdd(rule);
-    closeDialog();
   };
 
   return (

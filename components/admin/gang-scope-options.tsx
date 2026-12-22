@@ -2,10 +2,10 @@
 
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { HiX } from "react-icons/hi";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import Modal from '@/components/ui/modal';
+import { RemovableChip } from "@/components/admin/removable-chip";
 import { CountLimit } from "@/types/fighter-type";
 import { gangOriginRank } from "@/utils/gangOriginRank";
 import { getGangSubtypeRank } from "@/utils/gangSubtypeRank";
@@ -258,19 +258,11 @@ export function CountLimitsEditor({
             ].filter(Boolean).join(', ');
 
             return (
-              <div
+              <RemovableChip
                 key={keyOf(limit)}
-                className="flex items-center gap-1 px-2 py-1 rounded-full text-sm bg-muted"
-              >
-                <span>{counts} — {scope}</span>
-                <button
-                  type="button"
-                  onClick={() => onChange((limits ?? []).filter(l => keyOf(l) !== keyOf(limit)))}
-                  className="hover:text-red-500 focus:outline-hidden"
-                >
-                  <HiX className="h-4 w-4" />
-                </button>
-              </div>
+                label={`${counts} — ${scope}`}
+                onRemove={() => onChange((limits ?? []).filter(l => keyOf(l) !== keyOf(limit)))}
+              />
             );
           })}
         </div>
