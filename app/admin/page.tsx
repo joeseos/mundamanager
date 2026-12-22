@@ -6,8 +6,7 @@ import { PiFlagBannerFoldBold } from "react-icons/pi";
 import { TbCards } from "react-icons/tb";
 import { LuSquarePen } from 'react-icons/lu';
 import { useState } from "react";
-import { AdminCreateFighterTypeModal } from "@/components/admin/admin-create-fighter-type";
-import { AdminEditFighterTypeModal } from "@/components/admin/admin-edit-fighter-type";
+import { AdminFighterTypeModal } from "@/components/admin/admin-fighter-type-modal";
 import { AdminCreateEquipmentModal } from "@/components/admin/admin-create-equipment";
 import { AdminEditEquipmentModal } from "@/components/admin/admin-edit-equipment";
 import { AdminCreateSkillModal } from "@/components/admin/admin-create-skill";
@@ -229,9 +228,9 @@ export default function AdminPage() {
         </div>
 
         {isModalOpen && (
-          <AdminCreateFighterTypeModal
+          <AdminFighterTypeModal
+            mode="add"
             onClose={() => setIsModalOpen(false)}
-            onSubmit={() => setIsModalOpen(false)}
           />
         )}
 
@@ -255,7 +254,8 @@ export default function AdminPage() {
         )}
 
         {showEditFighterType && (
-          <AdminEditFighterTypeModal
+          <AdminFighterTypeModal
+            mode="edit"
             onClose={() => setShowEditFighterType(false)}
           />
         )}
