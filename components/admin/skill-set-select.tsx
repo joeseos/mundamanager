@@ -5,9 +5,9 @@ interface SkillSetOption {
   skill_type: string;
 }
 
-/** A skill set dropdown grouped by the edition's skill set rank bands (Primary, Secondary, …). */
+/** A skill set dropdown in the edition's rank order, grouped as Universal, Gang-specific and so on. */
 export function SkillSetSelect({
-  skillTypes, editionSlug, value, onChange, placeholder = 'Select a skill set', className = 'w-full p-2 border rounded-md', disabled,
+  skillTypes, editionSlug, value, onChange, placeholder = 'Select a skill set', className = 'w-full p-2 border rounded-md',
 }: {
   skillTypes: SkillSetOption[];
   editionSlug?: string | null;
@@ -15,7 +15,6 @@ export function SkillSetSelect({
   onChange: (id: string) => void;
   placeholder?: string;
   className?: string;
-  disabled?: boolean;
 }) {
   const skillSetRank = getSkillSetRank(editionSlug);
   const rankOf = (type: SkillSetOption) => skillSetRank[type.skill_type.toLowerCase()] ?? Infinity;
@@ -29,7 +28,7 @@ export function SkillSetSelect({
     });
 
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} className={className} disabled={disabled}>
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={className}>
       <option value="">{placeholder}</option>
       {Object.entries(groups).map(([groupLabel, list]) => (
         <optgroup key={groupLabel} label={groupLabel}>

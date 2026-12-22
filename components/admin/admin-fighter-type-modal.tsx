@@ -25,7 +25,6 @@ import { EditionSelect, useEditions } from '@/components/edition-select';
 import { hasAlignment, hasSaveCharacteristic, allowsMultipleSubtypes, hasStartingXp, hasVehicles } from '@/types/edition';
 import { toggleFighterSubtype } from '@/utils/fighter-subtype-picker';
 import { formatFighterSubtypeDisplay } from '@/utils/fighterSubtypeDisplay';
-import Modal from '@/components/ui/modal';
 
 interface EquipmentWithId extends Equipment {
   id: string;
@@ -469,10 +468,7 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
       const fromAnotherEditionScope = (rule: GangScope) =>
         fromAnotherEdition(gangOriginList, rule.gang_origin_id)
         || fromAnotherEdition(gangSubtypeList, rule.gang_subtype_id)
-        || fromAnotherEdition(
-          gangTypes.map(type => ({ id: type.id, edition_id: type.edition_id })),
-          rule.gang_type_id
-        );
+        || fromAnotherEdition(gangTypes, rule.gang_type_id);
       setAvailability(prev => prev?.filter(rule => !fromAnotherEditionScope(rule)) ?? null);
       setCountLimits(prev => prev?.filter(limit => !fromAnotherEditionScope(limit)) ?? null);
     }
@@ -1262,6 +1258,7 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
                 affiliations={gangAffiliations}
                 selectAffiliations={filteredGangAffiliations}
               />
+
               <FighterTypeAvailabilityEditor
                 rules={availabilityRules}
                 onAdd={rule => setAvailability(prev => [...(prev ?? []), rule])}
@@ -1294,8 +1291,8 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
                   disabled={false}
                 />
               </div>
-            </>
-          )}
+              </>
+            )}
           </fieldset>
         </div>
 

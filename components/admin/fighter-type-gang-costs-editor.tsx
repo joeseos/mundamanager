@@ -48,6 +48,7 @@ export function FighterTypeGangCostsEditor({
     setCost('');
   };
 
+  // Modal closes the dialog itself unless this returns false.
   const handleAdd = () => {
     const adjustedCost = parseInt(cost);
     if (!gangTypeId || isNaN(adjustedCost) || adjustedCost < 0) {
@@ -69,8 +70,6 @@ export function FighterTypeGangCostsEditor({
       )),
       newCost,
     ]);
-    closeDialog();
-    return true;
   };
 
   return (

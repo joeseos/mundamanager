@@ -40,6 +40,7 @@ export function FighterTypeAdjustedCostsEditor({
     setCost('');
   };
 
+  // Modal closes the dialog itself unless this returns false.
   const handleAdd = () => {
     if (!equipmentId || !cost) {
       toast.error('Please select equipment and enter an adjusted cost');
