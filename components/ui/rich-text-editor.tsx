@@ -224,6 +224,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       ),
       Link.configure({
         openOnClick: false,
+        defaultProtocol: 'https', // http links are shown as plain text
         HTMLAttributes: {
           class: 'text-blue-600 underline cursor-pointer',
         },

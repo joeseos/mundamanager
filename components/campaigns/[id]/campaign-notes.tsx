@@ -23,8 +23,6 @@ export function CampaignNotes({ campaignId, initialNote = '', onNoteUpdate, canE
   const [isEditing, setIsEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [savedContent, setSavedContent] = useState<string>('');
   
   const editorRef = useRef<RichTextEditorHandle>(null);
 
@@ -40,9 +38,6 @@ export function CampaignNotes({ campaignId, initialNote = '', onNoteUpdate, canE
     setPrevInitialNote(initialNote);
     if (!isEditing) {
       setNote(initialNote || '');
-    }
-    if (isRefreshing && initialNote === savedContent) {
-      setIsRefreshing(false);
     }
   }
 
@@ -67,10 +62,7 @@ export function CampaignNotes({ campaignId, initialNote = '', onNoteUpdate, canE
         throw new Error(result.error);
       }
       toast.success("Campaign Pack updated successfully");
-      // Track the actual value sent to the server so refresh state matches
-      setSavedContent(cleanNote);
       setIsEditing(false);
-      setIsRefreshing(true);
       onNoteUpdate?.(cleanNote);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Failed to update campaign notes');
@@ -124,17 +116,15 @@ export function CampaignNotes({ campaignId, initialNote = '', onNoteUpdate, canE
                   className="print:hidden"
                   title="Print"
                   aria-label="Print campaign pack"
-                  disabled={isRefreshing}
                 >
                   <FiPrinter className="w-5 h-5" />
                 </Button>
                 {canEdit && (
                   <Button 
                     onClick={() => setIsEditing(true)}
-                    disabled={isRefreshing}
                     className="print:hidden"
                   >
-                    {isRefreshing ? "Updating..." : "Edit"}
+                    Edit
                   </Button>
                 )}
               </>
