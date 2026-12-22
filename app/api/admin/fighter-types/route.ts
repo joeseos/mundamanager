@@ -533,15 +533,28 @@ export async function GET(request: Request) {
   }
 }
 
+// Create a fighter type
+export async function POST(request: Request) {
+  return saveFighterType(request, null);
+}
+
 // Update an existing fighter type and its related records
 export async function PATCH(request: Request) {
-  const supabase = await createClient();
-  const { searchParams } = new URL(request.url);
-  const id = searchParams.get('id');
-
+  const id = new URL(request.url).searchParams.get('id');
   if (!id) {
     return NextResponse.json({ error: 'Fighter type ID is required' }, { status: 400 });
   }
+  return saveFighterType(request, id);
+}
+
+/**
+ * Add and Edit Fighter Type share one form, so they share one save: the
+ * fighter_types row is inserted or updated, then every related table is
+ * replaced the same way. On a new fighter type the deletes find nothing.
+ */
+async function saveFighterType(request: Request, existingId: string | null) {
+  const supabase = await createClient();
+  const action = existingId ? 'updating' : 'creating';
 
   try {
     const isAdmin = await checkAdmin(supabase);
@@ -555,7 +568,7 @@ export async function PATCH(request: Request) {
     // (the composite FK on (gang_type_id, edition_id) rejects mismatches)
     const { data: gangType, error: gangTypeError } = await supabase
       .from('gang_types')
-      .select('edition_id')
+      .select('gang_type, edition_id')
       .eq('id', data.gang_type_id)
       .single();
 
@@ -571,35 +584,31 @@ export async function PATCH(request: Request) {
     let ownedSubtypes: string[] = [];
 
     if (availabilityRows) {
-      const { data: stored, error: storedError } = await supabase
-        .from('fighter_types')
-        .select('fighter_subtypes')
-        .eq('id', id)
-        .single();
+      // A new fighter type has no stored subtypes yet, so it owns no blanket subtype rules.
+      if (existingId) {
+        const { data: stored, error: storedError } = await supabase
+          .from('fighter_types')
+          .select('fighter_subtypes')
+          .eq('id', existingId)
+          .single();
 
-      if (storedError) {
-        console.error('Error fetching stored fighter subtypes:', storedError);
-        throw storedError;
+        if (storedError) {
+          console.error('Error fetching stored fighter subtypes:', storedError);
+          throw storedError;
+        }
+
+        // Only subtypes the client both loaded and still has. Bounding the delete by the submitted
+        // list alone would drop blanket rules the GET never returned; by the stored list alone it
+        // would drop ones the client deliberately left out.
+        const storedSubtypes = new Set((stored?.fighter_subtypes ?? []) as string[]);
+        const submitted: string[] = Array.isArray(data.fighter_subtypes) ? data.fighter_subtypes : [];
+        ownedSubtypes = submitted.filter(name => storedSubtypes.has(name));
       }
 
-      // Only subtypes the client both loaded and still has. Bounding the delete by the submitted
-      // list alone would drop blanket rules the GET never returned; by the stored list alone it
-      // would drop ones the client deliberately left out.
-      const storedSubtypes = new Set((stored?.fighter_subtypes ?? []) as string[]);
-      const submitted: string[] = Array.isArray(data.fighter_subtypes) ? data.fighter_subtypes : [];
-      ownedSubtypes = submitted.filter(name => storedSubtypes.has(name));
-
+      // A rule without a fighter subtype targets this fighter type, whose id is set on insert.
       for (const row of availabilityRows) {
-        const targetsType = !!row.fighter_type_id;
-        const targetsSubtype = !!row.fighter_subtype;
         // Mirrors target_chk and scope_chk, for a readable 400 over a constraint name.
-        if (targetsType === targetsSubtype) {
-          return NextResponse.json(
-            { error: 'An availability rule must target either a fighter type or a fighter subtype, not both' },
-            { status: 400 }
-          );
-        }
-        if (targetsSubtype && !row.excluded) {
+        if (row.fighter_subtype && !row.excluded) {
           return NextResponse.json(
             { error: 'A fighter subtype rule names no fighter to add, so it can only be a deny' },
             { status: 400 }
@@ -611,14 +620,7 @@ export async function PATCH(request: Request) {
             { status: 400 }
           );
         }
-        // Outside the delete's scope the row would be orphaned here.
-        if (targetsType && row.fighter_type_id !== id) {
-          return NextResponse.json(
-            { error: 'An availability rule must name the fighter type being edited' },
-            { status: 400 }
-          );
-        }
-        if (targetsSubtype && !ownedSubtypes.includes(row.fighter_subtype!)) {
+        if (row.fighter_subtype && !ownedSubtypes.includes(row.fighter_subtype)) {
           return NextResponse.json(
             { error: `Save the subtype '${row.fighter_subtype}' on this fighter type before adding a rule for it` },
             { status: 400 }
@@ -627,46 +629,65 @@ export async function PATCH(request: Request) {
       }
     }
 
-    // Update fighter type
-    const { error: updateError } = await supabase
-      .from('fighter_types')
-      .update({
-        fighter_type: data.fighter_type,
-        cost: data.cost,
-        gang_type_id: data.gang_type_id,
-        edition_id: gangType.edition_id ?? null,
-        fighter_subtypes: Array.isArray(data.fighter_subtypes) ? data.fighter_subtypes : [],
-        fighter_variant: data.fighter_variant ?? null,
-        fighter_specialisation_id: data.fighter_specialisation_id ?? null,
-        movement: data.movement,
-        weapon_skill: data.weapon_skill,
-        ballistic_skill: data.ballistic_skill,
-        strength: data.strength,
-        toughness: data.toughness,
-        wounds: data.wounds,
-        initiative: data.initiative,
-        attacks: data.attacks,
-        leadership: data.leadership,
-        cool: data.cool,
-        willpower: data.willpower,
-        intelligence: data.intelligence,
-        save: data.save ?? null,
-        starting_xp: data.starting_xp ?? null,
-        special_rules: data.special_rules,
-        free_skill: data.free_skill,
-        is_gang_addition: data.is_gang_addition,
-        is_spyrer: data.is_spyrer,
-        is_vehicle: data.is_vehicle,
-        is_dramatis_personae: data.is_dramatis_personae,
-        alignment: data.alignment,
-        delegation_cost: data.delegation_cost ?? null,
-        updated_at: data.updated_at
-      })
-      .eq('id', id);
+    const fighterTypeRow = {
+      fighter_type: data.fighter_type,
+      cost: data.cost,
+      gang_type_id: data.gang_type_id,
+      gang_type: gangType.gang_type,
+      edition_id: gangType.edition_id ?? null,
+      fighter_subtypes: Array.isArray(data.fighter_subtypes) ? data.fighter_subtypes : [],
+      fighter_variant: data.fighter_variant ?? null,
+      fighter_specialisation_id: data.fighter_specialisation_id ?? null,
+      movement: data.movement,
+      weapon_skill: data.weapon_skill,
+      ballistic_skill: data.ballistic_skill,
+      strength: data.strength,
+      toughness: data.toughness,
+      wounds: data.wounds,
+      initiative: data.initiative,
+      attacks: data.attacks,
+      leadership: data.leadership,
+      cool: data.cool,
+      willpower: data.willpower,
+      intelligence: data.intelligence,
+      save: data.save ?? null,
+      // null is N/A: a type that can never gain XP
+      starting_xp: data.starting_xp ?? null,
+      special_rules: data.special_rules,
+      free_skill: data.free_skill,
+      is_gang_addition: data.is_gang_addition,
+      is_spyrer: data.is_spyrer,
+      is_vehicle: data.is_vehicle,
+      is_dramatis_personae: data.is_dramatis_personae,
+      alignment: data.alignment,
+      delegation_cost: data.delegation_cost ?? null,
+      updated_at: new Date().toISOString()
+    };
 
-    if (updateError) {
-      console.error('Error updating fighter type:', updateError);
-      throw updateError;
+    let id: string;
+    if (existingId) {
+      const { error: updateError } = await supabase
+        .from('fighter_types')
+        .update(fighterTypeRow)
+        .eq('id', existingId);
+
+      if (updateError) {
+        console.error('Error updating fighter type:', updateError);
+        throw updateError;
+      }
+      id = existingId;
+    } else {
+      const { data: inserted, error: insertError } = await supabase
+        .from('fighter_types')
+        .insert(fighterTypeRow)
+        .select('id')
+        .single();
+
+      if (insertError) {
+        console.error('Error inserting fighter type:', insertError);
+        throw insertError;
+      }
+      id = inserted.id;
     }
 
     // Delete existing defaults
@@ -775,45 +796,28 @@ export async function PATCH(request: Request) {
       }
     }
 
-    // Handle equipment selection
-    if (data.equipment_selection) {
+    // Every select type counts, optional_single included: a fighter type whose
+    // only selection is optional_single would otherwise lose its row on save.
+    const hasSelection = Object.values(data.equipment_selection ?? {}).some(
+      groups => Object.values(groups as Record<string, unknown>).some(isNonEmptyArray)
+    );
 
-      // Check if we have any content in the equipment selection
-      const hasSelection = data.equipment_selection &&
-        (Object.values(data.equipment_selection.optional).some(isNonEmptyArray) ||
-         Object.values(data.equipment_selection.single).some(isNonEmptyArray) ||
-         Object.values(data.equipment_selection.multiple).some(isNonEmptyArray));
+    if (hasSelection) {
+      const { error: upsertError } = await supabase
+        .from('fighter_equipment_selections')
+        .upsert({
+          fighter_type_id: id,
+          equipment_selection: data.equipment_selection
+        }, {
+          onConflict: 'fighter_type_id',
+          ignoreDuplicates: false
+        });
 
-      if (hasSelection) {
-        const { error: upsertError } = await supabase
-          .from('fighter_equipment_selections')
-          .upsert({
-            fighter_type_id: id,
-            equipment_selection: data.equipment_selection
-          }, {
-            onConflict: 'fighter_type_id',
-            ignoreDuplicates: false
-          });
-
-        if (upsertError) {
-          console.error('Error upserting equipment selection:', upsertError);
-          console.error('Equipment selection data that failed:', data.equipment_selection);
-          throw upsertError;
-        }
-      } else {
-        // If no selection content, delete any existing row
-        const { error: deleteError } = await supabase
-          .from('fighter_equipment_selections')
-          .delete()
-          .eq('fighter_type_id', id);
-
-        if (deleteError) {
-          console.error('Error deleting empty equipment selection:', deleteError);
-          throw deleteError;
-        }
+      if (upsertError) {
+        console.error('Error upserting equipment selection:', upsertError);
+        throw upsertError;
       }
     } else {
-      // If no equipment_selection field, delete any existing row
       const { error: deleteError } = await supabase
         .from('fighter_equipment_selections')
         .delete()
@@ -876,7 +880,7 @@ export async function PATCH(request: Request) {
         const seen = new Set<string>();
         const availabilityRecords = availabilityRows
           .map(row => ({
-            fighter_type_id: row.fighter_type_id ?? null,
+            fighter_type_id: row.fighter_subtype ? null : id,
             fighter_subtype: row.fighter_subtype ?? null,
             gang_type_id: row.gang_type_id ?? null,
             gang_origin_id: row.gang_origin_id ?? null,
@@ -966,157 +970,10 @@ export async function PATCH(request: Request) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('Error in PATCH fighter-type:', error);
+    console.error(`Error ${action} fighter type:`, error);
     return NextResponse.json(
-      { 
-        error: 'Error updating fighter type',
-        details: error instanceof Error ? error.message : 'Unknown error'
-      },
-      { status: 500 }
-    );
-  }
-}
-
-// Add POST handler if it doesn't exist, or update the existing one
-export async function POST(request: Request) {
-  const supabase = await createClient();
-
-  try {
-    const isAdmin = await checkAdmin(supabase);
-    if (!isAdmin) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const data = await request.json();
-
-    // First fetch the gang type name and edition (edition_id is derived from
-    // the gang type, never taken from the client)
-    const { data: gangType, error: gangTypeError } = await supabase
-      .from('gang_types')
-      .select('gang_type, edition_id')
-      .eq('id', data.gangTypeId)
-      .single();
-
-    if (gangTypeError) {
-      console.error('Error fetching gang type:', gangTypeError);
-      throw gangTypeError;
-    }
-
-    if (!gangType) {
-      throw new Error('Gang type not found');
-    }
-
-    // Insert the fighter type
-    const { data: newFighterType, error: insertError } = await supabase
-      .from('fighter_types')
-      .insert({
-        fighter_type: data.fighterType,
-        gang_type_id: data.gangTypeId,
-        gang_type: gangType.gang_type,
-        edition_id: gangType.edition_id ?? null,
-        fighter_subtypes: Array.isArray(data.fighterSubtypes) ? data.fighterSubtypes : [],
-        fighter_variant: data.fighterVariant ?? null,
-        fighter_specialisation_id: data.fighterSpecialisationId ?? null,
-        cost: data.baseCost,
-        movement: data.movement,
-        weapon_skill: data.weapon_skill,
-        ballistic_skill: data.ballistic_skill,
-        strength: data.strength,
-        toughness: data.toughness,
-        wounds: data.wounds,
-        initiative: data.initiative,
-        leadership: data.leadership,
-        cool: data.cool,
-        willpower: data.willpower,
-        intelligence: data.intelligence,
-        attacks: data.attacks,
-        save: data.save ?? null,
-        // null is N/A: a type that can never gain XP. The column has no default
-        // to fall back on, so an absent value is stored as N/A rather than
-        // inventing a starting value the edition may not grant.
-        starting_xp: data.starting_xp ?? null,
-        special_rules: data.special_rules,
-        free_skill: data.free_skill,
-        is_gang_addition: data.is_gang_addition,
-        is_spyrer: data.is_spyrer,
-        is_vehicle: data.is_vehicle,
-        is_dramatis_personae: data.is_dramatis_personae,
-        alignment: data.alignment,
-        delegation_cost: data.delegation_cost ?? null
-      })
-      .select()
-      .single();
-
-    if (insertError) throw insertError;
-
-    // Handle equipment adjusted costs if provided
-    if (data.equipment_discounts && data.equipment_discounts.length > 0) {
-      const adjustedCostRecords = data.equipment_discounts.map((adjusted_cost: {
-        equipment_id: string;
-        adjusted_cost: number;
-      }) => ({
-        equipment_id: adjusted_cost.equipment_id,
-        fighter_type_id: newFighterType.id,
-        adjusted_cost: adjusted_cost.adjusted_cost.toString(),
-        gang_type_id: null // Set to null since this is a fighter type adjusted_cost
-      }));
-
-      const { error: adjustedCostError } = await supabase
-        .from('equipment_discounts')
-        .insert(adjustedCostRecords);
-
-      if (adjustedCostError) throw adjustedCostError;
-    }
-
-    // Handle default equipment if provided
-    if (data.default_equipment && data.default_equipment.length > 0) {
-      const equipmentDefaults = data.default_equipment.map((equipmentId: string) => ({
-        fighter_type_id: newFighterType.id,
-        equipment_id: equipmentId
-      }));
-
-      const { error: equipmentError } = await supabase
-        .from('fighter_defaults')
-        .insert(equipmentDefaults);
-
-      if (equipmentError) throw equipmentError;
-    }
-
-    // Handle default skills if provided
-    if (data.default_skills && data.default_skills.length > 0) {
-      const skillDefaults = data.default_skills.map((skillId: string) => ({
-        fighter_type_id: newFighterType.id,
-        skill_id: skillId,
-        equipment_id: null
-      }));
-
-      const { error: skillError } = await supabase
-        .from('fighter_defaults')
-        .insert(skillDefaults);
-
-      if (skillError) throw skillError;
-    }
-
-    // Add this section to handle equipment list
-    if (data.equipment_list && data.equipment_list.length > 0) {
-      const equipmentList = data.equipment_list.map((equipment_id: string) => ({
-        fighter_type_id: newFighterType.id,
-        equipment_id
-      }));
-
-      const { error: equipmentListError } = await supabase
-        .from('fighter_type_equipment')
-        .insert(equipmentList);
-
-      if (equipmentListError) throw equipmentListError;
-    }
-
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    console.error('Error in POST:', error);
-    return NextResponse.json(
-      { 
-        error: 'Error creating fighter type',
+      {
+        error: `Error ${action} fighter type`,
         details: error instanceof Error ? error.message : 'Unknown error'
       },
       { status: 500 }
