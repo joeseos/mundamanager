@@ -26,8 +26,7 @@ CREATE POLICY "Custom equipment owner or admin can create exotic_beasts" ON publ
   FOR INSERT TO authenticated
   WITH CHECK ((SELECT private.is_admin()) OR (
     custom_equipment_id IN (SELECT ce.id FROM public.custom_equipment ce WHERE ce.user_id = (SELECT auth.uid()))
-    AND (custom_fighter_type_id IS NULL OR custom_fighter_type_id IN (
-      SELECT cft.id FROM public.custom_fighter_types cft WHERE cft.user_id = (SELECT auth.uid())))
+    AND custom_fighter_type_id IN (SELECT cft.id FROM public.custom_fighter_types cft WHERE cft.user_id = (SELECT auth.uid()))
   ));
 
 CREATE POLICY "Custom equipment owner or admin can update exotic_beasts" ON public.exotic_beasts
@@ -36,8 +35,7 @@ CREATE POLICY "Custom equipment owner or admin can update exotic_beasts" ON publ
     custom_equipment_id IN (SELECT ce.id FROM public.custom_equipment ce WHERE ce.user_id = (SELECT auth.uid())))
   WITH CHECK ((SELECT private.is_admin()) OR (
     custom_equipment_id IN (SELECT ce.id FROM public.custom_equipment ce WHERE ce.user_id = (SELECT auth.uid()))
-    AND (custom_fighter_type_id IS NULL OR custom_fighter_type_id IN (
-      SELECT cft.id FROM public.custom_fighter_types cft WHERE cft.user_id = (SELECT auth.uid())))
+    AND custom_fighter_type_id IN (SELECT cft.id FROM public.custom_fighter_types cft WHERE cft.user_id = (SELECT auth.uid()))
   ));
 
 CREATE POLICY "Custom equipment owner or admin can delete exotic_beasts" ON public.exotic_beasts
@@ -256,8 +254,8 @@ BEGIN
          (v_map_ft ->> fe.custom_fighter_type_id::text)::uuid
   FROM public.custom_fighter_type_equipment fe WHERE fe.custom_fighter_type_id = ANY(v_ft);
 
-  INSERT INTO public.exotic_beasts (fighter_type_id, custom_equipment_id, custom_fighter_type_id)
-  SELECT eb.fighter_type_id, (v_map_eq ->> eb.custom_equipment_id::text)::uuid,
+  INSERT INTO public.exotic_beasts (custom_equipment_id, custom_fighter_type_id)
+  SELECT (v_map_eq ->> eb.custom_equipment_id::text)::uuid,
          (v_map_ft ->> eb.custom_fighter_type_id::text)::uuid
   FROM public.exotic_beasts eb WHERE eb.custom_equipment_id = ANY(v_eq);
 

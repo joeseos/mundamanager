@@ -266,7 +266,8 @@ export async function createCustomFighter(data: CreateCustomFighterData): Promis
         gang_type: data.gang_type,
         gang_type_id: data.custom_gang_type_id ? null : data.gang_type_id,
         custom_gang_type_id: data.custom_gang_type_id || null,
-        cost: data.cost,
+        // A beast costs its owner the price of its equipment
+        cost: isBeastType(data) ? 0 : data.cost,
         description,
         movement: data.movement,
         weapon_skill: data.weapon_skill,
@@ -501,7 +502,8 @@ export async function updateCustomFighter(id: string, data: CreateCustomFighterD
         gang_type: data.gang_type,
         gang_type_id: data.custom_gang_type_id ? null : data.gang_type_id,
         custom_gang_type_id: data.custom_gang_type_id || null,
-        cost: data.cost,
+        // A beast costs its owner the price of its equipment
+        cost: isBeastType(data) ? 0 : data.cost,
         description,
         movement: data.movement,
         weapon_skill: data.weapon_skill,

@@ -877,7 +877,7 @@ export function CustomiseFighters({ className, initialFighters, customEquipment,
 
     const requestData = {
       fighter_type: fighterType,
-      cost: parseInt(cost),
+      cost: isBeastType(selectedFighterSubtypes) ? 0 : parseInt(cost),
       gang_type_id: isCustomGangType ? undefined : selectedGangType,
       custom_gang_type_id: isCustomGangType ? selectedGangType : undefined,
       gang_type: selectedGang?.gang_type || '',
@@ -1039,12 +1039,29 @@ export function CustomiseFighters({ className, initialFighters, customEquipment,
 
     return (
       <>
-        {boughtAs.length === 0 && renderBeastAvailabilityField()}
         <p className="col-span-1 md:col-span-2 text-sm text-muted-foreground">
           {boughtAs.length === 0
-            ? `${beastName} fighters are bought as equipment. Saving also creates that equipment, with this name and cost.`
+            ? `${beastName} fighters are bought as equipment, so the fighter itself costs nothing. Saving also creates that equipment, with the same name.`
             : `Bought as equipment: ${boughtAs.map(item => `${item.equipment_name} (${item.cost ?? 0} credits)`).join(', ')}. Change the price on the equipment.`}
         </p>
+        {boughtAs.length === 0 && (
+          <>
+            <div>
+              <label className="block text-sm font-medium text-muted-foreground mb-1">
+                Equipment Cost (credits) *
+              </label>
+              <Input
+                type="number"
+                value={cost}
+                onChange={(e) => setCost(e.target.value)}
+                placeholder="e.g. 125"
+                className="w-full"
+                min="0"
+              />
+            </div>
+            {renderBeastAvailabilityField()}
+          </>
+        )}
       </>
     );
   };
@@ -1203,8 +1220,9 @@ export function CustomiseFighters({ className, initialFighters, customEquipment,
                 </label>
                 <Input
                   type="number"
-                  value={cost}
+                  value={isBeastType(selectedFighterSubtypes) ? '0' : cost}
                   onChange={(e) => setCost(e.target.value)}
+                  disabled={isBeastType(selectedFighterSubtypes)}
                   placeholder="e.g. 125"
                   className="w-full"
                   min="0"

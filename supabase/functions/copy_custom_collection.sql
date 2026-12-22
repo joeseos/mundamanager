@@ -208,8 +208,8 @@ BEGIN
          (v_map_ft ->> fe.custom_fighter_type_id::text)::uuid
   FROM public.custom_fighter_type_equipment fe WHERE fe.custom_fighter_type_id = ANY(v_ft);
 
-  INSERT INTO public.exotic_beasts (fighter_type_id, custom_equipment_id, custom_fighter_type_id)
-  SELECT eb.fighter_type_id, (v_map_eq ->> eb.custom_equipment_id::text)::uuid,
+  INSERT INTO public.exotic_beasts (custom_equipment_id, custom_fighter_type_id)
+  SELECT (v_map_eq ->> eb.custom_equipment_id::text)::uuid,
          (v_map_ft ->> eb.custom_fighter_type_id::text)::uuid
   FROM public.exotic_beasts eb WHERE eb.custom_equipment_id = ANY(v_eq);
 
