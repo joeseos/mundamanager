@@ -23,9 +23,9 @@ import { repairVehicleDamage } from './remove-vehicle-damage';
 import { logPostCycleAction } from './logs/gang-post-cycle-logs';
 import {
   CHOP_SHOP_COST_PER_DAMAGE,
-  CONNECTED_TRADE_POINTS,
   ENHANCE_WEAPON_COST,
   ENHANCE_WEAPON_EQUIPMENT_ID,
+  EXTRA_ACTIONS,
   SUIT_EVOLUTION_KILL_COST,
   SUIT_MAINTENANCE_COST,
   TRAIN_XP,
@@ -592,9 +592,7 @@ async function runHandler(
     case 'suit_maintenance':
       return handleSuitMaintenance(ctx);
     case 'visit_trading_post':
-      return 'connected' in assignment
-        ? { outcome: 'Used Connected.', creditsDelta: 0, tradePointsDelta: CONNECTED_TRADE_POINTS }
-        : { outcome: '', creditsDelta: 0, tradePointsDelta: tradingPostTradePoints(ctx.performer) };
+      return { outcome: '', creditsDelta: 0, tradePointsDelta: tradingPostTradePoints(ctx.performer, assignment.extra) };
     // The rest move their flat credits, if any, and leave a log line; anything
     // else they do is applied elsewhere on the page or by hand.
     default:
@@ -673,6 +671,9 @@ async function resolvePostCycleAction(
       { supabase, gangId, editionSlug, performer, target },
       assignment
     );
+    if (assignment.extra && !handled.failed) {
+      handled.outcome = [`Used ${EXTRA_ACTIONS[assignment.extra].label}.`, handled.outcome].filter(Boolean).join(' ');
+    }
 
     const outcome: PostCycleActionOutcome = {
       ...handled,

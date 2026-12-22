@@ -20,18 +20,18 @@ import { countsTowardRating } from '@/utils/fighter-status';
 import { formatRollOutcomeLine, resolveInjuryFor, rollMedicalEscort, type MedicalEscortResult } from '@/utils/dice';
 import {
   CHOP_SHOP_COST_PER_DAMAGE,
-  CONNECTED_TRADE_POINTS,
   ENHANCE_WEAPON_EQUIPMENT_ID,
+  EXTRA_ACTIONS,
   FIT_BIONICS_COST_PER_INJURY,
   GOOD_STUFF_COST_PER_STEP,
   POST_CYCLE_ACTIONS,
   SUIT_EVOLUTION_KILL_COST,
   TRAIN_XP,
   assignmentCreditsDelta,
-  canMakeConnectedVisit,
   canPerformPostCycleAction,
   effectNames,
   eligiblePostCycleActions,
+  extraActionsFor,
   hasCriticalInjury,
   medicalEscortResultPossible,
   lastingDamagesOf,
@@ -46,6 +46,8 @@ import {
   tradePointsText,
   tradingPostTradePoints,
   validatePostCycleAssignment,
+  type ExtraActionId,
+  type PostCycleAvailability,
   type PostCycleActionId,
   type PostCycleAssignment,
   type SuitEvolutionPick,
@@ -89,6 +91,9 @@ interface PostCycleActionsProps {
 
 /** A row may be half-filled, so it is not yet a PostCycleAssignment. */
 interface RowState {
+  fighterId: string;
+  /** Set on a row for an extra action, which is fixed to that rule's action. */
+  extra?: ExtraActionId;
   action: PostCycleActionId;
   targetFighterId?: string;
   injuryIds: string[];
@@ -129,28 +134,36 @@ const evolutionPick = (value: string): SuitEvolutionPick => {
   return { kind: 'augment', itemId, upgradeId };
 };
 
+/** A fighter's own action is keyed by their id, an extra action by their id and the rule. */
+const rowKey = (fighterId: string, extra?: ExtraActionId) => (extra ? `${fighterId}:${extra}` : fighterId);
+
+const rowKeysOf = (fighter: FighterProps, availability: PostCycleAvailability) => [
+  fighter.id,
+  ...extraActionsFor(fighter, availability).map((extra) => rowKey(fighter.id, extra)),
+];
+
 /** Null while the row still lacks a pick its action needs. */
-function toAssignment(fighterId: string, row: RowState): PostCycleAssignment | null {
-  const { action, targetFighterId, injuryIds, tacticsCard, damageIds, weaponId, upgradeId, evolutions } = row;
+function toAssignment(row: RowState): PostCycleAssignment | null {
+  const { fighterId, extra, action, targetFighterId, injuryIds, tacticsCard, damageIds, weaponId, upgradeId, evolutions } = row;
   switch (action) {
     case 'medical_escort':
       return targetFighterId && row.escortResult
-        ? { fighterId, action, targetFighterId, goodStuff: row.goodStuff, result: row.escortResult, die: row.escortDie }
+        ? { fighterId, extra, action, targetFighterId, goodStuff: row.goodStuff, result: row.escortResult, die: row.escortDie }
         : null;
     case 'fit_bionics':
       return targetFighterId && injuryIds.length > 0
-        ? { fighterId, action, targetFighterId, injuryIds }
+        ? { fighterId, extra, action, targetFighterId, injuryIds }
         : null;
     case 'develop_tactics':
-      return tacticsCard ? { fighterId, action, tacticsCardId: tacticsCard.id } : null;
+      return tacticsCard ? { fighterId, extra, action, tacticsCardId: tacticsCard.id } : null;
     case 'visit_chop_shop':
-      return damageIds?.length ? { fighterId, action, damageIds } : null;
+      return damageIds?.length ? { fighterId, extra, action, damageIds } : null;
     case 'enhance_weapon':
-      return weaponId && upgradeId ? { fighterId, action, weaponId, upgradeId } : null;
+      return weaponId && upgradeId ? { fighterId, extra, action, weaponId, upgradeId } : null;
     case 'suit_evolution':
-      return evolutions?.length ? { fighterId, action, picks: evolutions.map(evolutionPick) } : null;
+      return evolutions?.length ? { fighterId, extra, action, picks: evolutions.map(evolutionPick) } : null;
     default:
-      return { fighterId, action };
+      return { fighterId, extra, action };
   }
 }
 
@@ -254,16 +267,14 @@ export default function PostCycleActions({
   onGangFinancialsUpdate,
   onTacticsCardAdded,
 }: PostCycleActionsProps) {
-  /** The actions picked so far; nothing is applied until Confirm. */
+  /** The actions picked so far, keyed by rowKey; nothing is applied until Confirm. */
   const [rows, setRows] = useState<Record<string, RowState>>({});
-  /** Fighters making Connected's extra Visit Trading Post. */
-  const [connectedIds, setConnectedIds] = useState<string[]>([]);
   const [applying, setApplying] = useState(false);
   /** Collect Income is taken on Confirm, before the fighters' actions. */
   const [collectReputation, setCollectReputation] = useState(false);
   const [collectTerritoryIds, setCollectTerritoryIds] = useState<string[]>([]);
   const [incomeFailure, setIncomeFailure] = useState<string | null>(null);
-  /** Why an action failed on the last Confirm, keyed by the fighter taking it. */
+  /** Why an action failed on the last Confirm, keyed like rows. */
   const [failures, setFailures] = useState<Record<string, string>>({});
   /** The fighter whose Gang Tactic is being picked, and the pick so far. */
   const [tacticsPickerFor, setTacticsPickerFor] = useState<string | null>(null);
@@ -301,7 +312,6 @@ export default function PostCycleActions({
         ),
     [fighters, availability, editionSlug]
   );
-  const actorIds = useMemo(() => new Set(actors.map((f) => f.id)), [actors]);
 
   // Dead, retired, captured or enslaved fighters cannot be taken to the Doc.
   const criticallyInjured = useMemo(
@@ -314,22 +324,23 @@ export default function PostCycleActions({
     [fighters]
   );
 
-  // A fighter who can no longer act (e.g. sent to Recovery meanwhile) keeps no action.
+  // In roster order, each fighter's own action first. A fighter who can no longer
+  // act (e.g. sent to Recovery meanwhile), or an extra action whose rule no longer
+  // applies, keeps no row.
   const activeRows = useMemo(
-    () => new Map(Object.entries(rows).filter(([fighterId]) => actorIds.has(fighterId))),
-    [rows, actorIds]
-  );
-
-  const connectedVisits = useMemo(
     () =>
-      connectedIds.filter((id) => {
-        const fighter = fighterById.get(id);
-        return fighter !== undefined && canMakeConnectedVisit(fighter);
-      }),
-    [connectedIds, fighterById]
+      new Map(
+        actors.flatMap((f) =>
+          rowKeysOf(f, availability).flatMap((key) => (rows[key] ? [[key, rows[key]] as const] : []))
+        )
+      ),
+    [rows, actors, availability]
   );
-  const hasOwnAction = (fighterId: string) =>
-    activeRows.has(fighterId) || connectedVisits.includes(fighterId);
+  /** Fighters with an action of their own, extra ones included. */
+  const actingIds = useMemo(
+    () => new Set([...activeRows.values()].map((row) => row.fighterId)),
+    [activeRows]
+  );
 
   /** A fighter picked for Fit Bionics on another row takes no action of their own. */
   const beingFitted = useMemo(
@@ -342,7 +353,7 @@ export default function PostCycleActions({
     [activeRows]
   );
 
-  /** One validated assignment per pending row, keyed by the fighter taking it. */
+  /** One validated assignment per pending row, keyed like rows. */
   const rowStates = useMemo(() => {
     const states = new Map<
       string,
@@ -351,8 +362,8 @@ export default function PostCycleActions({
     const patientsTaken = new Set<string>();
     const tacticsTaken = new Set<string>();
 
-    for (const [fighterId, row] of activeRows) {
-      const assignment = toAssignment(fighterId, row);
+    for (const [key, row] of activeRows) {
+      const assignment = toAssignment(row);
       const issues = assignment
         ? validatePostCycleAssignment(fighters, assignment, availability)
         : [];
@@ -362,7 +373,7 @@ export default function PostCycleActions({
       const patientId = assignment && patientOf(assignment);
       if (patientId) {
         const name = fighterById.get(patientId)?.fighter_name ?? 'That fighter';
-        if (activeRows.has(patientId) || connectedVisits.includes(patientId)) issues.push(`${name} has an action of their own.`);
+        if (actingIds.has(patientId)) issues.push(`${name} has an action of their own.`);
         else if (patientsTaken.has(patientId)) issues.push(`${name} is already being taken to the Doc.`);
         patientsTaken.add(patientId);
       }
@@ -373,14 +384,14 @@ export default function PostCycleActions({
         }
         tacticsTaken.add(assignment.tacticsCardId);
       }
-      states.set(fighterId, {
+      states.set(key, {
         assignment,
         issues,
-        cost: assignment ? -assignmentCreditsDelta(assignment, fighterById.get(fighterId)!) : 0,
+        cost: assignment ? -assignmentCreditsDelta(assignment, fighterById.get(row.fighterId)!) : 0,
       });
     }
     return states;
-  }, [activeRows, connectedVisits, fighters, availability, fighterById]);
+  }, [activeRows, actingIds, fighters, availability, fighterById]);
 
   const pendingStates = [...rowStates.values()];
   const totalSpend = pendingStates.reduce((sum, s) => sum + Math.max(s.cost, 0), 0);
@@ -401,7 +412,7 @@ export default function PostCycleActions({
     pickedTerritories.reduce((sum, territory) => sum + territory.income, 0);
   const cannotAfford = totalSpend > gangCredits + collected;
   const readyToApply =
-    (pendingStates.length > 0 || connectedVisits.length > 0 || collecting) &&
+    (pendingStates.length > 0 || collecting) &&
     pendingStates.every((s) => s.assignment && s.issues.length === 0) &&
     !cannotAfford;
 
@@ -476,8 +487,43 @@ export default function PostCycleActions({
         const { [fighterId]: _removed, ...rest } = prev;
         return rest;
       }
-      return { ...prev, [fighterId]: { action: value as PostCycleActionId, injuryIds: [] } };
+      return { ...prev, [fighterId]: { fighterId, action: value as PostCycleActionId, injuryIds: [] } };
     });
+
+  const handleExtraChange = (fighterId: string, extra: ExtraActionId, taken: boolean) => {
+    const key = rowKey(fighterId, extra);
+    setRows((prev) => {
+      const { [key]: _removed, ...rest } = prev;
+      return taken ? { ...rest, [key]: { fighterId, extra, action: EXTRA_ACTIONS[extra].action, injuryIds: [] } } : rest;
+    });
+  };
+
+  /** Enhance Weapon's pickers, for the fighter's own action or Master of the Forge. */
+  const enhanceWeaponPickers = (fighter: FighterProps, key: string) => (
+    <>
+      <Combobox
+        options={fighter.weapons.map((weapon) => ({
+          value: weapon.fighter_weapon_id,
+          label: weapon.weapon_name,
+        }))}
+        value={rows[key]?.weaponId ?? ''}
+        onValueChange={(id) => setRow(key, { weaponId: id || undefined })}
+        placeholder="Weapon to enhance"
+        clearable
+        disabled={!canEdit || applying}
+      />
+      <Combobox
+        options={upgrades
+          .filter((upgrade) => upgrade.equipment_id === ENHANCE_WEAPON_EQUIPMENT_ID)
+          .map((upgrade) => ({ value: upgrade.id, label: upgrade.effect_name }))}
+        value={rows[key]?.upgradeId ?? ''}
+        onValueChange={(id) => setRow(key, { upgradeId: id || undefined })}
+        placeholder="Upgrade"
+        clearable
+        disabled={!canEdit || applying}
+      />
+    </>
+  );
 
   const unavailableReason = (fighter: FighterProps, actionId: PostCycleActionId) => {
     const { maxFighters } = POST_CYCLE_ACTIONS[actionId];
@@ -527,7 +573,7 @@ export default function PostCycleActions({
     candidates
       .filter((f) => f.id !== performerId)
       .map((f) => {
-        const reason = hasOwnAction(f.id) ? 'has an action' : null;
+        const reason = actingIds.has(f.id) ? 'has an action' : null;
         return {
           value: f.id,
           label: reason ? (
@@ -563,7 +609,7 @@ export default function PostCycleActions({
     if (!assignment) return null;
     if (assignment.action === 'train') return `+${TRAIN_XP} XP`;
     if (assignment.action === 'visit_trading_post') {
-      return `+${tradePointsText(tradingPostTradePoints(fighterById.get(assignment.fighterId)!))}`;
+      return `+${tradePointsText(tradingPostTradePoints(fighterById.get(assignment.fighterId)!, assignment.extra))}`;
     }
     if (assignment.action === 'develop_tactics') return rows[assignment.fighterId]?.tacticsCard?.name ?? null;
     if (assignment.action === 'suit_evolution') {
@@ -616,15 +662,7 @@ export default function PostCycleActions({
    * A failure does not stop the rest; its row keeps its pick and shows why.
    */
   const handleApply = async () => {
-    const queue = actors.flatMap((f): PostCycleAssignment[] => {
-      const assignment = rowStates.get(f.id)?.assignment;
-      return [
-        ...(assignment ? [assignment] : []),
-        ...(connectedVisits.includes(f.id)
-          ? [{ fighterId: f.id, action: 'visit_trading_post', connected: true } as const]
-          : []),
-      ];
-    });
+    const queue = pendingStates.flatMap((state) => state.assignment ?? []);
     if (applying || (queue.length === 0 && !collecting)) return;
 
     setApplying(true);
@@ -660,7 +698,7 @@ export default function PostCycleActions({
 
     for (const [i, result] of sequence.actions.entries()) {
       const assignment = queue[i];
-      const { fighterId } = assignment;
+      const key = rowKey(assignment.fighterId, assignment.extra);
 
       // skipRatingUpdate: the authoritative rating arrives with the gang below.
       for (const change of result.outcome?.changes ?? []) {
@@ -673,15 +711,13 @@ export default function PostCycleActions({
 
       if (!result.success) {
         failed++;
-        setFailures((prev) => ({ ...prev, [fighterId]: result.error || 'The action failed.' }));
+        setFailures((prev) => ({ ...prev, [key]: result.error || 'The action failed.' }));
       }
 
       // A partial failure still spent the action, so its row is cleared too.
-      if (result.landed && 'connected' in assignment) {
-        setConnectedIds((prev) => prev.filter((id) => id !== fighterId));
-      } else if (result.landed) {
+      if (result.landed) {
         setRows((prev) => {
-          const { [fighterId]: _done, ...rest } = prev;
+          const { [key]: _done, ...rest } = prev;
           return rest;
         });
       }
@@ -760,21 +796,20 @@ export default function PostCycleActions({
             <ul>
               {actors.map((fighter) => {
                 const row = rows[fighter.id];
-                const state = rowStates.get(fighter.id);
-                const assignment = state?.assignment ?? null;
-                const connected = connectedVisits.includes(fighter.id);
-                const effect = (
-                  <>
-                    <span className="block">{effectOf(assignment)}</span>
-                    {connected && <span className="block">+{tradePointsText(CONNECTED_TRADE_POINTS)}</span>}
-                  </>
-                );
-                const rowIssues = state?.issues ?? [];
+                const extras = extraActionsFor(fighter, availability);
+                const keys = rowKeysOf(fighter, availability);
+                const states = keys.flatMap((key) => rowStates.get(key) ?? []);
+                const effect = states.map((state, i) => (
+                  <span key={i} className="block">
+                    {effectOf(state.assignment)}
+                  </span>
+                ));
+                const rowIssues = states.flatMap((state) => state.issues);
                 const target = row?.targetFighterId
                   ? fighterById.get(row.targetFighterId)
                   : undefined;
                 // Shown even once the row is cleared, for an action that partly applied.
-                const failure = failures[fighter.id];
+                const rowFailures = keys.flatMap((key) => failures[key] ?? []);
                 // Suit Evolution: a Combobox per pick, plus an empty one while the Kill Count covers another.
                 const evolutionCount = row?.evolutions?.length ?? 0;
                 const evolutionSlots = Math.max(
@@ -804,7 +839,7 @@ export default function PostCycleActions({
                           )})`}
                         </div>
                       </div>
-                      {effect && <span className="md:hidden max-w-[50%] text-right text-sm">{effect}</span>}
+                      {effect.length > 0 && <span className="md:hidden max-w-[50%] text-right text-sm">{effect}</span>}
                     </div>
 
                     <div className="space-y-2 min-w-0">
@@ -937,31 +972,7 @@ export default function PostCycleActions({
                         </Button>
                       )}
 
-                      {row?.action === 'enhance_weapon' && (
-                        <>
-                          <Combobox
-                            options={fighter.weapons.map((weapon) => ({
-                              value: weapon.fighter_weapon_id,
-                              label: weapon.weapon_name,
-                            }))}
-                            value={row.weaponId ?? ''}
-                            onValueChange={(id) => setRow(fighter.id, { weaponId: id || undefined })}
-                            placeholder="Weapon to enhance"
-                            clearable
-                            disabled={!canEdit || applying}
-                          />
-                          <Combobox
-                            options={upgrades
-                              .filter((upgrade) => upgrade.equipment_id === ENHANCE_WEAPON_EQUIPMENT_ID)
-                              .map((upgrade) => ({ value: upgrade.id, label: upgrade.effect_name }))}
-                            value={row.upgradeId ?? ''}
-                            onValueChange={(id) => setRow(fighter.id, { upgradeId: id || undefined })}
-                            placeholder="Upgrade"
-                            clearable
-                            disabled={!canEdit || applying}
-                          />
-                        </>
-                      )}
+                      {row?.action === 'enhance_weapon' && enhanceWeaponPickers(fighter, fighter.id)}
 
                       {row?.action === 'suit_evolution' &&
                         Array.from({ length: evolutionSlots }, (_, index) => (
@@ -988,26 +999,29 @@ export default function PostCycleActions({
                         </Button>
                       )}
 
-                      {canMakeConnectedVisit(fighter) && (
-                        <div className="flex items-center space-x-2">
-                          <Checkbox
-                            id={`connected-${fighter.id}`}
-                            checked={connected}
-                            onCheckedChange={(checked) =>
-                              setConnectedIds((prev) =>
-                                checked === true ? [...prev, fighter.id] : prev.filter((id) => id !== fighter.id)
-                              )
-                            }
-                            disabled={!canEdit || applying || beingFitted.has(fighter.id)}
-                          />
-                          <label htmlFor={`connected-${fighter.id}`} className="text-sm font-medium cursor-pointer">
-                            Connected: Visit Trading Post
-                          </label>
-                        </div>
-                      )}
+                      {extras.map((extra) => {
+                        const key = rowKey(fighter.id, extra);
+                        const { label, action } = EXTRA_ACTIONS[extra];
+                        return (
+                          <div key={extra} className="space-y-2">
+                            <div className="flex items-center space-x-2">
+                              <Checkbox
+                                id={key}
+                                checked={rows[key] !== undefined}
+                                onCheckedChange={(checked) => handleExtraChange(fighter.id, extra, checked === true)}
+                                disabled={!canEdit || applying || beingFitted.has(fighter.id)}
+                              />
+                              <label htmlFor={key} className="text-sm font-medium cursor-pointer">
+                                {label}: {POST_CYCLE_ACTIONS[action].label}
+                              </label>
+                            </div>
+                            {rows[key]?.action === 'enhance_weapon' && enhanceWeaponPickers(fighter, key)}
+                          </div>
+                        );
+                      })}
 
-                      {[...rowIssues, ...(failure ? [failure] : [])].map((message) => (
-                        <p key={message} className="text-xs text-red-600">
+                      {[...rowIssues, ...rowFailures].map((message, i) => (
+                        <p key={i} className="text-xs text-red-600">
                           {message}
                         </p>
                       ))}
