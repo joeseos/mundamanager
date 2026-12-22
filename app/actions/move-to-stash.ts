@@ -10,7 +10,6 @@ import { logEquipmentAction } from './logs/equipment-logs';
 import { fighterCostTarget, FighterCostTarget, FighterStatus, RATING_STATUS_COLUMNS, vehicleCostTarget } from '@/utils/fighter-status';
 import { syncSubtypeGrants } from '@/utils/fighter-subtype-grants';
 import { invalidateBeastOwnerCache } from '@/utils/exotic-beasts';
-import { isBeastWargear } from '@/types/equipment';
 import { grantedEquipment } from '@/utils/equipment-grants';
 
 interface MoveToStashParams {
@@ -60,7 +59,7 @@ export async function moveEquipmentToStash(params: MoveToStashParams): Promise<M
         original_cost,
         is_master_crafted,
         fighter_skill_id,
-        equipment:equipment_id (equipment_category)
+        granted_fighters:fighter_exotic_beasts!fk_fighter_equipment_cascade (fighter_pet_id)
       `)
       .eq('id', params.fighter_equipment_id)
       .single();
@@ -195,7 +194,7 @@ export async function moveEquipmentToStash(params: MoveToStashParams): Promise<M
       }
     }
 
-    const grantsBeast = isBeastWargear((equipmentData.equipment as any)?.equipment_category);
+    const grantsBeast = equipmentData.granted_fighters.length > 0;
 
     // Query beast equipment cost before clearing ownership (only for beast-granting equipment)
     let beastEquipmentCost = 0;

@@ -198,6 +198,8 @@ export interface CustomEquipment {
   updated_at?: string | null;
   is_consumable?: boolean | null;
   edition_slug?: string | null;
+  /** Beast wargear only: the custom fighter type it creates when bought for a fighter. */
+  beast_custom_fighter_type_id?: string | null;
 }
 
 /**

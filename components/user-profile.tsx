@@ -254,6 +254,7 @@ export default function UserProfile({ profile, gangs, campaigns, customAssets, c
               {editionAssets.equipment.length > 0 && (
                 <CustomiseEquipment
                   initialEquipment={editionAssets.equipment}
+                  customFighterTypes={editionAssets.fighters}
                   {...assetProps}
                 />
               )}
@@ -262,6 +263,7 @@ export default function UserProfile({ profile, gangs, campaigns, customAssets, c
               {editionAssets.fighters.length > 0 && (
                 <CustomiseFighters
                   initialFighters={editionAssets.fighters}
+                  customEquipment={editionAssets.equipment}
                   {...assetProps}
                 />
               )}

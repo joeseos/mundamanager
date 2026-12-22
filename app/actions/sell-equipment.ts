@@ -71,7 +71,7 @@ export async function sellEquipmentFromFighter(params: SellEquipmentParams): Pro
         purchase_cost,
         cost_resource,
         fighter_skill_id,
-        equipment:equipment_id (equipment_category)
+        granted_fighters:fighter_exotic_beasts!fk_fighter_equipment_cascade (fighter_pet_id)
       `)
       .eq('id', params.fighter_equipment_id)
       .single();
@@ -170,7 +170,7 @@ export async function sellEquipmentFromFighter(params: SellEquipmentParams): Pro
       .select('id, type_specific_data')
       .eq('fighter_equipment_id', params.fighter_equipment_id);
 
-    const grantsBeast = isBeastWargear((equipmentData.equipment as any)?.equipment_category);
+    const grantsBeast = equipmentData.granted_fighters.length > 0;
 
     // Query beast equipment cost before deletion (cascade may delete beast data)
     let beastEquipmentCost = 0;
@@ -358,7 +358,7 @@ export async function sellEquipmentFromStash(params: StashSellParams): Promise<S
 
     const { data: row, error: fetchErr } = await supabase
       .from('fighter_equipment')
-      .select(`id, gang_id, gang_stash, purchase_cost, cost_resource, equipment:equipment_id (equipment_category), ${GRANTED_FIGHTERS_COLUMNS}`)
+      .select(`id, gang_id, gang_stash, purchase_cost, cost_resource, equipment:equipment_id (equipment_category), custom_equipment:custom_equipment_id (equipment_category), ${GRANTED_FIGHTERS_COLUMNS}`)
       .eq('id', params.stash_id)
       .single();
     if (fetchErr || !row) return { success: false, error: 'Stash item not found' };
@@ -367,7 +367,7 @@ export async function sellEquipmentFromStash(params: StashSellParams): Promise<S
       return { success: false, error: EQUIPMENT_LOCKED_IN_TRADE };
     }
 
-    const equipmentCategory = (row as any).equipment?.equipment_category;
+    const equipmentCategory = ((row as any).equipment ?? (row as any).custom_equipment)?.equipment_category;
     const isResourcePurchaseStash = row.cost_resource && (row.cost_resource as any).name;
     const sellValue = isResourcePurchaseStash ? 0 : Math.floor(params.manual_cost || 0);
     // Includes the equipment it granted, which the delete cascades to

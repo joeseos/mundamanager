@@ -19,17 +19,21 @@ import { renderDescriptionTooltip } from '@/components/ui/tooltip-renderers';
 import Modal from '@/components/ui/modal';
 import { Textarea } from '@/components/ui/textarea';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createCustomFighter, deleteCustomFighter, updateCustomFighter } from '@/app/actions/customise/custom-fighters';
+import { createCustomFighter, deleteCustomFighter, updateCustomFighter, type BeastEquipmentData, type CreateCustomFighterData } from '@/app/actions/customise/custom-fighters';
 import { DESCRIPTION_MAX_LENGTH } from '@/app/actions/customise/custom-constants';
 import { ShareCustomFighterModal } from '@/components/customise/custom-shared';
 import { getSkillSetGroupLabel, getSkillSetRank } from '@/utils/skillSetRank';
 import type { UserCampaign } from '@/types/campaign';
-import type { EquipmentListItem } from '@/types/equipment';
+import type { CustomEquipment, EquipmentListItem } from '@/types/equipment';
+import { AvailabilityPicker, combineAvailability, parseAvailability } from '@/components/ui/availability-picker';
+import { isValidTradePoints } from '@/utils/campaigns/resources';
 import {
   EDITION_N23,
   allowsMultipleSubtypes,
+  beastSubtypeName,
   hasSaveCharacteristic,
   hasStartingXp,
+  hasTradePoints,
   hasVehicles,
   sameEditionForDisplay,
 } from '@/types/edition';
@@ -39,6 +43,8 @@ import { formatFighterSubtypeDisplay } from '@/utils/fighterSubtypeDisplay';
 interface CustomiseFightersProps {
   className?: string;
   initialFighters: CustomFighterType[];
+  /** The same user's equipment, to find what a beast is bought as. */
+  customEquipment: CustomEquipment[];
   userId?: string;
   userCampaigns?: UserCampaign[];
   readOnly?: boolean;
@@ -115,16 +121,56 @@ interface FighterSubtype {
 }
 
 const NO_GANG_TYPES: GangType[] = [];
+const NEW_BEAST_AVAILABILITY = { letter: 'C', number: 6, trade_points: '0' };
 const NO_FIGHTER_SUBTYPES: FighterSubtype[] = [];
 const NO_SKILL_TYPES: SkillTypeItem[] = [];
 const NO_EQUIPMENT: EquipmentListItem[] = [];
 const NO_SKILLS: Array<{ id: string; skill_name: string }> = [];
 
-export function CustomiseFighters({ className, initialFighters, userId, userCampaigns = [], readOnly = false, editionSlug }: CustomiseFightersProps) {
+/** What createCustomFighter needs to copy a fighter type into the user's own. */
+export const customFighterCopyData = (source: CustomFighterType): CreateCustomFighterData => ({
+  fighter_type: source.fighter_type,
+  cost: source.cost,
+  movement: source.movement,
+  weapon_skill: source.weapon_skill,
+  ballistic_skill: source.ballistic_skill,
+  strength: source.strength,
+  toughness: source.toughness,
+  wounds: source.wounds,
+  initiative: source.initiative,
+  attacks: source.attacks,
+  leadership: source.leadership,
+  cool: source.cool,
+  willpower: source.willpower,
+  intelligence: source.intelligence,
+  save: source.save ?? null,
+  // ?? 0 here would turn a copied N/A into "starts at 0 XP", which is a
+  // different fighter. The copy mirrors the source.
+  starting_xp: source.starting_xp ?? null,
+  is_vehicle: source.is_vehicle ?? false,
+  special_rules: source.special_rules || [],
+  free_skill: source.free_skill || false,
+  gang_type: source.gang_type || '',
+  gang_type_id: source.custom_gang_type_id ? undefined : (source.gang_type_id || ''),
+  custom_gang_type_id: source.custom_gang_type_id || undefined,
+  fighter_subtypes: source.fighter_subtypes || [],
+  skill_access: source.skill_access || [],
+  default_skills: source.default_skills?.map(skill => skill.skill_id) || [],
+  default_equipment: source.default_equipment?.map(eq => eq.equipment_id) || [],
+  equipment_list: source.equipment_list?.map(eq => eq.equipment_id) || [],
+  description: source.description,
+  // The copy keeps the source's edition: an N26 fighter has N26 stats, so
+  // re-badging it with whatever the tab shows would corrupt it.
+  edition_slug: source.edition_slug ?? EDITION_N23,
+});
+
+export function CustomiseFighters({ className, initialFighters, customEquipment, userId, userCampaigns = [], readOnly = false, editionSlug }: CustomiseFightersProps) {
   const showSave = hasSaveCharacteristic(editionSlug);
   const showStartingXp = hasStartingXp(editionSlug);
   const showVehicle = hasVehicles(editionSlug);
   const allowMultipleSubtypes = allowsMultipleSubtypes(editionSlug);
+  const showTradePoints = hasTradePoints(editionSlug);
+  const beastName = beastSubtypeName(editionSlug);
 
   const [fighters, setFighters] = useState<CustomFighterType[]>(initialFighters);
 
@@ -357,6 +403,9 @@ export function CustomiseFighters({ className, initialFighters, userId, userCamp
   const [freeSkill, setFreeSkill] = useState(false);
   const [description, setDescription] = useState<string | null>(null);
 
+  // How rare the equipment a new beast is bought as is
+  const [beastAvailability, setBeastAvailability] = useState(NEW_BEAST_AVAILABILITY);
+
   // Skill access state
   const [skillAccess, setSkillAccess] = useState<{
     skill_type_id: string;
@@ -381,6 +430,24 @@ export function CustomiseFighters({ className, initialFighters, userId, userCamp
   // Crew fighters get simplified stats. 'Crew' is an N23-only subtype — N26 makes
   // vehicles fighter types instead, so this is false there by construction.
   const isCrew = selectedFighterSubtypes.includes('Crew');
+
+  // A beast is bought as custom equipment, which saving creates unless it already has some
+  const isBeastType = (subtypes: string[]) => subtypes.includes(beastName);
+  const equipmentOf = (fighterId?: string) =>
+    fighterId ? customEquipment.filter(item => item.beast_custom_fighter_type_id === fighterId) : [];
+  const beastEquipmentData = (name: string | null, price: number | null): BeastEquipmentData => ({
+    equipment_name: name,
+    cost: price,
+    equipment_type: 'wargear',
+    availability: showTradePoints ? null : combineAvailability(beastAvailability.letter, beastAvailability.number),
+    trade_points: showTradePoints ? beastAvailability.trade_points.trim().toUpperCase() : '0',
+  });
+
+  const hasBeastTradePoints = () => {
+    if (!showTradePoints || isValidTradePoints(beastAvailability.trade_points)) return true;
+    toast.error('Trade Points must be a number or E');
+    return false;
+  };
 
   // Dropdown data for the Add and Edit modals. staleTime 0 on the lists that include
   // the user's custom items: the other Customise sections change those without invalidating.
@@ -608,6 +675,7 @@ export function CustomiseFighters({ className, initialFighters, userId, userCamp
     setCost('');
     setSelectedGangType('');
     setSelectedFighterSubtypes([]);
+    setBeastAvailability(NEW_BEAST_AVAILABILITY);
     setMovement('');
     setWeaponSkill('');
     setBallisticSkill('');
@@ -705,6 +773,10 @@ export function CustomiseFighters({ className, initialFighters, userId, userCamp
 
   const handleCopy = (fighter: CustomFighterType) => {
     setCopyModalData(fighter);
+    const [source] = equipmentOf(fighter.id);
+    setBeastAvailability(source
+      ? { ...parseAvailability(source.availability || 'C'), trade_points: source.trade_points ?? '0' }
+      : NEW_BEAST_AVAILABILITY);
   };
 
   const handleShare = (fighter: CustomFighterType) => {
@@ -729,43 +801,22 @@ export function CustomiseFighters({ className, initialFighters, userId, userCamp
 
   const handleCopyModalConfirm = async () => {
     if (!copyModalData) return false;
+    if (isBeastType(copyModalData.fighter_subtypes) && !hasBeastTradePoints()) return false;
 
     try {
-      // Create a copy of the fighter with new user_id
-      const newFighter = {
-        fighter_type: copyModalData.fighter_type,
-        cost: copyModalData.cost,
-        movement: copyModalData.movement,
-        weapon_skill: copyModalData.weapon_skill,
-        ballistic_skill: copyModalData.ballistic_skill,
-        strength: copyModalData.strength,
-        toughness: copyModalData.toughness,
-        wounds: copyModalData.wounds,
-        initiative: copyModalData.initiative,
-        attacks: copyModalData.attacks,
-        leadership: copyModalData.leadership,
-        cool: copyModalData.cool,
-        willpower: copyModalData.willpower,
-        intelligence: copyModalData.intelligence,
-        save: copyModalData.save ?? null,
-        // ?? 0 here would turn a copied N/A into "starts at 0 XP", which is a
-        // different fighter. The copy mirrors the source.
-        starting_xp: copyModalData.starting_xp ?? null,
-        is_vehicle: copyModalData.is_vehicle ?? false,
-        special_rules: copyModalData.special_rules || [],
-        free_skill: copyModalData.free_skill || false,
-        gang_type: copyModalData.gang_type || '',
-        gang_type_id: copyModalData.custom_gang_type_id ? undefined : (copyModalData.gang_type_id || ''),
-        custom_gang_type_id: copyModalData.custom_gang_type_id || undefined,
-        fighter_subtypes: copyModalData.fighter_subtypes || [],
-        skill_access: copyModalData.skill_access || [],
-        default_skills: copyModalData.default_skills?.map(skill => skill.skill_id) || [],
-        default_equipment: copyModalData.default_equipment?.map(eq => eq.equipment_id) || [],
-        equipment_list: copyModalData.equipment_list?.map(eq => eq.equipment_id) || [],
-        description: copyModalData.description,
-        // The copy keeps the source's edition: an N26 fighter has N26 stats, so
-        // re-badging it with whatever the tab shows would corrupt it.
-        edition_slug: copyModalData.edition_slug ?? EDITION_N23,
+      const [source] = equipmentOf(copyModalData.id);
+      const newFighter: CreateCustomFighterData = {
+        ...customFighterCopyData(copyModalData),
+        beast_equipment: isBeastType(copyModalData.fighter_subtypes)
+          ? {
+              ...beastEquipmentData(
+                source?.equipment_name ?? copyModalData.fighter_type,
+                source?.cost ?? copyModalData.cost
+              ),
+              description: source?.description,
+              is_consumable: source?.is_consumable ?? false,
+            }
+          : undefined,
       };
 
       if (readOnly) {
@@ -818,6 +869,9 @@ export function CustomiseFighters({ className, initialFighters, userId, userCamp
       return false;
     }
 
+    const createsEquipment = isBeastType(selectedFighterSubtypes) && equipmentOf(editModalData?.id).length === 0;
+    if (createsEquipment && !hasBeastTradePoints()) return false;
+
     const selectedGang = gangTypes.find(g => g.id === selectedGangType);
     const isCustomGangType = selectedGang?.is_custom === true;
 
@@ -855,6 +909,7 @@ export function CustomiseFighters({ className, initialFighters, userId, userCamp
       starting_xp: showStartingXp ? (startingXp === '' ? null : parseInt(startingXp)) : 0,
       is_vehicle: showVehicle ? isVehicle : false,
       edition_slug: editionSlug,
+      beast_equipment: createsEquipment ? beastEquipmentData(fighterType, parseInt(cost)) : undefined,
     };
 
     // Check if we're editing or creating
@@ -952,6 +1007,45 @@ export function CustomiseFighters({ className, initialFighters, userId, userCamp
           />
         )}
       </div>
+    );
+  };
+
+  const renderBeastAvailabilityField = () => showTradePoints ? (
+    <div>
+      <label className="block text-sm font-medium text-muted-foreground mb-1">
+        Trade Points *
+      </label>
+      <Input
+        type="text"
+        value={beastAvailability.trade_points}
+        onChange={(e) => setBeastAvailability(prev => ({ ...prev, trade_points: e.target.value }))}
+        placeholder="e.g. 2 or E"
+        className="w-full"
+      />
+    </div>
+  ) : (
+    <AvailabilityPicker
+      label="Availability *"
+      letter={beastAvailability.letter}
+      number={beastAvailability.number}
+      onLetterChange={(letter) => setBeastAvailability(prev => ({ ...prev, letter }))}
+      onNumberChange={(number) => setBeastAvailability(prev => ({ ...prev, number }))}
+    />
+  );
+
+  const renderBeastFields = () => {
+    if (!isBeastType(selectedFighterSubtypes)) return null;
+    const boughtAs = equipmentOf(editModalData?.id);
+
+    return (
+      <>
+        {boughtAs.length === 0 && renderBeastAvailabilityField()}
+        <p className="col-span-1 md:col-span-2 text-sm text-muted-foreground">
+          {boughtAs.length === 0
+            ? `${beastName} fighters are bought as equipment. Saving also creates that equipment, with this name and cost.`
+            : `Bought as equipment: ${boughtAs.map(item => `${item.equipment_name} (${item.cost ?? 0} credits)`).join(', ')}. Change the price on the equipment.`}
+        </p>
+      </>
     );
   };
 
@@ -1132,6 +1226,8 @@ export function CustomiseFighters({ className, initialFighters, userId, userCamp
                   />
                 </div>
               )}
+
+              {renderBeastFields()}
             </div>
 
             {/* Combat Stats */}
@@ -1697,8 +1793,10 @@ export function CustomiseFighters({ className, initialFighters, userId, userCamp
             <div className="space-y-4">
               <p>Do you want to copy the custom asset <strong>&quot;{copyModalData.fighter_type}&quot;</strong> into your own profile?</p>
               <p className="text-sm text-muted-foreground">
-                This will create a copy of the fighter in your custom fighters list.
+                This will create a copy of the fighter in your custom fighters list
+                {isBeastType(copyModalData.fighter_subtypes) && ', and of the equipment it is bought as'}.
               </p>
+              {isBeastType(copyModalData.fighter_subtypes) && renderBeastAvailabilityField()}
             </div>
           }
           onClose={() => setCopyModalData(null)}

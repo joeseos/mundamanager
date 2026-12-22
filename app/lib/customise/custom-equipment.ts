@@ -18,12 +18,18 @@ export async function getUserCustomEquipment(userId: string): Promise<CustomEqui
         }),
         where: (item, { eq }) => eq(item.user_id, userId),
         orderBy: (item, { asc }) => asc(item.equipment_name),
-        with: { editions: { columns: { slug: true } } },
+        with: {
+          editions: { columns: { slug: true } },
+          exotic_beasts: { columns: { custom_fighter_type_id: true } },
+        },
       });
 
-      return customEquipment.map(withEditionSlug);
+      return customEquipment.map(({ exotic_beasts, ...item }) => ({
+        ...withEditionSlug(item),
+        beast_custom_fighter_type_id: exotic_beasts[0]?.custom_fighter_type_id ?? null,
+      }));
     },
-    [`user-custom-equipment-v3-${userId}`],
+    [`user-custom-equipment-v4-${userId}`],
     {
       tags: [TAGS.customs(userId)],
       revalidate: false,
