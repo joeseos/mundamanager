@@ -17,6 +17,7 @@ import {
   type PortraitFormHandle,
   type PortraitFormState,
 } from '@/components/admin/admin-portrait-form';
+import { NameListInput } from '@/components/admin/name-list-input';
 
 enum OperationType {
   POST = 'POST',
@@ -70,81 +71,6 @@ const territoryCardOptions = [
     }))
   )
 ];
-
-/** Names typed in one at a time and shown as removable chips, kept in the order added. */
-function NameListInput({
-  label,
-  placeholder,
-  names,
-  onChange,
-}: {
-  label: string;
-  placeholder: string;
-  names: string[];
-  onChange: (names: string[]) => void;
-}) {
-  const [newName, setNewName] = useState('');
-
-  const handleAdd = () => {
-    const name = newName.trim();
-    if (!name) return;
-    if (names.some(existing => existing.toLowerCase() === name.toLowerCase())) {
-      toast.error(`${name} is already in the list`);
-      return;
-    }
-    onChange([...names, name]);
-    setNewName('');
-  };
-
-  return (
-    <div>
-      <label className="block text-sm font-medium text-muted-foreground mb-1">
-        {label}
-      </label>
-      <div className="flex gap-2 mb-2">
-        <Input
-          type="text"
-          value={newName}
-          onChange={(e) => setNewName(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              handleAdd();
-            }
-          }}
-          placeholder={placeholder}
-          className="flex-1"
-        />
-        <Button
-          onClick={handleAdd}
-          variant="outline"
-          size="sm"
-          disabled={!newName.trim()}
-        >
-          Add
-        </Button>
-      </div>
-      {names.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {names.map((name, idx) => (
-            <div
-              key={name}
-              className="flex items-center gap-1 px-2 py-1 rounded-full text-sm bg-muted"
-            >
-              <span>{name}</span>
-              <button
-                onClick={() => onChange(names.filter((_, i) => i !== idx))}
-                className="hover:text-red-500 focus:outline-hidden"
-              >
-                <HiX className="h-4 w-4" />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 const EMPTY_PORTRAIT_STATE: PortraitFormState = {
   canSave: false,

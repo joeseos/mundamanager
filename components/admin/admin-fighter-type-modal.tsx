@@ -11,10 +11,15 @@ import { LuTrash2 } from "react-icons/lu";
 import { FighterType } from "@/types/fighter";
 import { GangType } from "@/types/gang";
 import { Equipment } from '@/types/equipment';
-import { getSkillSetGroupLabel, getSkillSetRank } from "@/utils/skillSetRank";
 import { compareEquipmentCategories } from "@/utils/getEquipmentCategoryRank";
 import { AdminFighterEquipmentSelection, EquipmentSelection, guiToDataModel, dataModelToGui } from "@/components/admin/admin-fighter-equipment-selection";
-import { CountLimitsEditor, GangScope, GangScopeSelects, formatGangScope, gangScopeKey } from "@/components/admin/gang-scope-options";
+import { CountLimitsEditor, GangScope } from "@/components/admin/gang-scope-options";
+import { NameListInput } from "@/components/admin/name-list-input";
+import { SelectChipList } from "@/components/admin/select-chip-list";
+import { SkillSetSelect } from "@/components/admin/skill-set-select";
+import { FighterTypeAdjustedCostsEditor, FighterTypeEquipmentDiscount } from "@/components/admin/fighter-type-adjusted-costs-editor";
+import { FighterTypeAvailabilityEditor } from "@/components/admin/fighter-type-availability-editor";
+import { FighterTypeGangCost, FighterTypeGangCostsEditor } from "@/components/admin/fighter-type-gang-costs-editor";
 import { CountLimit, FighterTypeGrant } from "@/types/fighter-type";
 import { EditionSelect, useEditions } from '@/components/edition-select';
 import { hasAlignment, hasSaveCharacteristic, allowsMultipleSubtypes, hasStartingXp, hasVehicles } from '@/types/edition';
@@ -65,12 +70,6 @@ interface FighterTypeCombo {
 interface VariantOption {
   id: string;
   label: string;
-}
-
-interface FighterTypeGangCost {
-  gang_type_id: string;
-  adjusted_cost: number;
-  gang_affiliation_id?: string | null;
 }
 
 interface GangAffiliation {
@@ -133,11 +132,6 @@ const toNumber = (value: string) => value === '' ? null : parseInt(value);
 const inEdition = <T extends { edition_id?: string | null }>(list: T[], editionId: string) =>
   editionId ? list.filter(item => item.edition_id === editionId) : list;
 
-// Omits excluded, as fighter_type_availability_scope_uidx does, so a grant and a deny for one
-// scope collide.
-const availabilityKey = (rule: FighterTypeGrant) =>
-  `${rule.fighter_type_id ?? ''}|${rule.fighter_subtype ?? ''}|${gangScopeKey(rule)}`;
-
 /**
  * Add and Edit Fighter Type. Edit first picks an existing fighter type and
  * loads it into the form; Add starts from a blank form. Both save every field.
@@ -170,7 +164,6 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
   const [stats, setStats] = useState(EMPTY_STATS);
   const [flags, setFlags] = useState(NO_FLAGS);
   const [specialRules, setSpecialRules] = useState<string[]>([]);
-  const [newSpecialRule, setNewSpecialRule] = useState('');
 
   const [selectedSkillType, setSelectedSkillType] = useState('');
   const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
@@ -179,20 +172,10 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
 
   const [selectedEquipment, setSelectedEquipment] = useState<string[]>([]);
   const [equipmentListSelections, setEquipmentListSelections] = useState<string[]>([]);
-  const [equipmentDiscounts, setEquipmentDiscounts] = useState<{
-    equipment_id: string;
-    adjusted_cost: number;
-  }[]>([]);
-  const [selectedAdjustedCostEquipment, setSelectedAdjustedCostEquipment] = useState('');
-  const [adjustedCostAmount, setAdjustedCostAmount] = useState('');
-  const [showAdjustedCostDialog, setShowAdjustedCostDialog] = useState(false);
+  const [equipmentDiscounts, setEquipmentDiscounts] = useState<FighterTypeEquipmentDiscount[]>([]);
   const [equipmentSelection, setEquipmentSelection] = useState<EquipmentSelection>({});
 
   const [gangTypeCosts, setGangTypeCosts] = useState<FighterTypeGangCost[]>([]);
-  const [showGangCostDialog, setShowGangCostDialog] = useState(false);
-  const [selectedGangTypeForCost, setSelectedGangTypeForCost] = useState('');
-  const [selectedGangAffiliationForCost, setSelectedGangAffiliationForCost] = useState('');
-  const [gangAdjustedCost, setGangAdjustedCost] = useState('');
 
   // Edit: null until the fighter type's rules have loaded, so a failed load submits no key and
   // the save leaves the existing rows alone rather than deleting them. Add: nothing to load.
@@ -200,13 +183,6 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
   // The subtypes as stored, which is what the save scopes blanket rules to. Kept apart from
   // selectedFighterSubtypes so a subtype ticked but not yet saved cannot be given a rule.
   const [savedFighterSubtypes, setSavedFighterSubtypes] = useState<string[]>([]);
-  const [showAvailabilityDialog, setShowAvailabilityDialog] = useState(false);
-  const [ruleTarget, setRuleTarget] = useState<'type' | 'subtype'>('type');
-  const [ruleFighterSubtype, setRuleFighterSubtype] = useState('');
-  const [ruleGangType, setRuleGangType] = useState('');
-  const [ruleGangOrigin, setRuleGangOrigin] = useState('');
-  const [ruleGangSubtype, setRuleGangSubtype] = useState('');
-  const [ruleExcluded, setRuleExcluded] = useState(false);
 
   // Like availability: null until loaded, so a failed load leaves the stored limits alone.
   const [countLimits, setCountLimits] = useState<CountLimit[] | null>(isEdit ? null : []);
@@ -349,26 +325,6 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
   const filteredSkillTypes = useMemo(() => inEdition(skillTypes, editionId), [skillTypes, editionId]);
 
   const filteredEquipment = useMemo(() => inEdition(equipment, editionId), [equipment, editionId]);
-
-  // Not useMemo: the react-hooks lint can't prove getSkillSetRank's table unmutated, and a
-  // few dozen skill sets are cheap to group on each render
-  const skillSetRank = getSkillSetRank(editionSlug);
-  const groupedSkillTypes = Object.entries(
-    [...filteredSkillTypes]
-      .sort((a, b) => {
-        const rankA = skillSetRank[a.skill_type.toLowerCase()] ?? Infinity;
-        const rankB = skillSetRank[b.skill_type.toLowerCase()] ?? Infinity;
-        return rankA - rankB;
-      })
-      .reduce((groups, type) => {
-        const rank = skillSetRank[type.skill_type.toLowerCase()] ?? Infinity;
-        const groupLabel = getSkillSetGroupLabel(rank);
-
-        if (!groups[groupLabel]) groups[groupLabel] = [];
-        groups[groupLabel].push(type);
-        return groups;
-      }, {} as Record<string, SkillType[]>)
-  );
 
   const { data: fighterTypes = [] } = useQuery<FighterType[]>({
     queryKey: ['admin-fighter-types', gangTypeId],
@@ -534,9 +490,6 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
       setSelectedEquipment(prev => prev.filter(id => equipmentIds.has(id)));
       setEquipmentListSelections(prev => prev.filter(id => equipmentIds.has(id)));
       setEquipmentDiscounts(prev => prev.filter(d => equipmentIds.has(d.equipment_id)));
-      if (selectedAdjustedCostEquipment && !equipmentIds.has(selectedAdjustedCostEquipment)) {
-        setSelectedAdjustedCostEquipment('');
-      }
     }
 
     if (selectedSkillType) {
@@ -578,7 +531,6 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
     // A stored null starting XP is N/A, so it must not load as 0
     setStartingXp(data.starting_xp?.toString() ?? '');
     setSpecialRules(data.special_rules || []);
-    setNewSpecialRule('');
     setFlags(Object.fromEntries(FLAGS.map(flag => [flag.key, !!data[flag.key]])) as Record<FlagKey, boolean>);
     setAlignment(data.alignment || '');
     setSelectedEquipment(data.default_equipment || []);
@@ -652,94 +604,6 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
     if (defaultOption) {
       void handleVariantChange(defaultOption.id);
     }
-  };
-
-  const handleAddSpecialRule = () => {
-    const rule = newSpecialRule.trim();
-    if (rule && !specialRules.includes(rule)) {
-      setSpecialRules(prev => [...prev, rule]);
-    }
-    setNewSpecialRule('');
-  };
-
-  const handleAddAdjustedCost = () => {
-    if (!selectedAdjustedCostEquipment || !adjustedCostAmount) {
-      toast.error('Please select equipment and enter an adjusted cost');
-      return false;
-    }
-
-    const cost = parseInt(adjustedCostAmount);
-    if (isNaN(cost) || cost < 0) {
-      toast.error('Please enter a valid cost (must be 0 or greater)');
-      return false;
-    }
-
-    setEquipmentDiscounts(prev => [
-      ...prev,
-      { equipment_id: selectedAdjustedCostEquipment, adjusted_cost: cost },
-    ]);
-  };
-
-  const closeGangCostDialog = () => {
-    setShowGangCostDialog(false);
-    setSelectedGangTypeForCost('');
-    setSelectedGangAffiliationForCost('');
-    setGangAdjustedCost('');
-  };
-
-  const handleAddGangCost = () => {
-    const cost = parseInt(gangAdjustedCost);
-    if (!selectedGangTypeForCost || isNaN(cost) || cost < 0) {
-      toast.error('Please select a gang type and enter a cost of 0 or more');
-      return false;
-    }
-
-    const newGangCost: FighterTypeGangCost = {
-      gang_type_id: selectedGangTypeForCost,
-      adjusted_cost: cost,
-      gang_affiliation_id: selectedGangAffiliationForCost || null
-    };
-
-    // One cost per gang type and affiliation: a repeat replaces the earlier one
-    setGangTypeCosts(prev => [
-      ...prev.filter(item => !(
-        item.gang_type_id === newGangCost.gang_type_id &&
-        (item.gang_affiliation_id ?? null) === newGangCost.gang_affiliation_id
-      )),
-      newGangCost,
-    ]);
-    closeGangCostDialog();
-    return true;
-  };
-
-  const closeAvailabilityDialog = () => {
-    setShowAvailabilityDialog(false);
-    setRuleTarget('type');
-    setRuleFighterSubtype('');
-    setRuleGangType('');
-    setRuleGangOrigin('');
-    setRuleGangSubtype('');
-    setRuleExcluded(false);
-  };
-
-  const handleAddAvailabilityRule = () => {
-    // A type rule names this fighter type; the save fills in the id of a new one
-    const rule: FighterTypeGrant = {
-      fighter_type_id: ruleTarget === 'subtype' ? null : (selectedFighterTypeId || null),
-      fighter_subtype: ruleTarget === 'subtype' ? ruleFighterSubtype : null,
-      gang_type_id: ruleGangType || null,
-      gang_origin_id: ruleGangOrigin || null,
-      gang_subtype_id: ruleGangSubtype || null,
-      excluded: ruleTarget === 'subtype' ? true : ruleExcluded
-    };
-
-    if (availabilityRules.some(r => availabilityKey(r) === availabilityKey(rule))) {
-      toast.error('That combination is already on the list');
-      return false;
-    }
-
-    setAvailability(prev => [...(prev ?? []), rule]);
-    closeAvailabilityDialog();
   };
 
   const isCrew = selectedFighterSubtypes.includes('Crew');
@@ -1116,49 +980,13 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
                 ))}
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-1">
-                  Special Rules
-                </label>
-                <div className="flex space-x-2 mb-2">
-                  <Input
-                    type="text"
-                    value={newSpecialRule}
-                    onChange={(e) => setNewSpecialRule(e.target.value)}
-                    placeholder="Add a Special Rule"
-                    className="grow"
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddSpecialRule();
-                      }
-                    }}
-                  />
-                  <Button
-                    onClick={handleAddSpecialRule}
-                    type="button"
-                  >
-                    Add
-                  </Button>
-                </div>
-                <div className="flex flex-wrap gap-2 mt-2">
-                  {specialRules.map((rule) => (
-                    <div
-                      key={rule}
-                      className="bg-muted px-3 py-1 rounded-full flex items-center text-sm"
-                    >
-                      <span>{rule}</span>
-                      <button
-                        type="button"
-                        onClick={() => setSpecialRules(prev => prev.filter(r => r !== rule))}
-                        className="ml-2 text-muted-foreground hover:text-foreground focus:outline-hidden"
-                      >
-                        <HiX className="h-4 w-4" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <NameListInput
+                key={`special-rules-${selectedFighterTypeId}`}
+                label="Special Rules"
+                placeholder="Add a Special Rule"
+                names={specialRules}
+                onChange={setSpecialRules}
+              />
 
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
                 {FLAGS.filter(flag => flag.key !== 'is_vehicle' || hasVehicles(editionSlug)).map(flag => (
@@ -1183,65 +1011,20 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
                   Default Skills
                 </label>
                 <div className="space-y-2">
-                  <select
+                  <SkillSetSelect
+                    skillTypes={filteredSkillTypes}
+                    editionSlug={editionSlug}
                     value={selectedSkillType}
-                    onChange={(e) => setSelectedSkillType(e.target.value)}
-                    className="w-full p-2 border rounded-md"
-                  >
-                    <option value="">Select a skill set</option>
-
-                    {groupedSkillTypes.map(([groupLabel, skillList]) => (
-                      <optgroup key={groupLabel} label={groupLabel}>
-                        {skillList.map((type) => (
-                          <option key={type.id} value={type.id}>
-                            {type.skill_type}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
-
-                  <select
-                    value=""
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      if (value && !selectedSkills.includes(value)) {
-                        setSelectedSkills([...selectedSkills, value]);
-                      }
-                    }}
-                    className="w-full p-2 border rounded-md"
+                    onChange={setSelectedSkillType}
+                  />
+                  <SelectChipList
+                    options={availableSkills.map(skill => ({ id: skill.id, label: skill.skill_name }))}
+                    value={selectedSkills}
+                    onChange={setSelectedSkills}
+                    labelOf={id => findSkill(id)?.skill_name}
+                    placeholder="Select a skill to add"
                     disabled={!selectedSkillType}
-                  >
-                    <option value="">Select a skill to add</option>
-                    {availableSkills.map((skill) => (
-                      <option key={skill.id} value={skill.id}>
-                        {skill.skill_name}
-                      </option>
-                    ))}
-                  </select>
-
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {selectedSkills.map((skillId) => {
-                      const skill = findSkill(skillId);
-                      if (!skill) return null;
-
-                      return (
-                        <div
-                          key={skill.id}
-                          className="flex items-center gap-1 px-2 py-1 rounded-full text-sm bg-muted"
-                        >
-                          <span>{skill.skill_name}</span>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedSkills(selectedSkills.filter(id => id !== skill.id))}
-                            className="hover:text-red-500 focus:outline-hidden"
-                          >
-                            <HiX className="h-4 w-4" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  />
                 </div>
               </div>
 
@@ -1303,20 +1086,14 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
                   </table>
                 </div>
                 <div className="flex items-center gap-2">
-                  <select
+                  <SkillSetSelect
+                    skillTypes={filteredSkillTypes.filter(st => !skillAccess.some(sa => sa.skill_type_id === st.id))}
+                    editionSlug={editionSlug}
                     value={skillTypeToAdd}
-                    onChange={e => setSkillTypeToAdd(e.target.value)}
+                    onChange={setSkillTypeToAdd}
+                    placeholder="Add Skill Set"
                     className="p-1 border rounded-sm"
-                  >
-                    <option value="">Add Skill Set</option>
-                    {filteredSkillTypes
-                      .filter(st => !skillAccess.some(sa => sa.skill_type_id === st.id))
-                      .map(st => (
-                        <option key={st.id} value={st.id}>
-                          {st.skill_type}
-                        </option>
-                      ))}
-                  </select>
+                  />
                   <Button
                     type="button"
                     onClick={() => {
@@ -1343,48 +1120,14 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
                 <label className="block text-sm font-medium text-muted-foreground mb-1">
                   Default Equipment
                 </label>
-                {/* Repeats are allowed: a fighter can start with two of the same item */}
-                <select
-                  value=""
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    if (value) {
-                      setSelectedEquipment([...selectedEquipment, value]);
-                    }
-                  }}
-                  className="w-full p-2 border rounded-md"
-                >
-                  <option value="">Select equipment to add</option>
-                  {filteredEquipment
-                    .map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.equipment_name}
-                      </option>
-                    ))}
-                </select>
-
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {selectedEquipment.map((equipId, index) => {
-                    const item = equipment.find(e => e.id === equipId);
-                    if (!item) return null;
-
-                    return (
-                      <div
-                        key={`${item.id}-${index}`}
-                        className="flex items-center gap-1 px-2 py-1 rounded-full text-sm bg-muted"
-                      >
-                        <span>{item.equipment_name}</span>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedEquipment(selectedEquipment.filter((_, i) => i !== index))}
-                          className="hover:text-red-500 focus:outline-hidden"
-                        >
-                          <HiX className="h-4 w-4" />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
+                <SelectChipList
+                  options={filteredEquipment.map(item => ({ id: item.id, label: item.equipment_name }))}
+                  value={selectedEquipment}
+                  onChange={setSelectedEquipment}
+                  labelOf={id => equipment.find(e => e.id === id)?.equipment_name}
+                  placeholder="Select equipment to add"
+                  allowRepeats
+                />
               </div>
 
               <div className="mt-2">
@@ -1459,352 +1202,32 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
                 </div>
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-1">
-                  Equipment Adjusted Costs
-                </label>
-                <Button
-                  onClick={() => setShowAdjustedCostDialog(true)}
-                  variant="outline"
-                  size="sm"
-                  className="mb-2"
-                  disabled={!gangTypeId}
-                >
-                  Add Equipment Adjusted Cost
-                </Button>
-                {!gangTypeId && (
-                  <p className="text-sm text-muted-foreground mb-2">
-                    Select a gang type to add equipment adjusted costs
-                  </p>
-                )}
+              <FighterTypeAdjustedCostsEditor
+                discounts={equipmentDiscounts}
+                onChange={setEquipmentDiscounts}
+                equipment={equipment}
+                selectEquipment={filteredEquipment}
+                disabled={!gangTypeId}
+              />
 
-                {equipmentDiscounts.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
-                    {equipmentDiscounts.map((adjusted_cost) => {
-                      const item = equipment.find(e => e.id === adjusted_cost.equipment_id);
-                      if (!item) return null;
-
-                      return (
-                        <div
-                          key={adjusted_cost.equipment_id}
-                          className="flex items-center gap-1 px-2 py-1 rounded-full text-sm bg-muted"
-                        >
-                          <span>{item.equipment_name} ({adjusted_cost.adjusted_cost} credits)</span>
-                          <button
-                            onClick={() => setEquipmentDiscounts(prev =>
-                              prev.filter(d => d.equipment_id !== adjusted_cost.equipment_id)
-                            )}
-                            className="hover:text-red-500 focus:outline-hidden"
-                          >
-                            <HiX className="h-4 w-4" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {showAdjustedCostDialog && (
-                  <Modal
-                    title="Equipment Adjusted Cost Menu"
-                    helper="Select equipment and enter an adjusted cost"
-                    width="sm"
-                    onClose={() => {
-                      setShowAdjustedCostDialog(false);
-                      setSelectedAdjustedCostEquipment("");
-                      setAdjustedCostAmount("");
-                    }}
-                    onConfirm={handleAddAdjustedCost}
-                    confirmText="Save Adjusted Cost"
-                    confirmDisabled={!selectedAdjustedCostEquipment || !adjustedCostAmount || parseInt(adjustedCostAmount) < 0}
-                  >
-                    <div className="space-y-4">
-                      <div>
-                        <label className="block text-sm font-medium mb-1">Equipment</label>
-                        <select
-                          value={selectedAdjustedCostEquipment}
-                          onChange={(e) => setSelectedAdjustedCostEquipment(e.target.value)}
-                          className="w-full p-2 border rounded-md"
-                        >
-                          <option value="">Select equipment</option>
-                          {filteredEquipment
-                            .filter(item => !equipmentDiscounts.some(
-                              adjusted_cost => adjusted_cost.equipment_id === item.id
-                            ))
-                            .map((item) => (
-                              <option key={item.id} value={item.id}>
-                                {item.equipment_name}
-                              </option>
-                            ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="block text-sm font-medium mb-1">Adjusted Cost (credits)</label>
-                        <Input
-                          type="number"
-                          value={adjustedCostAmount}
-                          onChange={(e) => setAdjustedCostAmount(e.target.value)}
-                          placeholder="Enter adjusted cost in credits"
-                          min="0"
-                          onKeyDown={(e) => {
-                            if (e.key === '-') {
-                              e.preventDefault();
-                            }
-                          }}
-                        />
-                      </div>
-                    </div>
-                  </Modal>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-1">
-                  Gang-Specific Costs
-                </label>
-                <Button
-                  onClick={() => setShowGangCostDialog(true)}
-                  variant="outline"
-                  size="sm"
-                  className="mb-2"
-                >
-                  Add Gang-Specific Cost
-                </Button>
-
-                {gangTypeCosts.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
-                    {gangTypeCosts.map((gangCost, index) => {
-                      const gangType = gangTypes.find(g => g.id === gangCost.gang_type_id);
-                      const affiliation = gangCost.gang_affiliation_id
-                        ? gangAffiliations.find(a => a.id === gangCost.gang_affiliation_id)
-                        : null;
-                      const gangLabel = gangType?.gang_type || 'Unknown Gang';
-
-                      return (
-                        <div
-                          key={`${gangCost.gang_type_id}-${gangCost.gang_affiliation_id || 'none'}`}
-                          className="flex items-center gap-1 px-2 py-1 rounded-full text-sm bg-muted"
-                        >
-                          <span>
-                            {affiliation ? `${gangLabel} (${affiliation.name})` : gangLabel} - {gangCost.adjusted_cost} credits
-                          </span>
-                          <button
-                            onClick={() => setGangTypeCosts(gangTypeCosts.filter((_, i) => i !== index))}
-                            className="hover:text-red-500 focus:outline-hidden"
-                          >
-                            <HiX className="h-4 w-4" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {showGangCostDialog && (
-                  <Modal
-                    title="Gang-Specific Cost"
-                    helper="Select a gang type, optionally select an affiliation, and enter an adjusted cost for this fighter"
-                    onClose={closeGangCostDialog}
-                    onConfirm={handleAddGangCost}
-                    confirmText="Save Cost"
-                    confirmDisabled={!selectedGangTypeForCost || !gangAdjustedCost}
-                  >
-                    <div className="space-y-4">
-                      <div>
-                        <label className="block text-sm font-medium mb-1">Gang Type *</label>
-                        <select
-                          value={selectedGangTypeForCost}
-                          onChange={(e) => setSelectedGangTypeForCost(e.target.value)}
-                          className="w-full p-2 border rounded-md"
-                        >
-                          <option value="">Select a gang type</option>
-                          {filteredGangTypes.map((gangType) => (
-                            <option key={gangType.id} value={gangType.id}>
-                              {gangType.gang_type}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="block text-sm font-medium mb-1">Gang Affiliation (Optional)</label>
-                        <select
-                          value={selectedGangAffiliationForCost}
-                          onChange={(e) => setSelectedGangAffiliationForCost(e.target.value)}
-                          className="w-full p-2 border rounded-md"
-                        >
-                          <option value="">None (applies to all gangs of this type)</option>
-                          {filteredGangAffiliations.map((affiliation) => (
-                            <option key={affiliation.id} value={affiliation.id}>
-                              {affiliation.name}
-                            </option>
-                          ))}
-                        </select>
-                        <p className="text-xs text-muted-foreground mt-1">
-                          If no affiliation is selected, this cost applies to all gangs of the selected type. If an affiliation is selected, this cost only applies to gangs with that specific affiliation.
-                        </p>
-                      </div>
-
-                      <div>
-                        <label className="block text-sm font-medium mb-1">Adjusted Cost (credits) *</label>
-                        <Input
-                          type="number"
-                          value={gangAdjustedCost}
-                          onChange={(e) => setGangAdjustedCost(e.target.value)}
-                          placeholder="Enter adjusted cost in credits"
-                          min="0"
-                          onKeyDown={(e) => {
-                            if (e.key === '-') {
-                              e.preventDefault();
-                            }
-                          }}
-                        />
-                      </div>
-                    </div>
-                  </Modal>
-                )}
-              </div>
-
-              {/* Gang Availability — fighter_type_availability grants and denies */}
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-1">
-                  Gang Availability
-                </label>
-                <Button
-                  onClick={() => setShowAvailabilityDialog(true)}
-                  variant="outline"
-                  size="sm"
-                  className="mb-2"
-                  disabled={availability === null}
-                >
-                  Add Rule
-                </Button>
-
-                {availabilityRules.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
-                    {availabilityRules.map((rule) => {
-                      const scope = formatGangScope(rule, gangScopeLists);
-                      const target = rule.fighter_subtype
-                        ? `Deny '${rule.fighter_subtype}'`
-                        : rule.excluded ? 'Deny' : 'Grant';
-
-                      return (
-                        <div
-                          key={availabilityKey(rule)}
-                          className="flex items-center gap-1 px-2 py-1 rounded-full text-sm bg-muted"
-                        >
-                          <span>{target} — {scope}</span>
-                          <button
-                            type="button"
-                            onClick={() => setAvailability(prev =>
-                              (prev ?? []).filter(r => availabilityKey(r) !== availabilityKey(rule))
-                            )}
-                            className="hover:text-red-500 focus:outline-hidden"
-                          >
-                            <HiX className="h-4 w-4" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {showAvailabilityDialog && (
-                  <Modal
-                    title="Gang Availability Rule"
-                    helper="Grants add this fighter type to gangs matching the scope. Denies remove it, but only from the gang's own gang type, and never a fighter another rule granted."
-                    onClose={closeAvailabilityDialog}
-                    onConfirm={handleAddAvailabilityRule}
-                    confirmText="Save Rule"
-                    confirmDisabled={
-                      // scope_chk: an all-null scope would apply to every gang in the game
-                      (!ruleGangType && !ruleGangOrigin && !ruleGangSubtype)
-                      || (ruleTarget === 'subtype' && !ruleFighterSubtype)
-                    }
-                    width="sm"
-                  >
-                    <div className="space-y-4">
-                      <div>
-                        <label className="block text-sm font-medium mb-1">Applies to</label>
-                        <select
-                          value={ruleTarget}
-                          onChange={(e) => {
-                            const next = e.target.value as 'type' | 'subtype';
-                            setRuleTarget(next);
-                            // target_chk: a subtype rule names no fighter to add, so it is a deny
-                            if (next === 'subtype') {
-                              setRuleExcluded(true);
-                            } else {
-                              setRuleFighterSubtype('');
-                              setRuleExcluded(false);
-                            }
-                          }}
-                          className="w-full p-2 border rounded-md"
-                        >
-                          <option value="type">This fighter type</option>
-                          <option value="subtype" disabled={ruleSubtypeOptions.length === 0}>
-                            Any fighter with subtype…
-                          </option>
-                        </select>
-                        {ruleSubtypeOptions.length === 0 && (
-                          <p className="text-sm text-muted-foreground mt-1">
-                            Subtype rules need a subtype saved on this fighter type first.
-                          </p>
-                        )}
-                      </div>
-
-                      {ruleTarget === 'subtype' && (
-                        <div>
-                          <label className="block text-sm font-medium mb-1">Fighter Subtype</label>
-                          <select
-                            value={ruleFighterSubtype}
-                            onChange={(e) => setRuleFighterSubtype(e.target.value)}
-                            className="w-full p-2 border rounded-md"
-                          >
-                            <option value="">Select a Fighter Subtype</option>
-                            {ruleSubtypeOptions.map((subtype) => (
-                              <option key={subtype} value={subtype}>{subtype}</option>
-                            ))}
-                          </select>
-                          <p className="text-sm text-muted-foreground mt-1">
-                            A blanket rule, shared with every other fighter type carrying this subtype.
-                            Only the subtypes this fighter type has are listed, because those are the
-                            rules this screen owns.
-                          </p>
-                        </div>
-                      )}
-
-                      <GangScopeSelects
-                        {...gangScopeSelectLists}
-                        gangTypeId={ruleGangType}
-                        onGangTypeChange={setRuleGangType}
-                        gangOriginId={ruleGangOrigin}
-                        onGangOriginChange={setRuleGangOrigin}
-                        gangSubtypeId={ruleGangSubtype}
-                        onGangSubtypeChange={setRuleGangSubtype}
-                      />
-
-                      <label className="flex items-start space-x-2">
-                        <Checkbox
-                          checked={ruleExcluded}
-                          onCheckedChange={(checked) => setRuleExcluded(checked === true)}
-                          disabled={ruleTarget === 'subtype'}
-                          className="mt-1"
-                        />
-                        <div>
-                          <span className="text-sm font-medium text-muted-foreground">Deny</span>
-                          <p className="text-sm text-muted-foreground mt-1">
-                            {ruleTarget === 'subtype'
-                              ? 'A subtype rule can only ever be a deny — it names no fighter to add.'
-                              : 'Removes this fighter type from matching gangs instead of granting it.'}
-                          </p>
-                        </div>
-                      </label>
-                    </div>
-                  </Modal>
-                )}
-              </div>
+              <FighterTypeGangCostsEditor
+                costs={gangTypeCosts}
+                onChange={setGangTypeCosts}
+                gangTypes={gangTypes}
+                selectGangTypes={filteredGangTypes}
+                affiliations={gangAffiliations}
+                selectAffiliations={filteredGangAffiliations}
+              />
+              <FighterTypeAvailabilityEditor
+                rules={availabilityRules}
+                onAdd={rule => setAvailability(prev => [...(prev ?? []), rule])}
+                onRemove={rule => setAvailability(prev => (prev ?? []).filter(r => r !== rule))}
+                disabled={availability === null}
+                fighterTypeId={selectedFighterTypeId || null}
+                subtypeOptions={ruleSubtypeOptions}
+                labelLists={gangScopeLists}
+                selectLists={gangScopeSelectLists}
+              />
 
               <CountLimitsEditor
                 limits={countLimits}
