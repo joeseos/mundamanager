@@ -20,24 +20,15 @@ Fires the `send-notification-email` edge function immediately when a row is inse
 
 ### Apply it
 
-**Dashboard:** Database → Webhooks → *Create a new hook*
-- Table: `public.email_deliveries`, Events: `INSERT`
-- Type: *Supabase Edge Functions* → `send-notification-email`
-- HTTP Headers: add the custom header `x-supabase-webhook-source: <the WEBHOOK_SECRET value>`.
-  Leave the auto-generated `Authorization: Bearer …` header as-is — it is managed by
-  Supabase and the function ignores it. (The Dashboard locks that `Authorization` header, so
-  the shared secret must travel in `x-supabase-webhook-source`.)
-
-**Or via psql** (substitutes the secret from the environment):
+Apply it with SQL, not the Dashboard form: the form adds an `Authorization: Bearer …` header
+with the legacy service role key, and Supabase answers 401 to any request that carries it
+because the legacy keys are disabled. psql fills in the secret from the environment:
 
 ```bash
 psql "$SUPABASE_DB_URL" \
   -v webhook_secret="$WEBHOOK_SECRET" \
   -f supabase/webhooks/send_notification_email.sql
 ```
-
-(When applying via psql, use the `format(...)` header form noted in the SQL file so the
-secret is injected from `:'webhook_secret'` instead of the `<WEBHOOK_SECRET>` placeholder.)
 
 ### Recovery fallback (schedule)
 
@@ -75,4 +66,4 @@ UNSUBSCRIBE_SECRET      # HMAC key for one-click unsubscribe tokens (same value 
 APP_URL=https://www.mundamanager.com
 ```
 
-`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are injected automatically.
+`SUPABASE_URL` and `SUPABASE_SECRET_KEYS` are injected automatically.

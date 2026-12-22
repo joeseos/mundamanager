@@ -10,9 +10,8 @@
 // run concurrently.
 //
 // Auth: verify_jwt=false; the shared WEBHOOK_SECRET gates the function, sent via the
-// x-supabase-webhook-source header (the Dashboard webhook UI locks Authorization to a
-// managed Bearer JWT), with a raw Authorization fallback for manual/cron callers. Uses
-// the service-role key to bypass RLS on the worker-only email_deliveries table.
+// x-supabase-webhook-source header, with a raw Authorization fallback for manual/cron
+// callers. Uses the secret key to bypass RLS on the worker-only email_deliveries table.
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -25,7 +24,7 @@ import {
 import { notificationHtmlEmailBody } from "./_notification-html.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
-const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+const SECRET_KEY = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")!).secret;
 const WEBHOOK_SECRET = Deno.env.get("WEBHOOK_SECRET");
 const AWS_ACCESS_KEY_ID = Deno.env.get("AWS_ACCESS_KEY_ID");
 const AWS_SECRET_ACCESS_KEY = Deno.env.get("AWS_SECRET_ACCESS_KEY");
@@ -34,8 +33,8 @@ const SES_FROM_EMAIL = Deno.env.get("SES_FROM_EMAIL");
 const UNSUBSCRIBE_SECRET = Deno.env.get("UNSUBSCRIBE_SECRET");
 const APP_URL = Deno.env.get("APP_URL") ?? "https://www.mundamanager.com";
 
-if (!SUPABASE_URL || !SERVICE_ROLE_KEY || !WEBHOOK_SECRET) {
-  throw new Error("Missing SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / WEBHOOK_SECRET");
+if (!SUPABASE_URL || !SECRET_KEY || !WEBHOOK_SECRET) {
+  throw new Error("Missing SUPABASE_URL / SUPABASE_SECRET_KEYS / WEBHOOK_SECRET");
 }
 if (!AWS_ACCESS_KEY_ID || !AWS_SECRET_ACCESS_KEY || !SES_FROM_EMAIL || !UNSUBSCRIBE_SECRET) {
   throw new Error("Missing AWS SES / UNSUBSCRIBE_SECRET configuration");
@@ -125,7 +124,7 @@ async function signUnsubscribeToken(
   return `${body}.${base64url(new Uint8Array(sig))}`;
 }
 
-const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
+const supabase = createClient(SUPABASE_URL, SECRET_KEY, {
   auth: { autoRefreshToken: false, persistSession: false },
 });
 
@@ -289,11 +288,8 @@ async function buildEmail(delivery: {
 }
 
 Deno.serve(async (req) => {
-  // Auth (verify_jwt=false): the Dashboard webhook UI locks Authorization to a
-  // Supabase-managed "Bearer <JWT>", so the shared WEBHOOK_SECRET is sent via the custom
-  // x-supabase-webhook-source header instead. Prefer that; fall back to a raw Authorization
-  // header for manual/cron callers. When the source header is present the managed Bearer
-  // value is ignored.
+  // Auth (verify_jwt=false): the webhook sends the shared WEBHOOK_SECRET in
+  // x-supabase-webhook-source; manual/cron callers may use a raw Authorization header.
   const suppliedSecret =
     req.headers.get("x-supabase-webhook-source") ??
     req.headers.get("Authorization");
