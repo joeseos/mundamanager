@@ -406,7 +406,7 @@ export default function FighterLoadoutsModal({
 
   const hasUnsavedChanges = pendingChanges.size > 0;
 
-  // Compute isSaving from mutation pending states (only for preventing double-clicks)
+  // Editing waits for the response too: a loadout being created still has its temp id
   const isSaving = createLoadoutMutation.isPending ||
     renameLoadoutMutation.isPending ||
     deleteLoadoutMutation.isPending ||
@@ -633,6 +633,7 @@ export default function FighterLoadoutsModal({
                           onClick={() => startEditing(selectedLoadout)}
                           className="h-8 w-8 p-0"
                           title="Edit loadout"
+                          disabled={isSaving}
                         >
                           <LuPencil className="size-4" />
                         </Button>
@@ -670,26 +671,27 @@ export default function FighterLoadoutsModal({
                       const isChild = !!item.target_equipment_id || !!grantedById;
                       // Granted equipment can only be added to a loadout with the equipment that granted it
                       const isLocked = !!grantedById && !isInLoadout && !equipmentIds.has(grantedById);
+                      const isDisabled = isLocked || isSaving;
                       const mutedClass = !isInLoadout ? "text-muted-foreground" : "";
 
                       return (
                         <tr
                           key={item.fighter_equipment_id}
-                          className={`${isChild ? "border-b bg-muted/20" : "border-b"} ${isLocked ? "" : "hover:bg-muted cursor-pointer"}`}
-                          onClick={() => !isLocked && handleEquipmentToggle(item.fighter_equipment_id)}
+                          className={`${isChild ? "border-b bg-muted/20" : "border-b"} ${isDisabled ? "" : "hover:bg-muted cursor-pointer"}`}
+                          onClick={() => !isDisabled && handleEquipmentToggle(item.fighter_equipment_id)}
                         >
                           <td className="px-1 py-1" onClick={(e) => e.stopPropagation()}>
                             <Checkbox
                               id={checkboxId}
                               checked={isInLoadout}
-                              disabled={isLocked}
+                              disabled={isDisabled}
                               onCheckedChange={() => handleEquipmentToggle(item.fighter_equipment_id)}
                             />
                           </td>
                           <td className="px-1 py-1">
                             <label
                               htmlFor={checkboxId}
-                              className={isLocked ? "" : "cursor-pointer"}
+                              className={isDisabled ? "" : "cursor-pointer"}
                             >
                               {isChild && (
                                 <span className="text-muted-foreground mr-1" style={{ position: 'relative', top: '-4px' }}>
