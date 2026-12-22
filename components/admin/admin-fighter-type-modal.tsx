@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useMemo, useTransition } from 'react';
+import { useState, useRef, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -129,6 +129,10 @@ function formatFighterSubtypes(fighterSubtypes?: string[] | null): string {
 
 const toNumber = (value: string) => value === '' ? null : parseInt(value);
 
+// A blank edition shows every edition's rows
+const inEdition = <T extends { edition_id?: string | null }>(list: T[], editionId: string) =>
+  editionId ? list.filter(item => item.edition_id === editionId) : list;
+
 // Omits excluded, as fighter_type_availability_scope_uidx does, so a grant and a deny for one
 // scope collide.
 const availabilityKey = (rule: FighterTypeGrant) =>
@@ -141,7 +145,6 @@ const availabilityKey = (rule: FighterTypeGrant) =>
 export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalProps) {
   const isEdit = mode === 'edit';
   const queryClient = useQueryClient();
-  const [, startTransition] = useTransition();
 
   const [editionId, setEditionId] = useState('');
   // Add: the new fighter type's gang type. Edit: the filter for the fighter type picker.
@@ -306,21 +309,12 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
     staleTime: 5 * 60 * 1000,
   });
 
-  const filteredGangTypes = useMemo(
-    () => editionId ? gangTypes.filter(type => type.edition_id === editionId) : gangTypes,
-    [gangTypes, editionId]
-  );
+  const filteredGangTypes = useMemo(() => inEdition(gangTypes, editionId), [gangTypes, editionId]);
 
   // Origin and subtype names repeat across editions under different ids
-  const filteredGangOrigins = useMemo(
-    () => editionId ? gangOriginList.filter(origin => origin.edition_id === editionId) : gangOriginList,
-    [gangOriginList, editionId]
-  );
+  const filteredGangOrigins = useMemo(() => inEdition(gangOriginList, editionId), [gangOriginList, editionId]);
 
-  const filteredGangSubtypes = useMemo(
-    () => editionId ? gangSubtypeList.filter(subtype => subtype.edition_id === editionId) : gangSubtypeList,
-    [gangSubtypeList, editionId]
-  );
+  const filteredGangSubtypes = useMemo(() => inEdition(gangSubtypeList, editionId), [gangSubtypeList, editionId]);
 
   // Every edition's names label a saved rule; a rule dialog offers only this edition's.
   const gangScopeLists = { gangTypes, origins: gangOriginList, subtypes: gangSubtypeList };
@@ -331,15 +325,9 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
     editionSlug,
   };
 
-  const filteredGangAffiliations = useMemo(
-    () => editionId ? gangAffiliations.filter(a => a.edition_id === editionId) : gangAffiliations,
-    [gangAffiliations, editionId]
-  );
+  const filteredGangAffiliations = useMemo(() => inEdition(gangAffiliations, editionId), [gangAffiliations, editionId]);
 
-  const filteredFighterSubtypes = useMemo(
-    () => editionId ? fighterSubtypes.filter(fc => fc.edition_id === editionId) : fighterSubtypes,
-    [fighterSubtypes, editionId]
-  );
+  const filteredFighterSubtypes = useMemo(() => inEdition(fighterSubtypes, editionId), [fighterSubtypes, editionId]);
 
   const fighterSubtypesForDisplay = useMemo(
     () => [...filteredFighterSubtypes].sort((a, b) => a.subtype_name.localeCompare(b.subtype_name)),
@@ -358,17 +346,12 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
   // Only subtypes already saved on this fighter type can carry a blanket rule
   const ruleSubtypeOptions = selectedFighterSubtypes.filter(subtype => savedFighterSubtypes.includes(subtype));
 
-  const filteredSkillTypes = useMemo(
-    () => editionId ? skillTypes.filter(type => type.edition_id === editionId) : skillTypes,
-    [skillTypes, editionId]
-  );
+  const filteredSkillTypes = useMemo(() => inEdition(skillTypes, editionId), [skillTypes, editionId]);
 
-  const filteredEquipment = useMemo(
-    () => editionId ? equipment.filter(item => item.edition_id === editionId) : equipment,
-    [equipment, editionId]
-  );
+  const filteredEquipment = useMemo(() => inEdition(equipment, editionId), [equipment, editionId]);
 
-  // Not useMemo: the compiler can't prove getSkillSetRank's table unmutated, and memoizes this itself
+  // Not useMemo: the react-hooks lint can't prove getSkillSetRank's table unmutated, and a
+  // few dozen skill sets are cheap to group on each render
   const skillSetRank = getSkillSetRank(editionSlug);
   const groupedSkillTypes = Object.entries(
     [...filteredSkillTypes]
@@ -510,10 +493,7 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
       setAlignment('');
     }
 
-    const subtypesForEdition = newEditionId
-      ? fighterSubtypes.filter(fc => fc.edition_id === newEditionId)
-      : fighterSubtypes;
-    const subtypeNames = new Set(subtypesForEdition.map(fc => fc.subtype_name));
+    const subtypeNames = new Set(inEdition(fighterSubtypes, newEditionId).map(fc => fc.subtype_name));
     let nextSubtypes = selectedFighterSubtypes.filter(name => subtypeNames.has(name));
     // A single-subtype edition must not leave extra subtypes selected but hidden
     // behind the dropdown, where they would still be submitted
@@ -550,12 +530,7 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
 
     // Pruning against an unloaded list would drop every equipment selection
     if (equipmentLoaded) {
-      const equipmentIds = new Set(
-        (newEditionId
-          ? equipment.filter(item => item.edition_id === newEditionId)
-          : equipment
-        ).map(item => item.id)
-      );
+      const equipmentIds = new Set(inEdition(equipment, newEditionId).map(item => item.id));
       setSelectedEquipment(prev => prev.filter(id => equipmentIds.has(id)));
       setEquipmentListSelections(prev => prev.filter(id => equipmentIds.has(id)));
       setEquipmentDiscounts(prev => prev.filter(d => equipmentIds.has(d.equipment_id)));
@@ -1210,12 +1185,7 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
                 <div className="space-y-2">
                   <select
                     value={selectedSkillType}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      startTransition(() => {
-                        setSelectedSkillType(value);
-                      });
-                    }}
+                    onChange={(e) => setSelectedSkillType(e.target.value)}
                     className="w-full p-2 border rounded-md"
                   >
                     <option value="">Select a skill set</option>
@@ -1489,7 +1459,7 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
                 </div>
               </div>
 
-              <div className="col-span-3">
+              <div>
                 <label className="block text-sm font-medium text-muted-foreground mb-1">
                   Equipment Adjusted Costs
                 </label>
@@ -1589,7 +1559,7 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
                 )}
               </div>
 
-              <div className="col-span-3">
+              <div>
                 <label className="block text-sm font-medium text-muted-foreground mb-1">
                   Gang-Specific Costs
                 </label>
@@ -1697,7 +1667,7 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
               </div>
 
               {/* Gang Availability — fighter_type_availability grants and denies */}
-              <div className="col-span-3">
+              <div>
                 <label className="block text-sm font-medium text-muted-foreground mb-1">
                   Gang Availability
                 </label>
@@ -1845,7 +1815,7 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
                 selectLists={gangScopeSelectLists}
               />
 
-              <div className="col-span-3">
+              <div>
                 <label className="block text-sm font-medium text-muted-foreground mb-1">
                   Equipment Selection
                 </label>
