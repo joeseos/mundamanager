@@ -121,6 +121,8 @@ export default function FighterLoadoutsModal({
   const selectedLoadout = selectedLoadoutId
     ? loadouts.find(l => l.id === selectedLoadoutId)
     : null;
+  // Edits made under the temp id would be lost when the real one replaces it
+  const isCreatingSelected = !!selectedLoadout?.id.startsWith('temp-');
 
   // Get equipment IDs for the selected loadout (with pending changes)
   const getLoadoutEquipmentIds = useCallback((loadoutId: string): Set<string> => {
@@ -406,7 +408,7 @@ export default function FighterLoadoutsModal({
 
   const hasUnsavedChanges = pendingChanges.size > 0;
 
-  // Editing waits for the response too: a loadout being created still has its temp id
+  // Compute isSaving from mutation pending states (only for preventing double-clicks)
   const isSaving = createLoadoutMutation.isPending ||
     renameLoadoutMutation.isPending ||
     deleteLoadoutMutation.isPending ||
@@ -633,7 +635,7 @@ export default function FighterLoadoutsModal({
                           onClick={() => startEditing(selectedLoadout)}
                           className="h-8 w-8 p-0"
                           title="Edit loadout"
-                          disabled={isSaving}
+                          disabled={isCreatingSelected}
                         >
                           <LuPencil className="size-4" />
                         </Button>
@@ -671,7 +673,7 @@ export default function FighterLoadoutsModal({
                       const isChild = !!item.target_equipment_id || !!grantedById;
                       // Granted equipment can only be added to a loadout with the equipment that granted it
                       const isLocked = !!grantedById && !isInLoadout && !equipmentIds.has(grantedById);
-                      const isDisabled = isLocked || isSaving;
+                      const isDisabled = isLocked || isCreatingSelected;
                       const mutedClass = !isInLoadout ? "text-muted-foreground" : "";
 
                       return (
