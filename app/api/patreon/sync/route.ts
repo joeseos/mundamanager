@@ -365,12 +365,12 @@ async function syncPatreonData(members: PatreonMember[], tiers: PatreonTier[]) {
 /**
  * Handle manual Patreon sync POST requests from a signed-in admin
  */
-export async function POST(request: NextRequest) {
+export async function POST() {
   try {
     const supabase = await createClient();
     const userId = await getUserIdFromClaims(supabase);
 
-    if (!userId || !(await checkAdmin(supabase))) {
+    if (!userId || !(await checkAdmin(supabase, { id: userId }))) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
