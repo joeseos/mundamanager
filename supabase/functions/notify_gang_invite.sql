@@ -5,14 +5,16 @@ DECLARE
    gang_name_var TEXT;
    campaign_name_var TEXT;
    inviter_name_var TEXT;
+   owner_id_var UUID;
+   inviter_id_var UUID := COALESCE(auth.uid(), NEW.invited_by);
 BEGIN
    -- Only notify for PENDING status (not for ACCEPTED - user added their own gang)
    IF NEW.status != 'PENDING' THEN
       RETURN NEW;
    END IF;
 
-   -- Get the gang name
-   SELECT name INTO gang_name_var
+   -- Get the gang name and owner
+   SELECT name, user_id INTO gang_name_var, owner_id_var
    FROM gangs
    WHERE id = NEW.gang_id;
 
@@ -24,7 +26,7 @@ BEGIN
    -- Get the inviter's username
    SELECT username INTO inviter_name_var
    FROM profiles
-   WHERE id = NEW.invited_by;
+   WHERE id = inviter_id_var;
 
    -- Insert notification for the gang owner
    -- Link includes gangId as query param so UI can parse it for accept/decline
@@ -36,8 +38,8 @@ BEGIN
        link,
        dismissed
    ) VALUES (
-       NEW.user_id,  -- The gang owner receives the notification
-       NEW.invited_by,  -- The person who added the gang
+       owner_id_var,  -- The gang owner receives the notification
+       inviter_id_var,  -- The person who added the gang
        'gang_invite',
        COALESCE(inviter_name_var, 'Someone') || ' wants to add your gang "' || COALESCE(gang_name_var, 'Unknown Gang') || '" to the campaign "' || COALESCE(campaign_name_var, 'Unknown Campaign') || '".',
        'https://www.mundamanager.com/campaigns/' || NEW.campaign_id || '?gangId=' || NEW.gang_id,

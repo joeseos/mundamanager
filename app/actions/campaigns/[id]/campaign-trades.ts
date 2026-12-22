@@ -208,7 +208,6 @@ async function loadTradeGangs(
 }
 
 async function notifyTradeOwners(params: {
-  supabase: UserClient;
   campaignId: string;
   senderUserId: string;
   receiverGangIds: Array<string | null | undefined>;
@@ -225,7 +224,8 @@ async function notifyTradeOwners(params: {
   const text = params.text.trim().slice(0, 500);
   if (!text) return;
 
-  const { error } = await params.supabase.from('notifications').insert(
+  // Sent by email too, so only the server may create this type
+  const { error } = await createServiceRoleClient().from('notifications').insert(
     receiverIds.map((receiverId) => ({
       receiver_id: receiverId,
       sender_id: params.senderUserId,
@@ -308,7 +308,6 @@ async function followUpCampaignTrade(params: {
     const actorName = gangName(gangs, params.actorGangId);
     const proposerName = gangName(gangs, params.proposerGangId);
     const notifyBase = {
-      supabase: params.supabase,
       campaignId: params.campaignId,
       senderUserId: params.userId,
       gangs,
