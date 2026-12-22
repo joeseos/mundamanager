@@ -329,7 +329,7 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
   const { data: fighterTypes = [] } = useQuery<FighterType[]>({
     queryKey: ['admin-fighter-types', gangTypeId],
     queryFn: async () => {
-      const response = await fetch(`/api/admin/fighter-types?gang_type_id=${gangTypeId}&filter_by_gang=true`);
+      const response = await fetch(`/api/admin/fighter-types?gang_type_id=${gangTypeId}`);
       if (!response.ok) throw new Error('Failed to fetch fighter types');
       const data = await response.json();
       return Array.isArray(data) ? data : [];
@@ -430,8 +430,8 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
     setEditionId(newEditionId);
 
     // Remove any selection that cannot be proved to belong to the newly selected
-    // edition, once the skills are loaded to prove it
-    if (allSkillsLoaded) {
+    // edition. Edit waits for the skills, so stored defaults aren't dropped unproved.
+    if (allSkillsLoaded || !isEdit) {
       setSelectedSkills(prev => prev.filter(skillId => {
         const skill = findSkill(skillId);
         const skillType = skillTypes.find(type => type.id === skill?.skill_type_id);
@@ -472,6 +472,10 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
         || fromAnotherEdition(gangTypes, rule.gang_type_id);
       setAvailability(prev => prev?.filter(rule => !fromAnotherEditionScope(rule)) ?? null);
       setCountLimits(prev => prev?.filter(limit => !fromAnotherEditionScope(limit)) ?? null);
+      setGangTypeCosts(prev => prev.filter(cost =>
+        !fromAnotherEdition(gangTypes, cost.gang_type_id)
+        && !fromAnotherEdition(gangAffiliations, cost.gang_affiliation_id ?? null)
+      ));
     }
 
     if (newEditionId && gangTypeId) {
@@ -487,6 +491,11 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
       setSelectedEquipment(prev => prev.filter(id => equipmentIds.has(id)));
       setEquipmentListSelections(prev => prev.filter(id => equipmentIds.has(id)));
       setEquipmentDiscounts(prev => prev.filter(d => equipmentIds.has(d.equipment_id)));
+      setEquipmentSelection(prev => Object.fromEntries(
+        Object.entries(prev).filter(([, category]) =>
+          [...(category.default ?? []), ...(category.options ?? [])].every(item => equipmentIds.has(item.id))
+        )
+      ));
     }
 
     if (selectedSkillType) {
@@ -562,6 +571,8 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
     } catch (error) {
       if (fetchGenerationRef.current !== generation) return;
       console.error('Error fetching fighter type details:', error);
+      // Hides the form, which still holds the previous fighter type's values
+      setSelectedFighterTypeId('');
       toast.error("Error", { description: error instanceof Error ? error.message : "Failed to fetch fighter type details" });
     } finally {
       if (fetchGenerationRef.current === generation) {
