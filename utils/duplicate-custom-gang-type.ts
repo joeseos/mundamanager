@@ -90,7 +90,7 @@ export async function duplicateCustomGangType(
         .insert({
           ...cfData,
           user_id: targetUserId,
-          custom_gang_type_id: gangTypeId === sourceCustomGangTypeId ? newCustomGangTypeId : gangTypeId,
+          custom_gang_type_id: gangTypeId && newCustomGangTypeId,
         })
         .select('id')
         .single();
@@ -181,13 +181,17 @@ export async function duplicateCustomGangType(
       .in('custom_fighter_type_id', oldCustomFighterTypeIds)
       .not('custom_equipment_id', 'is', null);
 
-    const { data: beastLinks } = await supabase
+    const { data: beastLinks, error: beastLinksError } = await supabase
       .from('exotic_beasts')
       .select('custom_equipment_id, custom_fighter_type_id')
       .in('custom_fighter_type_id', oldCustomFighterTypeIds);
 
+    if (beastLinksError) {
+      throw new Error(`Failed to load exotic beasts: ${beastLinksError.message}`);
+    }
+
     const uniqueCustomEquipmentIds = Array.from(new Set(
-      [...(defaultsWithCustomEquip ?? []), ...(beastLinks ?? [])].map(r => r.custom_equipment_id).filter(Boolean) as string[]
+      [...(defaultsWithCustomEquip ?? []), ...beastLinks].map(r => r.custom_equipment_id).filter(Boolean) as string[]
     ));
 
     const customEquipmentIdMap = new Map<string, string>();
@@ -244,7 +248,7 @@ export async function duplicateCustomGangType(
       }
     }
 
-    if (beastLinks && beastLinks.length > 0) {
+    if (beastLinks.length > 0) {
       const { error: beastLinkError } = await supabase
         .from('exotic_beasts')
         .insert(beastLinks.map(link => ({

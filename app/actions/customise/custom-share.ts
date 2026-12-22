@@ -54,6 +54,19 @@ function friendlyShareError(prefix: string, message: string): string {
   return `${prefix}: ${message}`;
 }
 
+/** The custom equipment these fighter types are bought as; only beasts have any. */
+async function beastEquipmentIds(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  fighterTypeIds: string[]
+): Promise<string[]> {
+  const { data, error } = await supabase
+    .from('exotic_beasts')
+    .select('custom_equipment_id')
+    .in('custom_fighter_type_id', fighterTypeIds);
+  if (error) throw new Error(`Failed to find the fighters' equipment: ${error.message}`);
+  return data.map(beast => beast.custom_equipment_id);
+}
+
 /** Shares the equipment these fighter types are bought as (beasts), where it isn't shared yet. */
 async function shareBeastEquipment(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -61,14 +74,9 @@ async function shareBeastEquipment(
   fighterTypeIds: string[],
   campaignIds: string[]
 ) {
-  const { data: beasts, error: beastsError } = await supabase
-    .from('exotic_beasts')
-    .select('custom_equipment_id')
-    .in('custom_fighter_type_id', fighterTypeIds);
-  if (beastsError) throw new Error(`Failed to find the fighter's equipment: ${beastsError.message}`);
-  if (beasts.length === 0) return;
+  const equipmentIds = await beastEquipmentIds(supabase, fighterTypeIds);
+  if (equipmentIds.length === 0) return;
 
-  const equipmentIds = beasts.map(beast => beast.custom_equipment_id);
   const { data: existingShares, error: existingError } = await supabase
     .from('custom_shared')
     .select('custom_equipment_id, campaign_id')
@@ -683,12 +691,7 @@ export async function shareCollection(collectionId: string, campaignIds: string[
 
     // Cascade: fighter types -> the equipment beasts are bought as, and their custom skills (via custom skill types)
     if (fighterTypeIds.size > 0) {
-      const { data: beasts, error: beastsError } = await supabase
-        .from('exotic_beasts')
-        .select('custom_equipment_id')
-        .in('custom_fighter_type_id', Array.from(fighterTypeIds));
-      if (beastsError) throw new Error(`Failed to find the fighters' equipment: ${beastsError.message}`);
-      beasts.forEach(beast => equipmentIds.add(beast.custom_equipment_id));
+      (await beastEquipmentIds(supabase, Array.from(fighterTypeIds))).forEach(id => equipmentIds.add(id));
 
       const { data: access } = await supabase
         .from('fighter_type_skill_access')
