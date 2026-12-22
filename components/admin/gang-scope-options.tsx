@@ -22,7 +22,7 @@ export interface GangScope {
   gang_subtype_id: string | null;
 }
 
-interface GangScopeLists {
+export interface GangScopeLists {
   gangTypes: Array<{ id: string; gang_type: string }>;
   origins: GangOriginOption[];
   subtypes: Array<{ id: string; subtype: string }>;
