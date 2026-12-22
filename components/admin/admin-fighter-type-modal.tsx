@@ -848,7 +848,8 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
         </div>
 
         <div className="px-[10px] py-4 overflow-y-auto grow">
-          <div className="space-y-4">
+          {/* Every control inside is disabled while a save runs */}
+          <fieldset disabled={isSaving} className="min-w-0 space-y-4">
             <EditionSelect value={editionId} onChange={handleEditionChange} defaultToCurrent />
 
             <div>
@@ -859,7 +860,6 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
                 value={gangTypeId}
                 onChange={(e) => handleGangTypeChange(e.target.value)}
                 className="w-full p-2 border rounded-md"
-                disabled={isSaving}
               >
                 <option value="">{isEdit ? 'All Gang Types' : 'Select gang type'}</option>
                 {filteredGangTypes.map((type) => (
@@ -880,7 +880,7 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
                     value={selectedFighterTypeCombo}
                     onChange={(e) => handleFighterTypeComboChange(e.target.value)}
                     className="w-full p-2 border rounded-md"
-                    disabled={!gangTypeId || isSaving}
+                    disabled={!gangTypeId}
                   >
                     <option value="">
                       {!gangTypeId ? "Select a gang type first" : "Select a fighter type"}
@@ -901,7 +901,7 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
                     value={selectedFighterTypeId}
                     onChange={(e) => handleVariantChange(e.target.value)}
                     className="w-full p-2 border rounded-md"
-                    disabled={!selectedFighterTypeCombo || variantOptions.length === 0 || isSaving}
+                    disabled={!selectedFighterTypeCombo || variantOptions.length === 0}
                   >
                     <option value="">
                       {!selectedFighterTypeCombo
@@ -1829,7 +1829,7 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
               </div>
             </>
           )}
-          </div>
+          </fieldset>
         </div>
 
         <div className="border-t px-[10px] py-2 flex justify-end gap-2">
