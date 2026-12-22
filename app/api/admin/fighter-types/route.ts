@@ -178,103 +178,62 @@ export async function GET(request: Request) {
         );
       }
 
-      // Fetch gang-specific costs
-      const { data: gangTypeCosts, error: gangCostsError } = await supabase
-        .from('fighter_type_gang_cost')
-        .select('id, fighter_type_id, gang_type_id, adjusted_cost, gang_affiliation_id')
-        .eq('fighter_type_id', id);
-
-      if (gangCostsError) {
-        console.error('Error fetching gang-specific costs:', gangCostsError);
-        throw gangCostsError;
-      }
-
-      // Fetch gang availability rules
-      const { data: availability, error: availabilityError } = await scopeToOwnedAvailability(
+      // Independent of each other, so fetched together
+      const [gangCostsResult, availabilityResult, equipmentSelectionResult, defaultsResult, equipmentListResult, skillAccessResult] = await Promise.all([
         supabase
-          .from('fighter_type_availability')
-          .select('fighter_type_id, fighter_subtype, gang_type_id, gang_origin_id, gang_subtype_id, excluded'),
-        fighterType.id,
-        (fighterType.fighter_subtypes ?? []) as string[]
-      );
-
-      if (availabilityError) {
-        console.error('Error fetching fighter type availability:', availabilityError);
-        throw availabilityError;
-      }
-
-      // Fetch equipment selection
-      const { data: equipmentSelection, error: equipmentSelectionError } = await supabase
-        .from('fighter_equipment_selections')
-        .select('equipment_selection')
-        .eq('fighter_type_id', id)
-        .single();
-
-      if (equipmentSelectionError && equipmentSelectionError.code !== 'PGRST116') { // Ignore not found error
-        console.error('Error fetching equipment selection:', equipmentSelectionError);
-        throw equipmentSelectionError;
-      }
-
-      // Fetch default equipment
-      const { data: defaultEquipment, error: equipmentError } = await supabase
-        .from('fighter_defaults')
-        .select('equipment_id')
-        .eq('fighter_type_id', fighterType.id)
-        .not('equipment_id', 'is', null);
-
-      if (equipmentError) {
-        console.error('Error fetching default equipment:', equipmentError);
-        throw equipmentError;
-      }
-
-      // Fetch default skills
-      const { data: defaultSkills, error: skillsError } = await supabase
-        .from('fighter_defaults')
-        .select('skill_id')
-        .eq('fighter_type_id', fighterType.id)
-        .not('skill_id', 'is', null);
-
-      if (skillsError) {
-        console.error('Error fetching default skills:', skillsError);
-        throw skillsError;
-      }
-
-      // Fetch equipment list
-      const { data: equipmentList, error: equipmentListError } = await scopeToUnscopedGrants(
+          .from('fighter_type_gang_cost')
+          .select('id, fighter_type_id, gang_type_id, adjusted_cost, gang_affiliation_id')
+          .eq('fighter_type_id', id),
+        scopeToOwnedAvailability(
+          supabase
+            .from('fighter_type_availability')
+            .select('fighter_type_id, fighter_subtype, gang_type_id, gang_origin_id, gang_subtype_id, excluded'),
+          id,
+          (fighterType.fighter_subtypes ?? []) as string[]
+        ),
         supabase
-          .from('fighter_type_equipment')
-          .select('equipment_id')
-          .eq('fighter_type_id', fighterType.id)
-      );
+          .from('fighter_equipment_selections')
+          .select('equipment_selection')
+          .eq('fighter_type_id', id)
+          .maybeSingle(),
+        supabase
+          .from('fighter_defaults')
+          .select('equipment_id, skill_id')
+          .eq('fighter_type_id', id),
+        scopeToUnscopedGrants(
+          supabase
+            .from('fighter_type_equipment')
+            .select('equipment_id')
+            .eq('fighter_type_id', id)
+        ),
+        supabase
+          .from('fighter_type_skill_access')
+          .select('skill_type_id, access_level')
+          .eq('fighter_type_id', id),
+      ]);
 
-      if (equipmentListError) {
-        console.error('Error fetching equipment list:', equipmentListError);
-        throw equipmentListError;
+      const relatedError = gangCostsResult.error || availabilityResult.error || equipmentSelectionResult.error
+        || defaultsResult.error || equipmentListResult.error || skillAccessResult.error;
+      if (relatedError) {
+        console.error('Error fetching fighter type details:', relatedError);
+        throw relatedError;
       }
 
-      // Fetch skill access
-      const { data: skillAccess, error: skillAccessError } = await supabase
-        .from('fighter_type_skill_access')
-        .select('skill_type_id, access_level')
-        .eq('fighter_type_id', fighterType.id);
-      if (skillAccessError) {
-        console.error('Error fetching skill access:', skillAccessError);
-        throw skillAccessError;
-      }
+      const defaults = defaultsResult.data ?? [];
 
       const formattedFighterType = {
         ...fighterType,
-        default_equipment: defaultEquipment?.map(d => d.equipment_id) || [],
-        default_skills: defaultSkills?.map(d => d.skill_id) || [],
-        equipment_list: equipmentList?.map(e => e.equipment_id) || [],
+        default_equipment: defaults.filter(d => d.equipment_id).map(d => d.equipment_id),
+        default_skills: defaults.filter(d => d.skill_id).map(d => d.skill_id),
+        equipment_list: equipmentListResult.data?.map(e => e.equipment_id) || [],
         equipment_discounts: fighterType.equipment_discounts?.map(d => ({
           equipment_id: d.equipment_id,
           adjusted_cost: d.adjusted_cost
         })) || [],
-        equipment_selection: equipmentSelection?.equipment_selection || null,
-        gang_type_costs: gangTypeCosts || [],
-        skill_access: skillAccess || [],
-        availability: availability || [],
+        equipment_selection: equipmentSelectionResult.data?.equipment_selection || null,
+        gang_type_costs: gangCostsResult.data || [],
+        skill_access: skillAccessResult.data || [],
+        availability: availabilityResult.data || [],
         count_limits: fighterType.count_limits || []
       };
 
