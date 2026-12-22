@@ -73,7 +73,7 @@ const getValueSuffix = (stat_name: string): string => {
 };
 
 interface AdminFighterEffectsProps {
-  equipmentId: string;
+  equipmentId?: string; // Unset for equipment not saved yet; its save fills in the id
   isSkill?: boolean;
   fighterEffects?: FighterEffectType[];
   fighterEffectCategories?: FighterEffectCategory[];
@@ -202,8 +202,7 @@ export function AdminFighterEffects({
       return false;
     }
 
-    // Ensure we have a valid UUID
-    if (!equipmentId || !isValidUUID(equipmentId)) {
+    if (equipmentId !== undefined && !isValidUUID(equipmentId)) {
       toast.error("Invalid ID");
       return false;
     }
@@ -492,7 +491,7 @@ export function AdminFighterEffects({
 
     try {
       // Convert modifier value to number if provided
-      const numericValue = newModifierValue ? parseFloat(newModifierValue) : 0;
+      const numericValue = newModifierValue ? parseInt(newModifierValue) : 0;
 
       // Create modifier with temp ID - will be saved when parent saves
       const tempId = `temp-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
@@ -1272,9 +1271,9 @@ export function AdminFighterEffects({
               {newModifierStatName && newModifierValue && (
                 <p className="text-xs text-muted-foreground mt-1">
                   {newModifierOperation === 'add' ? (
-                    <>Example: {getShortName(newModifierStatName)} 4{getValueSuffix(newModifierStatName)} → {getShortName(newModifierStatName)} {4 + parseFloat(newModifierValue)}{getValueSuffix(newModifierStatName)}</>
+                    <>Example: {getShortName(newModifierStatName)} 4{getValueSuffix(newModifierStatName)} → {getShortName(newModifierStatName)} {4 + parseInt(newModifierValue)}{getValueSuffix(newModifierStatName)}</>
                   ) : (
-                    <>Example: {getShortName(newModifierStatName)} 4{getValueSuffix(newModifierStatName)} → {getShortName(newModifierStatName)} {parseFloat(newModifierValue)}{getValueSuffix(newModifierStatName)}</>
+                    <>Example: {getShortName(newModifierStatName)} 4{getValueSuffix(newModifierStatName)} → {getShortName(newModifierStatName)} {parseInt(newModifierValue)}{getValueSuffix(newModifierStatName)}</>
                   )}
                 </p>
               )}

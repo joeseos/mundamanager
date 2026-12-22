@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from 'sonner';
@@ -14,34 +13,19 @@ interface TradingPostType {
 }
 
 interface AdminTradingPostProps {
-  equipmentId: string;
   selectedTradingPosts: string[];
   setSelectedTradingPosts: (tradingPosts: string[] | ((prev: string[]) => string[])) => void;
-  tradingPostTypes?: TradingPostType[];
-  editionId?: string;
+  tradingPostTypes: TradingPostType[];
+  editionId: string;
 }
 
 export function AdminTradingPost({
-  equipmentId,
   selectedTradingPosts,
   setSelectedTradingPosts,
-  tradingPostTypes: propTradingPostTypes = [],
-  editionId = ''
+  tradingPostTypes,
+  editionId
 }: AdminTradingPostProps) {
   const [showTradingPostDialog, setShowTradingPostDialog] = useState(false);
-
-  const { data: fetchedTradingPostTypes = [], isLoading } = useQuery<TradingPostType[]>({
-    queryKey: ['admin-trading-post-types'],
-    queryFn: async () => {
-      const response = await fetch('/api/admin/equipment/trading-post-types');
-      if (!response.ok) throw new Error('Failed to fetch trading post types');
-      return response.json();
-    },
-    enabled: showTradingPostDialog && propTradingPostTypes.length === 0,
-    staleTime: 5 * 60 * 1000,
-  });
-
-  const tradingPostTypes = propTradingPostTypes.length > 0 ? propTradingPostTypes : fetchedTradingPostTypes;
 
   // What an admin may newly pick: the current edition's posts only.
   const selectableTradingPostTypes = useMemo(
@@ -65,7 +49,7 @@ export function AdminTradingPost({
   }, [selectableTradingPostTypes, tradingPostTypes, selectedTradingPosts]);
 
   const handleSave = () => {
-    toast.success("Trading Post selections saved. Remember to update the equipment to apply changes.");
+    toast.success("Trading Post selections saved. Remember to save the equipment to apply changes.");
     return true;
   };
 
@@ -83,29 +67,25 @@ export function AdminTradingPost({
         Select which trading posts should include this equipment.
       </div>
       
-      {isLoading ? (
-        <div className="p-4 text-center text-muted-foreground">Loading trading post types...</div>
-      ) : (
-        <div className="space-y-3">
-          {listedTradingPostTypes.map((tradingPost) => (
-            <div key={tradingPost.id} className="flex items-center space-x-3">
-              <Checkbox
-                id={`trading-post-${tradingPost.id}`}
-                checked={selectedTradingPosts.includes(tradingPost.id)}
-                onCheckedChange={(checked) => 
-                  handleTradingPostToggle(tradingPost.id, checked as boolean)
-                }
-              />
-              <label 
-                htmlFor={`trading-post-${tradingPost.id}`} 
-                className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
-              >
-                {tradingPost.trading_post_name}
-              </label>
-            </div>
-          ))}
-        </div>
-      )}
+      <div className="space-y-3">
+        {listedTradingPostTypes.map((tradingPost) => (
+          <div key={tradingPost.id} className="flex items-center space-x-3">
+            <Checkbox
+              id={`trading-post-${tradingPost.id}`}
+              checked={selectedTradingPosts.includes(tradingPost.id)}
+              onCheckedChange={(checked) => 
+                handleTradingPostToggle(tradingPost.id, checked as boolean)
+              }
+            />
+            <label 
+              htmlFor={`trading-post-${tradingPost.id}`} 
+              className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+            >
+              {tradingPost.trading_post_name}
+            </label>
+          </div>
+        ))}
+      </div>
       
       {selectedTradingPosts.length > 0 && (
         <div className="mt-4 p-3 bg-muted rounded-lg">
