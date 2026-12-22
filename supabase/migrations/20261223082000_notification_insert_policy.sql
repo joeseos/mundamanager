@@ -108,11 +108,7 @@ CREATE POLICY "Users can create notifications" ON public.notifications
     AND is_html = false
     AND (link IS NULL OR link ~ '^(https://www\.mundamanager\.com)?/([A-Za-z0-9]|$)')
     AND (
-      type NOT IN (
-        'campaign_invite', 'gang_invite', 'friend_request', 'campaign_join_request',
-        'campaign_challenge', 'campaign_trade', 'user_message', 'campaign_message',
-        'mm_staff_message', 'mm_announcement'
-      )
+      type IN ('info', 'battle_invite', 'forum_reply', 'forum_mention', 'forum_article')
       OR (type IN ('mm_staff_message', 'mm_announcement') AND (SELECT private.is_admin()))
     )
   );

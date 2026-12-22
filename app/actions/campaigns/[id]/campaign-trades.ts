@@ -1,6 +1,7 @@
 'use server';
 
 import { createClient, createServiceRoleClient } from '@/utils/supabase/server';
+import { isAcceptedCampaignGang } from '@/utils/campaigns/accepted-gang';
 import { getAuthenticatedUser } from '@/utils/auth';
 import { isUuid } from '@/utils/uuid';
 import { getGangCore, getGangStash } from '@/app/lib/shared/gang-data';
@@ -491,22 +492,6 @@ async function canActForGang(userId: string, gangId: string): Promise<boolean> {
   if (!gang) return false;
   if (gang.user_id === userId) return true;
   return isArbitrator(await checkPermission(userId, { gangId }));
-}
-
-async function isAcceptedCampaignGang(
-  supabase: UserClient,
-  campaignId: string,
-  gangId: string
-): Promise<boolean> {
-  const { data, error } = await supabase
-    .from('campaign_gangs')
-    .select('id')
-    .eq('campaign_id', campaignId)
-    .eq('gang_id', gangId)
-    .eq('status', 'ACCEPTED')
-    .maybeSingle();
-  if (error) throw error;
-  return !!data;
 }
 
 async function tradingEnabled(supabase: UserClient, campaignId: string): Promise<boolean> {
