@@ -4,7 +4,6 @@ import { checkAdmin } from "@/utils/auth";
 import { fetchAllRows } from "@/utils/supabase/fetch-all-rows";
 import { CountLimit, FighterTypeGrant } from "@/types/fighter-type";
 
-// Add type guard at the top of the file
 function isNonEmptyArray(value: unknown): boolean {
   return Array.isArray(value) && value.length > 0;
 }
@@ -38,16 +37,12 @@ function scopeToOwnedAvailability<T>(query: T, fighterTypeId: string, subtypeNam
   ) as T;
 }
 
-// Get all fighter types
+// One fighter type with its related records (?id=), or the list, optionally of one gang type
 export async function GET(request: Request) {
   const supabase = await createClient();
   const { searchParams } = new URL(request.url);
   const id = searchParams.get('id');
-  const equipment_id = searchParams.get('equipment_id');
-  const fighter_type = searchParams.get('fighter_type');
-  const fighter_subtype = searchParams.get('fighter_subtype');
   const gang_type_id = searchParams.get('gang_type_id');
-  const filter_by_gang = searchParams.get('filter_by_gang') === 'true';
 
   // Check admin authorization
   const isAdmin = await checkAdmin(supabase);
@@ -56,65 +51,6 @@ export async function GET(request: Request) {
   }
 
   try {
-    // If equipment_id is provided, fetch fighter types that have this equipment
-    if (equipment_id) {
-      // First get the fighter_type_ids from fighter_defaults
-      const { data: defaultsData, error: defaultsError } = await supabase
-        .from('fighter_defaults')
-        .select('fighter_type_id')
-        .eq('equipment_id', equipment_id);
-
-      if (defaultsError) throw defaultsError;
-
-      // Get the unique fighter_type_ids using Array.from instead of spread operator
-      const fighterTypeIds = Array.from(new Set(defaultsData.map(d => d.fighter_type_id)));
-
-      // Then get the fighter types using those IDs
-      const { data: fighterTypes, error } = await supabase
-        .from('fighter_types')
-        .select(`
-          id,
-          fighter_type,
-          gang_type_id,
-          gang_type,
-          fighter_subtypes,
-          fighter_specialisation_id,
-          fighter_variant,
-          cost,
-          movement,
-          weapon_skill,
-          ballistic_skill,
-          strength,
-          toughness,
-          wounds,
-          initiative,
-          leadership,
-          cool,
-          willpower,
-          intelligence,
-          attacks,
-          save,
-          starting_xp,
-          special_rules,
-          free_skill,
-          is_gang_addition,
-          is_spyrer,
-          is_vehicle,
-          is_dramatis_personae,
-          alignment,
-          delegation_cost,
-          equipment_discounts:equipment_discounts(
-            equipment_id,
-            adjusted_cost
-          )
-        `)
-        .in('id', fighterTypeIds);
-
-      if (error) throw error;
-
-      return NextResponse.json(fighterTypes);
-    }
-
     // If specific fighter type ID is provided
     if (id) {
       const { data: fighterType, error } = await supabase
@@ -169,13 +105,6 @@ export async function GET(request: Request) {
       if (error) {
         console.error('Error fetching fighter type:', error);
         throw error;
-      }
-
-      if (!fighterType) {
-        return NextResponse.json(
-          { error: 'Fighter type not found' },
-          { status: 404 }
-        );
       }
 
       // Independent of each other, so fetched together
@@ -240,183 +169,6 @@ export async function GET(request: Request) {
       return NextResponse.json(formattedFighterType);
     }
 
-    // If direct fighter_type and fighter_subtype are provided, use those instead of ID lookup
-    if (fighter_type && fighter_subtype) {
-      
-      // Find all fighters with matching type and subtype with all details
-      const { data: relatedFighterTypes, error: relatedError } = await supabase
-        .from('fighter_types')
-        .select(`
-          id,
-          fighter_type,
-          gang_type_id,
-          gang_type,
-          fighter_subtypes,
-          fighter_specialisation_id,
-          fighter_variant,
-          cost,
-          movement,
-          weapon_skill,
-          ballistic_skill,
-          strength,
-          toughness,
-          wounds,
-          initiative,
-          leadership,
-          cool,
-          willpower,
-          intelligence,
-          attacks,
-          save,
-          starting_xp,
-          special_rules,
-          free_skill,
-          is_gang_addition,
-          is_spyrer,
-          is_vehicle,
-          is_dramatis_personae,
-          alignment,
-          delegation_cost,
-          equipment_discounts:equipment_discounts(
-            equipment_id,
-            adjusted_cost
-          )
-        `)
-        .eq('fighter_type', fighter_type)
-        .contains('fighter_subtypes', JSON.stringify([fighter_subtype]));
-
-      if (relatedError) {
-        console.error('Error fetching related fighter types:', relatedError);
-        throw relatedError;
-      }
-
-      if (!relatedFighterTypes || relatedFighterTypes.length === 0) {
-        return NextResponse.json(
-          { error: 'No fighter types found matching those criteria' },
-          { status: 404 }
-        );
-      }
-      
-      // Both facts label a row, so both are resolved.
-      const specialisationIds = relatedFighterTypes
-        .map(ft => ft.fighter_specialisation_id)
-        .filter((id): id is string => Boolean(id));
-
-      let specialisations: { id: string; specialisation_name: string; }[] = [];
-      if (specialisationIds.length > 0) {
-        const { data: specialisationData, error: specialisationError } = await supabase
-          .from('fighter_specialisations')
-          .select('id, specialisation_name')
-          .in('id', specialisationIds);
-
-        if (specialisationError) {
-          console.error('Error fetching specialisations:', specialisationError);
-          throw specialisationError;
-        }
-        specialisations = specialisationData || [];
-      }
-
-      const labelFor = (ft: any) =>
-        ft.fighter_variant ||
-        specialisations.find(s => s.id === ft.fighter_specialisation_id)?.specialisation_name ||
-        '';
-
-      // Get the complete data for each fighter
-      const fighterDetails = await Promise.all(
-        relatedFighterTypes.map(async (fighter: any) => {
-          try {
-            // Fetch default equipment
-            const { data: defaultEquipment, error: equipmentError } = await supabase
-              .from('fighter_defaults')
-              .select('equipment_id')
-              .eq('fighter_type_id', fighter.id)
-              .not('equipment_id', 'is', null);
-
-            if (equipmentError) {
-              console.error('Error fetching default equipment:', equipmentError);
-              throw equipmentError;
-            }
-
-            // Fetch default skills
-            const { data: defaultSkills, error: skillsError } = await supabase
-              .from('fighter_defaults')
-              .select('skill_id')
-              .eq('fighter_type_id', fighter.id)
-              .not('skill_id', 'is', null);
-
-            if (skillsError) {
-              console.error('Error fetching default skills:', skillsError);
-              throw skillsError;
-            }
-
-            // Fetch equipment list
-            const { data: equipmentList, error: equipmentListError } = await scopeToUnscopedGrants(
-              supabase
-                .from('fighter_type_equipment')
-                .select('equipment_id')
-                .eq('fighter_type_id', fighter.id)
-            );
-
-            if (equipmentListError) {
-              console.error('Error fetching equipment list:', equipmentListError);
-              throw equipmentListError;
-            }
-
-            // Fetch equipment selection
-            const { data: equipmentSelectionData, error: equipmentSelectionError } = await supabase
-              .from('fighter_equipment_selections')
-              .select('equipment_selection')
-              .eq('fighter_type_id', fighter.id)
-              .single();
-
-            // Ignore not found error for equipment selection
-            if (equipmentSelectionError && equipmentSelectionError.code !== 'PGRST116') {
-              console.error('Error fetching equipment selection:', equipmentSelectionError);
-              throw equipmentSelectionError;
-            }
-
-            return {
-              ...fighter,
-              default_equipment: defaultEquipment?.map(d => d.equipment_id) || [],
-              default_skills: defaultSkills?.map(d => d.skill_id) || [],
-              equipment_list: equipmentList?.map(e => e.equipment_id) || [],
-              equipment_discounts: fighter.equipment_discounts?.map((d: any) => ({
-                equipment_id: d.equipment_id,
-                adjusted_cost: d.adjusted_cost
-              })) || [],
-              equipment_selection: equipmentSelectionData?.equipment_selection || null,
-              is_default: !fighter.fighter_variant && !fighter.fighter_specialisation_id
-            };
-          } catch (error) {
-            console.error(`Error getting details for fighter ${fighter.id}:`, error);
-            // Return basic fighter data if there's an error
-            return {
-              ...fighter,
-              default_equipment: [],
-              default_skills: [],
-              equipment_list: [],
-              equipment_discounts: [],
-              equipment_selection: null,
-              is_default: !fighter.fighter_variant && !fighter.fighter_specialisation_id
-            };
-          }
-        })
-      );
-      
-      // Sort fighters: Default first, then by variant or specialisation name
-      fighterDetails.sort((a, b) => {
-        if (a.is_default && !b.is_default) return -1;
-        if (!a.is_default && b.is_default) return 1;
-        return labelFor(a).localeCompare(labelFor(b));
-      });
-      
-      return NextResponse.json({
-        fighter_type,
-        fighters: fighterDetails,
-        specialisations
-      });
-    }
-
     // Default case - fetch all fighter types, with optional gang filtering
     const fighterTypes = await fetchAllRows<any>((from, to) => {
       let query = supabase
@@ -466,8 +218,7 @@ export async function GET(request: Request) {
         .order('id', { ascending: true })
         .range(from, to);
 
-      // Add gang type filter if requested and gang_type_id is provided
-      if (filter_by_gang && gang_type_id) {
+      if (gang_type_id) {
         query = query.eq('gang_type_id', gang_type_id);
       }
 
@@ -745,13 +496,11 @@ async function saveFighterType(request: Request, existingId: string | null) {
           gang_type_id: null // Set to null since this is a fighter type adjusted_cost
         }));
 
-        if (adjustedCostRecords.length > 0) {
-          const { error: insertError } = await supabase
-            .from('equipment_discounts')
-            .insert(adjustedCostRecords);
+        const { error: insertError } = await supabase
+          .from('equipment_discounts')
+          .insert(adjustedCostRecords);
 
-          if (insertError) throw insertError;
-        }
+        if (insertError) throw insertError;
       }
     }
 
@@ -789,19 +538,18 @@ async function saveFighterType(request: Request, existingId: string | null) {
     }
 
     // Handle gang-specific costs
-    if (data.gang_type_costs && Array.isArray(data.gang_type_costs)) {
-      
+    if (Array.isArray(data.gang_type_costs)) {
       // First delete existing costs
       const { error: deleteError } = await supabase
         .from('fighter_type_gang_cost')
         .delete()
         .eq('fighter_type_id', id);
-        
+
       if (deleteError) {
         console.error('Error deleting existing gang-specific costs:', deleteError);
         throw deleteError;
       }
-      
+
       // Then insert new costs if any exist
       if (data.gang_type_costs.length > 0) {
         const gangCostsToInsert = data.gang_type_costs.map((cost: any) => ({
@@ -810,11 +558,11 @@ async function saveFighterType(request: Request, existingId: string | null) {
           adjusted_cost: cost.adjusted_cost,
           gang_affiliation_id: cost.gang_affiliation_id || null
         }));
-        
+
         const { error: insertError } = await supabase
           .from('fighter_type_gang_cost')
           .insert(gangCostsToInsert);
-          
+
         if (insertError) {
           console.error('Error inserting gang-specific costs:', insertError);
           throw insertError;
