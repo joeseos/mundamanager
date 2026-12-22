@@ -239,45 +239,26 @@ export interface ResourceCost {
 }
 
 /**
- * Per-gang availability entries used by the equipment admin editor.
- * The label fields (gang_type / origin_name / subtype) are for display only;
- * the API persists the id + availability (+ exclusive for gang-type rows).
- * `exclusive` marks the row as an "available only to this gang" allow-list entry.
+ * A per-gang cost of an equipment item, as the equipment admin editor holds it.
+ * Exactly one scope column is set.
  */
-export interface EquipmentAvailability {
-  gang_type: string;
-  gang_type_id: string;
-  // null when the row only restricts the item to this gang (exclusive) without
-  // overriding availability — the item keeps its normal availability.
-  availability: string | null;
-  exclusive?: boolean;
-}
-
-export interface EquipmentOriginAvailability {
-  origin_name: string;
-  gang_origin_id: string;
-  availability: string;
-}
-
-export interface EquipmentSubtypeAvailability {
-  subtype: string;
-  gang_subtype_id: string;
-  availability: string;
+export interface EquipmentGangCost {
+  gang_type_id: string | null;
+  gang_origin_id: string | null;
+  adjusted_cost: number;
 }
 
 /**
- * Per-gang adjusted-cost entries used by the equipment admin editor.
- * The label fields (gang_type / origin_name) are for display only; the API
- * persists the id + adjusted_cost.
+ * A per-gang availability of an equipment item, as the equipment admin editor
+ * holds it. Exactly one scope column is set.
  */
-export interface GangAdjustedCost {
-  gang_type: string;
-  gang_type_id: string;
-  adjusted_cost: number;
-}
-
-export interface GangOriginAdjustedCost {
-  origin_name: string;
-  gang_origin_id: string;
-  adjusted_cost: number;
+export interface EquipmentGangAvailability {
+  gang_type_id: string | null;
+  gang_origin_id: string | null;
+  gang_subtype_id: string | null;
+  // null when the row only restricts the item to this gang (exclusive) without
+  // overriding availability — the item keeps its normal availability.
+  availability: string | null;
+  /** Gang type rows only: an "available only to this gang" allow-list entry. */
+  exclusive: boolean;
 }

@@ -7,8 +7,7 @@ import { TbCards } from "react-icons/tb";
 import { LuSquarePen } from 'react-icons/lu';
 import { useState } from "react";
 import { AdminFighterTypeModal } from "@/components/admin/admin-fighter-type-modal";
-import { AdminCreateEquipmentModal } from "@/components/admin/admin-create-equipment";
-import { AdminEditEquipmentModal } from "@/components/admin/admin-edit-equipment";
+import { AdminEquipmentModal } from "@/components/admin/admin-equipment-modal";
 import { AdminCreateSkillModal } from "@/components/admin/admin-create-skill";
 import { AdminEditSkillModal } from "@/components/admin/admin-edit-skill";
 import { AdminGangLineageModal } from "@/components/admin/admin-gang-lineage";
@@ -261,14 +260,15 @@ export default function AdminPage() {
         )}
 
         {showCreateEquipment && (
-          <AdminCreateEquipmentModal
+          <AdminEquipmentModal
+            mode="add"
             onClose={() => setShowCreateEquipment(false)}
-            onSubmit={() => setShowCreateEquipment(false)}
           />
         )}
 
         {showEditEquipment && (
-          <AdminEditEquipmentModal
+          <AdminEquipmentModal
+            mode="edit"
             onClose={() => setShowEditEquipment(false)}
           />
         )}
