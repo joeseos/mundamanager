@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { sql } from 'drizzle-orm';
 import { getAppDb } from '@/utils/db/client';
-import { FORUM_POSTS_PER_PAGE, forumPageHref, forumPostHref } from '@/app/lib/forum';
+import { FORUM_POSTS_PER_PAGE, forumPageCount, forumPageHref, forumPostHref } from '@/app/lib/forum';
 
 // A Cloudflare redirect rule sends every yaktribe.games address here, so old links to
 // threads and posts imported from YakTribe open their new page, and anything else the
@@ -9,12 +9,12 @@ import { FORUM_POSTS_PER_PAGE, forumPageHref, forumPostHref } from '@/app/lib/fo
 // Delete this once the old links no longer matter, and point the rule at /forum.
 
 // …/threads/title.12/, …/threads/title.12/page-3, …/threads/title.12/post-345 and …/posts/345/
-const OLD_LINK = /^community\/(threads|posts)\/(?:[^/]*\.)?(\d{1,9})(?=\/|$)(?:\/page-(\d{1,4}))?(?:\/post-(\d{1,9}))?/i;
+const OLD_LINK = /^community\/(threads|posts)\/(?:[^/]*\.)?(\d{1,9})(?=\/|$)(?:\/page-([1-9]\d{0,3}))?(?:\/post-(\d{1,9}))?/;
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ path?: string[] }> }) {
   const { path = [] } = await params;
   const [, kind, id, page, post] = OLD_LINK.exec(path.join('/')) ?? [];
-  const isThread = kind?.toLowerCase() === 'threads';
+  const isThread = kind === 'threads';
   const postId = isThread ? post : id;
   const db = getAppDb();
   let href: string | undefined;
@@ -31,12 +31,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       WHERE m.xf_thread_id = ${Number(id)}`);
     if (row) {
       // Hidden posts weren't imported, so a thread can have fewer pages than it had on YakTribe
-      const lastPage = Math.max(1, Math.ceil(row.post_count / FORUM_POSTS_PER_PAGE));
-      href = forumPageHref(row.path, Math.min(Math.max(Number(page ?? 1), 1), lastPage));
+      href = forumPageHref(row.path, Math.min(Number(page ?? 1), forumPageCount(row.post_count, FORUM_POSTS_PER_PAGE)));
     }
   }
-  // Found links move for good. Anything else goes to the forum for now, uncached,
-  // so links that work once the import has run aren't remembered as the forum.
+  // Found links move for good. Anything else goes to the forum, uncached, so nothing remembers it as the new address.
   const response = NextResponse.redirect(new URL(href ?? '/forum', request.url), href ? 308 : 307);
   response.headers.set('Cache-Control', href ? 'public, s-maxage=86400' : 'no-store');
   return response;
