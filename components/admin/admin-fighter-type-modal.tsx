@@ -13,13 +13,10 @@ import { GangType } from "@/types/gang";
 import { Equipment } from '@/types/equipment';
 import { compareEquipmentCategories } from "@/utils/getEquipmentCategoryRank";
 import { AdminFighterEquipmentSelection, EquipmentSelection, guiToDataModel, dataModelToGui } from "@/components/admin/admin-fighter-equipment-selection";
-import { CountLimitsEditor, GangScope } from "@/components/admin/gang-scope-options";
+import { CountLimitsEditor, GangScope, GangScopeSelects, formatGangScope, gangScopeKey } from "@/components/admin/gang-scope-options";
 import { NameListInput } from "@/components/admin/name-list-input";
 import { RemovableChip } from "@/components/admin/removable-chip";
 import { SkillSetSelect } from "@/components/admin/skill-set-select";
-import { FighterTypeAdjustedCostsEditor, FighterTypeEquipmentDiscount } from "@/components/admin/fighter-type-adjusted-costs-editor";
-import { FighterTypeAvailabilityEditor } from "@/components/admin/fighter-type-availability-editor";
-import { FighterTypeGangCost, FighterTypeGangCostsEditor } from "@/components/admin/fighter-type-gang-costs-editor";
 import { CountLimit, FighterTypeGrant } from "@/types/fighter-type";
 import { EditionSelect, useEditions } from '@/components/edition-select';
 import { hasAlignment, hasSaveCharacteristic, allowsMultipleSubtypes, hasStartingXp, hasVehicles } from '@/types/edition';
@@ -70,6 +67,17 @@ interface FighterTypeCombo {
 interface VariantOption {
   id: string;
   label: string;
+}
+
+interface FighterTypeEquipmentDiscount {
+  equipment_id: string;
+  adjusted_cost: number;
+}
+
+interface FighterTypeGangCost {
+  gang_type_id: string;
+  adjusted_cost: number;
+  gang_affiliation_id?: string | null;
 }
 
 interface GangAffiliation {
@@ -132,6 +140,11 @@ const toNumber = (value: string) => value === '' ? null : parseInt(value);
 const inEdition = <T extends { edition_id?: string | null }>(list: T[], editionId: string) =>
   editionId ? list.filter(item => item.edition_id === editionId) : list;
 
+// Omits excluded, as fighter_type_availability_scope_uidx does, so a grant and a deny for one
+// scope collide.
+const availabilityKey = (rule: FighterTypeGrant) =>
+  `${rule.fighter_type_id ?? ''}|${rule.fighter_subtype ?? ''}|${gangScopeKey(rule)}`;
+
 /**
  * Add and Edit Fighter Type. Edit first picks an existing fighter type and
  * loads it into the form; Add starts from a blank form. Both save every field.
@@ -173,9 +186,16 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
   const [selectedEquipment, setSelectedEquipment] = useState<string[]>([]);
   const [equipmentListSelections, setEquipmentListSelections] = useState<string[]>([]);
   const [equipmentDiscounts, setEquipmentDiscounts] = useState<FighterTypeEquipmentDiscount[]>([]);
+  const [showAdjustedCostDialog, setShowAdjustedCostDialog] = useState(false);
+  const [adjustedCostEquipmentId, setAdjustedCostEquipmentId] = useState('');
+  const [adjustedCostAmount, setAdjustedCostAmount] = useState('');
   const [equipmentSelection, setEquipmentSelection] = useState<EquipmentSelection>({});
 
   const [gangTypeCosts, setGangTypeCosts] = useState<FighterTypeGangCost[]>([]);
+  const [showGangCostDialog, setShowGangCostDialog] = useState(false);
+  const [gangCostGangTypeId, setGangCostGangTypeId] = useState('');
+  const [gangCostAffiliationId, setGangCostAffiliationId] = useState('');
+  const [gangCostAmount, setGangCostAmount] = useState('');
 
   // Edit: null until the fighter type's rules have loaded, so a failed load submits no key and
   // the save leaves the existing rows alone rather than deleting them. Add: nothing to load.
@@ -183,6 +203,13 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
   // The subtypes as stored, which is what the save scopes blanket rules to. Kept apart from
   // selectedFighterSubtypes so a subtype ticked but not yet saved cannot be given a rule.
   const [savedFighterSubtypes, setSavedFighterSubtypes] = useState<string[]>([]);
+  const [showAvailabilityDialog, setShowAvailabilityDialog] = useState(false);
+  const [ruleTarget, setRuleTarget] = useState<'type' | 'subtype'>('type');
+  const [ruleFighterSubtype, setRuleFighterSubtype] = useState('');
+  const [ruleGangType, setRuleGangType] = useState('');
+  const [ruleGangOrigin, setRuleGangOrigin] = useState('');
+  const [ruleGangSubtype, setRuleGangSubtype] = useState('');
+  const [ruleExcluded, setRuleExcluded] = useState(false);
 
   // Like availability: null until loaded, so a failed load leaves the stored limits alone.
   const [countLimits, setCountLimits] = useState<CountLimit[] | null>(isEdit ? null : []);
@@ -612,6 +639,89 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
     if (defaultOption) {
       void handleVariantChange(defaultOption.id);
     }
+  };
+
+  const closeAdjustedCostDialog = () => {
+    setShowAdjustedCostDialog(false);
+    setAdjustedCostEquipmentId('');
+    setAdjustedCostAmount('');
+  };
+
+  // Modal closes the dialog itself unless this returns false.
+  const handleAddAdjustedCost = () => {
+    if (!adjustedCostEquipmentId || !adjustedCostAmount) {
+      toast.error('Please select equipment and enter an adjusted cost');
+      return false;
+    }
+
+    const adjustedCost = parseInt(adjustedCostAmount);
+    if (isNaN(adjustedCost) || adjustedCost < 0) {
+      toast.error('Please enter a valid cost (must be 0 or greater)');
+      return false;
+    }
+
+    setEquipmentDiscounts([...equipmentDiscounts, { equipment_id: adjustedCostEquipmentId, adjusted_cost: adjustedCost }]);
+  };
+
+  const closeGangCostDialog = () => {
+    setShowGangCostDialog(false);
+    setGangCostGangTypeId('');
+    setGangCostAffiliationId('');
+    setGangCostAmount('');
+  };
+
+  // Modal closes the dialog itself unless this returns false.
+  const handleAddGangCost = () => {
+    const adjustedCost = parseInt(gangCostAmount);
+    if (!gangCostGangTypeId || isNaN(adjustedCost) || adjustedCost < 0) {
+      toast.error('Please select a gang type and enter a cost of 0 or more');
+      return false;
+    }
+
+    const newCost: FighterTypeGangCost = {
+      gang_type_id: gangCostGangTypeId,
+      adjusted_cost: adjustedCost,
+      gang_affiliation_id: gangCostAffiliationId || null
+    };
+
+    // One cost per gang type and affiliation: a repeat replaces the earlier one
+    setGangTypeCosts([
+      ...gangTypeCosts.filter(item => !(
+        item.gang_type_id === newCost.gang_type_id &&
+        (item.gang_affiliation_id ?? null) === newCost.gang_affiliation_id
+      )),
+      newCost,
+    ]);
+  };
+
+  const closeAvailabilityDialog = () => {
+    setShowAvailabilityDialog(false);
+    setRuleTarget('type');
+    setRuleFighterSubtype('');
+    setRuleGangType('');
+    setRuleGangOrigin('');
+    setRuleGangSubtype('');
+    setRuleExcluded(false);
+  };
+
+  // Modal closes the dialog itself unless this returns false.
+  const handleAddAvailabilityRule = () => {
+    // A type rule names this fighter type; the save fills in the id of a new one
+    const rule: FighterTypeGrant = {
+      fighter_type_id: ruleTarget === 'subtype' ? null : (selectedFighterTypeId || null),
+      fighter_subtype: ruleTarget === 'subtype' ? ruleFighterSubtype : null,
+      gang_type_id: ruleGangType || null,
+      gang_origin_id: ruleGangOrigin || null,
+      gang_subtype_id: ruleGangSubtype || null,
+      excluded: ruleTarget === 'subtype' ? true : ruleExcluded
+    };
+
+    if (availabilityRules.some(r => availabilityKey(r) === availabilityKey(rule))) {
+      toast.error('That combination is already on the list');
+      return false;
+    }
+
+    setAvailability(prev => [...(prev ?? []), rule]);
   };
 
   const isCrew = selectedFighterSubtypes.includes('Crew');
@@ -1245,33 +1355,319 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
             </div>
           </div>
 
-          <FighterTypeAdjustedCostsEditor
-            discounts={equipmentDiscounts}
-            onChange={setEquipmentDiscounts}
-            equipment={equipment}
-            selectEquipment={filteredEquipment}
-            disabled={!gangTypeId}
-          />
+          <div>
+            <label className="block text-sm font-medium text-muted-foreground mb-1">
+              Equipment Adjusted Costs
+            </label>
+            <Button
+              onClick={() => setShowAdjustedCostDialog(true)}
+              variant="outline"
+              size="sm"
+              className="mb-2"
+              disabled={!gangTypeId}
+            >
+              Add Equipment Adjusted Cost
+            </Button>
+            {!gangTypeId && (
+              <p className="text-sm text-muted-foreground mb-2">
+                Select a gang type to add equipment adjusted costs
+              </p>
+            )}
 
-          <FighterTypeGangCostsEditor
-            costs={gangTypeCosts}
-            onChange={setGangTypeCosts}
-            gangTypes={gangTypes}
-            selectGangTypes={filteredGangTypes}
-            affiliations={gangAffiliations}
-            selectAffiliations={filteredGangAffiliations}
-          />
+            {equipmentDiscounts.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {equipmentDiscounts.map((adjusted_cost) => {
+                  const item = equipment.find(e => e.id === adjusted_cost.equipment_id);
+                  if (!item) return null;
 
-          <FighterTypeAvailabilityEditor
-            rules={availabilityRules}
-            onAdd={rule => setAvailability(prev => [...(prev ?? []), rule])}
-            onRemove={rule => setAvailability(prev => (prev ?? []).filter(r => r !== rule))}
-            disabled={availability === null}
-            fighterTypeId={selectedFighterTypeId || null}
-            subtypeOptions={ruleSubtypeOptions}
-            labelLists={gangScopeLists}
-            selectLists={gangScopeSelectLists}
-          />
+                  return (
+                    <RemovableChip
+                      key={adjusted_cost.equipment_id}
+                      label={`${item.equipment_name} (${adjusted_cost.adjusted_cost} credits)`}
+                      onRemove={() => setEquipmentDiscounts(equipmentDiscounts.filter(d => d.equipment_id !== adjusted_cost.equipment_id))}
+                    />
+                  );
+                })}
+              </div>
+            )}
+
+            {showAdjustedCostDialog && (
+              <Modal
+                title="Equipment Adjusted Cost Menu"
+                helper="Select equipment and enter an adjusted cost"
+                width="sm"
+                onClose={closeAdjustedCostDialog}
+                onConfirm={handleAddAdjustedCost}
+                confirmText="Save Adjusted Cost"
+                confirmDisabled={!adjustedCostEquipmentId || !adjustedCostAmount || parseInt(adjustedCostAmount) < 0}
+              >
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium mb-1">Equipment</label>
+                    <select
+                      value={adjustedCostEquipmentId}
+                      onChange={(e) => setAdjustedCostEquipmentId(e.target.value)}
+                      className="w-full p-2 border rounded-md"
+                    >
+                      <option value="">Select equipment</option>
+                      {filteredEquipment
+                        .filter(item => !equipmentDiscounts.some(
+                          adjusted_cost => adjusted_cost.equipment_id === item.id
+                        ))
+                        .map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.equipment_name}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium mb-1">Adjusted Cost (credits)</label>
+                    <Input
+                      type="number"
+                      value={adjustedCostAmount}
+                      onChange={(e) => setAdjustedCostAmount(e.target.value)}
+                      placeholder="Enter adjusted cost in credits"
+                      min="0"
+                      onKeyDown={(e) => {
+                        if (e.key === '-') {
+                          e.preventDefault();
+                        }
+                      }}
+                    />
+                  </div>
+                </div>
+              </Modal>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-muted-foreground mb-1">
+              Gang-Specific Costs
+            </label>
+            <Button
+              onClick={() => setShowGangCostDialog(true)}
+              variant="outline"
+              size="sm"
+              className="mb-2"
+            >
+              Add Gang-Specific Cost
+            </Button>
+
+            {gangTypeCosts.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {gangTypeCosts.map((gangCost, index) => {
+                  const gangType = gangTypes.find(g => g.id === gangCost.gang_type_id);
+                  const affiliation = gangCost.gang_affiliation_id
+                    ? gangAffiliations.find(a => a.id === gangCost.gang_affiliation_id)
+                    : null;
+                  const gangLabel = gangType?.gang_type || 'Unknown Gang';
+
+                  return (
+                    <RemovableChip
+                      key={`${gangCost.gang_type_id}-${gangCost.gang_affiliation_id || 'none'}`}
+                      label={`${affiliation ? `${gangLabel} (${affiliation.name})` : gangLabel} - ${gangCost.adjusted_cost} credits`}
+                      onRemove={() => setGangTypeCosts(gangTypeCosts.filter((_, i) => i !== index))}
+                    />
+                  );
+                })}
+              </div>
+            )}
+
+            {showGangCostDialog && (
+              <Modal
+                title="Gang-Specific Cost"
+                helper="Select a gang type, optionally select an affiliation, and enter an adjusted cost for this fighter"
+                onClose={closeGangCostDialog}
+                onConfirm={handleAddGangCost}
+                confirmText="Save Cost"
+                confirmDisabled={!gangCostGangTypeId || !gangCostAmount}
+              >
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium mb-1">Gang Type *</label>
+                    <select
+                      value={gangCostGangTypeId}
+                      onChange={(e) => setGangCostGangTypeId(e.target.value)}
+                      className="w-full p-2 border rounded-md"
+                    >
+                      <option value="">Select a gang type</option>
+                      {filteredGangTypes.map((gangType) => (
+                        <option key={gangType.id} value={gangType.id}>
+                          {gangType.gang_type}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium mb-1">Gang Affiliation (Optional)</label>
+                    <select
+                      value={gangCostAffiliationId}
+                      onChange={(e) => setGangCostAffiliationId(e.target.value)}
+                      className="w-full p-2 border rounded-md"
+                    >
+                      <option value="">None (applies to all gangs of this type)</option>
+                      {filteredGangAffiliations.map((affiliation) => (
+                        <option key={affiliation.id} value={affiliation.id}>
+                          {affiliation.name}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      If no affiliation is selected, this cost applies to all gangs of the selected type. If an affiliation is selected, this cost only applies to gangs with that specific affiliation.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium mb-1">Adjusted Cost (credits) *</label>
+                    <Input
+                      type="number"
+                      value={gangCostAmount}
+                      onChange={(e) => setGangCostAmount(e.target.value)}
+                      placeholder="Enter adjusted cost in credits"
+                      min="0"
+                      onKeyDown={(e) => {
+                        if (e.key === '-') {
+                          e.preventDefault();
+                        }
+                      }}
+                    />
+                  </div>
+                </div>
+              </Modal>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-muted-foreground mb-1">
+              Gang Availability
+            </label>
+            <Button
+              onClick={() => setShowAvailabilityDialog(true)}
+              variant="outline"
+              size="sm"
+              className="mb-2"
+              disabled={availability === null}
+            >
+              Add Rule
+            </Button>
+
+            {availabilityRules.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {availabilityRules.map((rule) => {
+                  const scope = formatGangScope(rule, gangScopeLists);
+                  const target = rule.fighter_subtype
+                    ? `Deny '${rule.fighter_subtype}'`
+                    : rule.excluded ? 'Deny' : 'Grant';
+
+                  return (
+                    <RemovableChip
+                      key={availabilityKey(rule)}
+                      label={`${target} — ${scope}`}
+                      onRemove={() => setAvailability(prev => (prev ?? []).filter(r => r !== rule))}
+                    />
+                  );
+                })}
+              </div>
+            )}
+
+            {showAvailabilityDialog && (
+              <Modal
+                title="Gang Availability Rule"
+                helper="Grants add this fighter type to gangs matching the scope. Denies remove it, but only from the gang's own gang type, and never a fighter another rule granted."
+                onClose={closeAvailabilityDialog}
+                onConfirm={handleAddAvailabilityRule}
+                confirmText="Save Rule"
+                confirmDisabled={
+                  // scope_chk: an all-null scope would apply to every gang in the game
+                  (!ruleGangType && !ruleGangOrigin && !ruleGangSubtype)
+                  || (ruleTarget === 'subtype' && !ruleFighterSubtype)
+                }
+                width="sm"
+              >
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium mb-1">Applies to</label>
+                    <select
+                      value={ruleTarget}
+                      onChange={(e) => {
+                        const next = e.target.value as 'type' | 'subtype';
+                        setRuleTarget(next);
+                        // target_chk: a subtype rule names no fighter to add, so it is a deny
+                        if (next === 'subtype') {
+                          setRuleExcluded(true);
+                        } else {
+                          setRuleFighterSubtype('');
+                          setRuleExcluded(false);
+                        }
+                      }}
+                      className="w-full p-2 border rounded-md"
+                    >
+                      <option value="type">This fighter type</option>
+                      <option value="subtype" disabled={ruleSubtypeOptions.length === 0}>
+                        Any fighter with subtype…
+                      </option>
+                    </select>
+                    {ruleSubtypeOptions.length === 0 && (
+                      <p className="text-sm text-muted-foreground mt-1">
+                        Subtype rules need a subtype saved on this fighter type first.
+                      </p>
+                    )}
+                  </div>
+
+                  {ruleTarget === 'subtype' && (
+                    <div>
+                      <label className="block text-sm font-medium mb-1">Fighter Subtype</label>
+                      <select
+                        value={ruleFighterSubtype}
+                        onChange={(e) => setRuleFighterSubtype(e.target.value)}
+                        className="w-full p-2 border rounded-md"
+                      >
+                        <option value="">Select a Fighter Subtype</option>
+                        {ruleSubtypeOptions.map((subtype) => (
+                          <option key={subtype} value={subtype}>{subtype}</option>
+                        ))}
+                      </select>
+                      <p className="text-sm text-muted-foreground mt-1">
+                        A blanket rule, shared with every other fighter type carrying this subtype.
+                        Only the subtypes this fighter type has are listed, because those are the
+                        rules this screen owns.
+                      </p>
+                    </div>
+                  )}
+
+                  <GangScopeSelects
+                    {...gangScopeSelectLists}
+                    gangTypeId={ruleGangType}
+                    onGangTypeChange={setRuleGangType}
+                    gangOriginId={ruleGangOrigin}
+                    onGangOriginChange={setRuleGangOrigin}
+                    gangSubtypeId={ruleGangSubtype}
+                    onGangSubtypeChange={setRuleGangSubtype}
+                  />
+
+                  <label className="flex items-start space-x-2">
+                    <Checkbox
+                      checked={ruleExcluded}
+                      onCheckedChange={(checked) => setRuleExcluded(checked === true)}
+                      disabled={ruleTarget === 'subtype'}
+                      className="mt-1"
+                    />
+                    <div>
+                      <span className="text-sm font-medium text-muted-foreground">Deny</span>
+                      <p className="text-sm text-muted-foreground mt-1">
+                        {ruleTarget === 'subtype'
+                          ? 'A subtype rule can only ever be a deny — it names no fighter to add.'
+                          : 'Removes this fighter type from matching gangs instead of granting it.'}
+                      </p>
+                    </div>
+                  </label>
+                </div>
+              </Modal>
+            )}
+          </div>
 
           <CountLimitsEditor
             limits={countLimits}
