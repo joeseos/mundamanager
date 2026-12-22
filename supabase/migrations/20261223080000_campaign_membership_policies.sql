@@ -1,7 +1,7 @@
 -- Enforces in the database what the app already does when players and gangs
 -- join a campaign:
 --   * the Owner row a player adds for themselves is the campaign creator's, and
---     only while the campaign has no Owner (createCampaign)
+--     only while the campaign has no members (createCampaign)
 --   * only the Owner hands over the Owner role (updateMemberRole)
 --   * a gang is ACCEPTED only by its own owner, so an Owner or Arbitrator adds
 --     someone else's gang as PENDING (addGangToCampaign, acceptGangInvite)
@@ -20,14 +20,20 @@ CREATE POLICY "Creators, arbitrators and admins can add campaign members" ON pub
   FOR INSERT TO authenticated
   WITH CHECK (
     (SELECT private.is_admin())
-    OR campaign_id IN (
-      SELECT cm.campaign_id
-      FROM public.campaign_members cm
-      WHERE cm.user_id = (SELECT auth.uid())
-        AND (
-          cm.role = 'OWNER'
-          OR (cm.role = 'ARBITRATOR' AND campaign_members.role IS DISTINCT FROM 'OWNER')
+    OR (
+      (SELECT private.is_arb(campaign_members.campaign_id))
+      AND (
+        role IS DISTINCT FROM 'OWNER'
+        -- The caller is the Owner, or the player already is: a player has one
+        -- row for each gang they bring
+        OR EXISTS (
+          SELECT 1
+          FROM public.campaign_members cm
+          WHERE cm.campaign_id = campaign_members.campaign_id
+            AND cm.role = 'OWNER'
+            AND cm.user_id IN ((SELECT auth.uid()), campaign_members.user_id)
         )
+      )
     )
     OR (
       user_id = (SELECT auth.uid())
@@ -42,7 +48,6 @@ CREATE POLICY "Creators, arbitrators and admins can add campaign members" ON pub
         SELECT 1
         FROM public.campaign_members cm
         WHERE cm.campaign_id = campaign_members.campaign_id
-          AND cm.role = 'OWNER'
       )
     )
   );
@@ -51,14 +56,20 @@ CREATE POLICY "Creators, arbitrators and admins can add campaign members" ON pub
 ALTER POLICY "Only campaign ARBITRATOR/OWNER or system admin can update membe" ON public.campaign_members
   WITH CHECK (
     (SELECT private.is_admin())
-    OR campaign_id IN (
-      SELECT cm.campaign_id
-      FROM public.campaign_members cm
-      WHERE cm.user_id = (SELECT auth.uid())
-        AND (
-          cm.role = 'OWNER'
-          OR (cm.role = 'ARBITRATOR' AND campaign_members.role IS DISTINCT FROM 'OWNER')
+    OR (
+      (SELECT private.is_arb(campaign_members.campaign_id))
+      AND (
+        role IS DISTINCT FROM 'OWNER'
+        -- The caller is the Owner, or the player already is: a player has one
+        -- row for each gang they bring
+        OR EXISTS (
+          SELECT 1
+          FROM public.campaign_members cm
+          WHERE cm.campaign_id = campaign_members.campaign_id
+            AND cm.role = 'OWNER'
+            AND cm.user_id IN ((SELECT auth.uid()), campaign_members.user_id)
         )
+      )
     )
   );
 
