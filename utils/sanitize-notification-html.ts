@@ -60,7 +60,8 @@ const articleHtmlSanitizeOptions: sanitizeHtml.IOptions = {
           attribs: { href: `/user/${id}`, class: 'text-blue-600', 'data-type': 'mention', 'data-id': id, 'data-label': label },
         };
       }
-      const result = notificationLink(tagName, attribs);
+      // The editor links a typed address as http, which the notification rule drops
+      const result = notificationLink(tagName, { ...attribs, href: attribs.href?.replace(/^http:/i, 'https:') });
       return result.tagName === 'a' && attribs.class
         ? { ...result, attribs: { ...result.attribs, class: attribs.class } }
         : result;
