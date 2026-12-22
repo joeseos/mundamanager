@@ -4,7 +4,8 @@
 -- A column REVOKE does nothing while the whole table is granted, so SELECT is
 -- granted per column. A NEW gangs column needs its own
 --   GRANT SELECT (new_column) ON public.gangs TO anon, authenticated;
--- in its migration, or API reads of it fail with "permission denied".
+-- in its migration and in supabase/bootstrap/grants.sql, or API reads of it fail
+-- with "permission denied".
 --
 -- Apply after the deploy is live: older server code selects every column when a
 -- gang is created or copied.

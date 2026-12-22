@@ -20,6 +20,17 @@ revoke insert, update, truncate, references, trigger on table public.profiles fr
 grant update (username, updated_at) on table public.profiles to authenticated;
 grant insert (id, username) on table public.profiles to authenticated;
 
+-- gangs: note_private is read by the server only.
+-- Same as supabase/migrations/20261223081000_gang_private_notes_access.sql.
+revoke select on table public.gangs from anon, authenticated;
+grant select (
+  id, created_at, last_updated, user_id, name, gang_type, gang_type_id,
+  custom_gang_type_id, gang_subtypes, gang_affiliation_id, gang_origin_id,
+  alliance_id, alignment, gang_colour, gang_portrait_id, image_url, positioning,
+  credits, reputation, rating, wealth, trade_points, note, note_backstory,
+  note_private_updated_at, hidden, is_favourite, favourite_order
+) on table public.gangs to anon, authenticated;
+
 alter default privileges in schema public grant all on tables    to anon, authenticated, service_role;
 alter default privileges in schema public grant all on routines  to anon, authenticated, service_role;
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
