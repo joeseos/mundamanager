@@ -3,10 +3,10 @@ import { sql } from 'drizzle-orm';
 import { getAppDb } from '@/utils/db/client';
 import { FORUM_POSTS_PER_PAGE, forumPageCount, forumPageHref, forumPostHref } from '@/app/lib/forum';
 
-// A Cloudflare redirect rule sends every yaktribe.games address here, so old links to
-// threads and posts imported from YakTribe open their new page, and anything else the
-// forum. The import keeps the old ids in yaktribe.thread_map and yaktribe.post_map.
-// Delete this once the old links no longer matter, and point the rule at /forum.
+// A Cloudflare redirect rule sends the thread and post links of yaktribe.games here, so the
+// ones imported from YakTribe open their new page, and any others the forum. The import
+// keeps the old ids in yaktribe.thread_map and yaktribe.post_map. Delete this, and the rule,
+// once the old links no longer matter.
 
 // …/threads/title.12/, …/threads/title.12/page-3, …/threads/title.12/post-345 and …/posts/345/
 const OLD_LINK = /^community\/(threads|posts)\/(?:[^/]*\.)?(\d{1,9})(?=\/|$)(?:\/page-([1-9]\d{0,3}))?(?:\/post-(\d{1,9}))?/;
