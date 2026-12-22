@@ -54,6 +54,41 @@ function friendlyShareError(prefix: string, message: string): string {
   return `${prefix}: ${message}`;
 }
 
+/** Shares the equipment these fighter types are bought as (beasts), where it isn't shared yet. */
+async function shareBeastEquipment(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  fighterTypeIds: string[],
+  campaignIds: string[]
+) {
+  const { data: beasts, error: beastsError } = await supabase
+    .from('exotic_beasts')
+    .select('custom_equipment_id')
+    .in('custom_fighter_type_id', fighterTypeIds);
+  if (beastsError) throw new Error(`Failed to find the fighter's equipment: ${beastsError.message}`);
+  if (beasts.length === 0) return;
+
+  const equipmentIds = beasts.map(beast => beast.custom_equipment_id);
+  const { data: existingShares, error: existingError } = await supabase
+    .from('custom_shared')
+    .select('custom_equipment_id, campaign_id')
+    .in('campaign_id', campaignIds)
+    .eq('user_id', userId)
+    .in('custom_equipment_id', equipmentIds);
+  if (existingError) throw new Error(`Failed to read shares: ${existingError.message}`);
+
+  const alreadyShared = new Set(existingShares.map(s => `${s.campaign_id}:${s.custom_equipment_id}`));
+  const newShares = campaignIds.flatMap(campaignId =>
+    equipmentIds
+      .filter(equipmentId => !alreadyShared.has(`${campaignId}:${equipmentId}`))
+      .map(equipmentId => ({ custom_equipment_id: equipmentId, campaign_id: campaignId, user_id: userId }))
+  );
+  if (newShares.length === 0) return;
+
+  const { error } = await supabase.from('custom_shared').insert(newShares);
+  if (error) throw new Error(friendlyShareError("Failed to share the fighter's equipment", error.message));
+}
+
 /**
  * Share a custom fighter to selected campaigns
  */
@@ -107,6 +142,8 @@ export async function shareCustomFighter(customFighterTypeId: string, campaignId
         console.error('Error inserting shares:', insertError);
         return { success: false, error: friendlyShareError('Failed to share fighter', insertError.message) };
       }
+
+      await shareBeastEquipment(supabase, user.id, [customFighterTypeId], campaignIds);
 
       // Auto-share custom skill types referenced by this fighter's skill access
       const { data: fighterSkillAccess } = await supabase
@@ -181,7 +218,7 @@ export async function shareCustomFighter(customFighterTypeId: string, campaignId
 /**
  * Share a custom gang type to selected campaigns.
  * Cascades: also shares all custom_fighter_types belonging to this gang type,
- * and their custom skills.
+ * their custom skills, and the equipment its beasts are bought as.
  */
 export async function shareCustomGangType(customGangTypeId: string, campaignIds: string[]): Promise<{ success: boolean; error?: string }> {
   try {
@@ -275,6 +312,8 @@ export async function shareCustomGangType(customGangTypeId: string, campaignIds:
             console.error('Error auto-sharing custom fighters for gang type:', shareFightersError);
           }
         }
+
+        await shareBeastEquipment(supabase, user.id, fighterIds, campaignIds);
 
         // --- Cascade: share custom skills referenced by these fighters ---
         const { data: fighterSkillAccess } = await supabase
@@ -642,8 +681,15 @@ export async function shareCollection(collectionId: string, campaignIds: string[
       (fighters ?? []).forEach(f => fighterTypeIds.add(f.id));
     }
 
-    // Cascade: fighter types -> their custom skills (via custom skill types)
+    // Cascade: fighter types -> the equipment beasts are bought as, and their custom skills (via custom skill types)
     if (fighterTypeIds.size > 0) {
+      const { data: beasts, error: beastsError } = await supabase
+        .from('exotic_beasts')
+        .select('custom_equipment_id')
+        .in('custom_fighter_type_id', Array.from(fighterTypeIds));
+      if (beastsError) throw new Error(`Failed to find the fighters' equipment: ${beastsError.message}`);
+      beasts.forEach(beast => equipmentIds.add(beast.custom_equipment_id));
+
       const { data: access } = await supabase
         .from('fighter_type_skill_access')
         .select('custom_skill_type_id')

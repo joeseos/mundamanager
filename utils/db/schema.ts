@@ -615,6 +615,8 @@ export const exoticBeasts = pgTable('exotic_beasts', {
   id: uuid('id').defaultRandom().primaryKey(),
   fighter_type_id: uuid('fighter_type_id'),
   equipment_id: uuid('equipment_id'),
+  custom_equipment_id: uuid('custom_equipment_id'),
+  custom_fighter_type_id: uuid('custom_fighter_type_id'),
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
 });
@@ -1615,6 +1617,10 @@ export const exoticBeastsRelations = relations(exoticBeasts, ({ one }) => ({
     fields: [exoticBeasts.equipment_id],
     references: [equipment.id],
   }),
+  custom_equipment: one(customEquipment, {
+    fields: [exoticBeasts.custom_equipment_id],
+    references: [customEquipment.id],
+  }),
 }));
 
 export const weaponProfilesRelations = relations(weaponProfiles, ({ one }) => ({
@@ -1626,6 +1632,7 @@ export const weaponProfilesRelations = relations(weaponProfiles, ({ one }) => ({
 
 export const customEquipmentRelations = relations(customEquipment, ({ one, many }) => ({
   custom_weapon_profiles: many(customWeaponProfiles),
+  exotic_beasts: many(exoticBeasts),
   editions: one(editions, {
     fields: [customEquipment.edition_id],
     references: [editions.id],

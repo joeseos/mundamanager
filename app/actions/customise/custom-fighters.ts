@@ -5,9 +5,11 @@ import { createClient } from '@/utils/supabase/server';
 import { getAuthenticatedUser } from '@/utils/auth';
 import { getEditionIdBySlug } from '@/utils/editions';
 import { CustomFighterType } from '@/types/fighter';
-import { withEditionSlug } from '@/types/edition';
+import { beastSubtypeName, withEditionSlug } from '@/types/edition';
+import { isBeastWargear } from '@/types/equipment';
 import { getCustomDescriptionLengthError, normalizeCustomDescription } from './custom-constants';
 import { removeItemFromAllCollections } from './custom-collections';
+import { createCustomEquipment } from './custom-equipment';
 
 /**
  * Starting XP has three states, and `?? 0` would collapse two of them: null is a
@@ -51,6 +53,40 @@ export interface CreateCustomFighterData {
   default_equipment?: string[];
   equipment_list?: string[];
   edition_slug?: string;
+  /** A beast is bought as equipment, so one without any needs this to create it. */
+  beast_equipment?: BeastEquipmentData;
+}
+
+export type BeastEquipmentData = Omit<
+  Parameters<typeof createCustomEquipment>[0],
+  'equipment_category_id' | 'edition_slug' | 'beast_custom_fighter_type_id'
+>;
+
+const isBeastType = (data: CreateCustomFighterData) =>
+  data.fighter_subtypes.includes(beastSubtypeName(data.edition_slug));
+
+/** Creates the equipment a beast is bought as, in its edition's beast category. */
+async function createBeastEquipment(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  beast: { id: string; edition_id: string },
+  equipment: BeastEquipmentData,
+  editionSlug?: string | null
+): Promise<string> {
+  const { data: categories, error } = await supabase
+    .from('equipment_categories')
+    .select('id, category_name')
+    .eq('edition_id', beast.edition_id);
+  if (error) throw new Error(`Failed to find equipment category: ${error.message}`);
+  const category = categories.find(row => isBeastWargear(row.category_name));
+  if (!category) throw new Error('This edition has no equipment category for beasts');
+
+  const created = await createCustomEquipment({
+    ...equipment,
+    equipment_category_id: category.id,
+    edition_slug: editionSlug ?? undefined,
+    beast_custom_fighter_type_id: beast.id,
+  });
+  return created.id;
 }
 
 // Fetch a custom fighter type with all its related data (skill access, default
@@ -208,11 +244,14 @@ async function resolveFighterEditionId(
   return parent.edition_id;
 }
 
-export async function createCustomFighter(data: CreateCustomFighterData): Promise<{ success: boolean; data?: CustomFighterType; error?: string }> {
+export async function createCustomFighter(data: CreateCustomFighterData): Promise<{ success: boolean; data?: CustomFighterType; beast_equipment_id?: string; error?: string }> {
   const description = normalizeCustomDescription(data.description);
   const lengthError = getCustomDescriptionLengthError(description);
   if (lengthError) {
     return { success: false, error: lengthError };
+  }
+  if (isBeastType(data) && !data.beast_equipment) {
+    return { success: false, error: `${beastSubtypeName(data.edition_slug)} fighter types need equipment to be bought as` };
   }
 
   try {
@@ -350,8 +389,12 @@ export async function createCustomFighter(data: CreateCustomFighterData): Promis
       return { success: false, error: completeError || 'Failed to fetch complete fighter data' };
     }
 
+    const beastEquipmentId = isBeastType(data)
+      ? await createBeastEquipment(supabase, newCustomFighter, data.beast_equipment!, transformedFighter.edition_slug)
+      : undefined;
+
     invalidateUserCustoms(user.id);
-    return { success: true, data: transformedFighter };
+    return { success: true, data: transformedFighter, beast_equipment_id: beastEquipmentId };
   } catch (error) {
     console.error('Error in createCustomFighter:', error);
     return {
@@ -390,6 +433,10 @@ export async function deleteCustomFighter(id: string): Promise<{ success: boolea
       .eq('id', id)
       .eq('user_id', user.id);
 
+    // Its equipment still creates it
+    if (deleteError?.code === '23503') {
+      return { success: false, error: 'This fighter type is bought as custom equipment. Delete that equipment first.' };
+    }
     if (deleteError) {
       console.error('Error deleting custom fighter type:', deleteError);
       return { success: false, error: `Failed to delete custom fighter type: ${deleteError.message}` };
@@ -429,6 +476,21 @@ export async function updateCustomFighter(id: string, data: CreateCustomFighterD
 
     if (fetchError || !existingFighter) {
       return { success: false, error: 'Custom fighter not found or not owned by user' };
+    }
+
+    const { data: beastLinks, error: beastLinksError } = await supabase
+      .from('exotic_beasts')
+      .select('id')
+      .eq('custom_fighter_type_id', id);
+    if (beastLinksError) throw new Error(`Failed to read the fighter's equipment: ${beastLinksError.message}`);
+
+    const beastName = beastSubtypeName(data.edition_slug);
+    const needsEquipment = isBeastType(data) && beastLinks.length === 0;
+    if (needsEquipment && !data.beast_equipment) {
+      return { success: false, error: `${beastName} fighter types need equipment to be bought as` };
+    }
+    if (!isBeastType(data) && beastLinks.length > 0) {
+      return { success: false, error: `This fighter type is bought as custom equipment, so its subtype must stay ${beastName}` };
     }
 
     // Update the custom fighter
@@ -595,6 +657,10 @@ export async function updateCustomFighter(id: string, data: CreateCustomFighterD
     const { data: transformedFighter, error: completeError } = await getCompleteCustomFighter(supabase, id);
     if (completeError || !transformedFighter) {
       return { success: false, error: completeError || 'Failed to fetch complete fighter data' };
+    }
+
+    if (needsEquipment) {
+      await createBeastEquipment(supabase, updatedCustomFighter, data.beast_equipment!, transformedFighter.edition_slug);
     }
 
     invalidateUserCustoms(user.id);

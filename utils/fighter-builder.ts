@@ -164,6 +164,7 @@ export interface FamiliarServerData {
     skill_name: string;
   }>;
   special_rules?: string[];
+  free_skill?: boolean | null;
 }
 
 /**
@@ -358,7 +359,7 @@ export function buildFamiliarFromServerData(familiar: FamiliarServerData): Fight
       characteristics: {},
       skills: {}
     },
-    free_skill: false,
+    free_skill: familiar.free_skill ?? false,
     effects: createEmptyEffects(),
     base_stats: createStats(stats),
     current_stats: createStats(stats)

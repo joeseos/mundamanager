@@ -100,7 +100,7 @@ export async function moveEquipmentFromStash(params: MoveFromStashParams): Promi
               },
             },
           },
-          custom_equipment: { columns: { equipment_name: true } },
+          custom_equipment: { columns: { equipment_name: true, equipment_category: true } },
           granted_fighters: {
             columns: { fighter_pet_id: true },
             with: { pet: { columns: STATUS_COLUMNS, with: { fighter_equipment: { columns: { purchase_cost: true } } } } },
@@ -179,7 +179,7 @@ export async function moveEquipmentFromStash(params: MoveFromStashParams): Promi
       } else if (
         // A stash-only item, or one that keeps its fighter in the stash (the Trazior Pattern Sentry Gun), stays there
         stashData.equipment?.stash_only ||
-        (!isBeastWargear(stashData.equipment?.equipment_category) && stashData.granted_fighters.length > 0)
+        (!isBeastWargear((stashData.equipment ?? stashData.custom_equipment)?.equipment_category) && stashData.granted_fighters.length > 0)
       ) {
         errors.set(item.stash_id, 'This item stays in the gang stash');
       } else {
@@ -195,7 +195,7 @@ export async function moveEquipmentFromStash(params: MoveFromStashParams): Promi
     const catalogItems = moving.filter(isCatalogItem);
     const upgradeItems = params.fighter_id ? moving.filter(i => i.equipment_target) : [];
     // A beast's owner becomes the fighter it moves to
-    const beastItems = params.fighter_id ? catalogItems.filter(i => stashById.get(i.stash_id)!.granted_fighters.length > 0) : [];
+    const beastItems = params.fighter_id ? moving.filter(i => stashById.get(i.stash_id)!.granted_fighters.length > 0) : [];
 
     // The items, their effects and upgrades, and their beasts' new owner are saved together
     const written = moving.length === 0 ? null : await withUserWrite(user.id, async (tx) => {
@@ -281,7 +281,7 @@ export async function moveEquipmentFromStash(params: MoveFromStashParams): Promi
     // A beast's gear counts while the beast is active
     const beastGearCost = (item: MoveFromStashItem) => {
       const stashData = stashById.get(item.stash_id)!;
-      if (!params.fighter_id || !isCatalogItem(item) || !isBeastWargear(stashData.equipment?.equipment_category)) return 0;
+      if (!params.fighter_id) return 0;
       return stashData.granted_fighters
         .filter(beast => beast.pet && !beast.pet.killed && !beast.pet.retired && !beast.pet.enslaved && !beast.pet.captured)
         .reduce((sum, beast) => sum + beast.pet!.fighter_equipment.reduce((s, item) => s + (item.purchase_cost || 0), 0), 0);
@@ -301,7 +301,7 @@ export async function moveEquipmentFromStash(params: MoveFromStashParams): Promi
     // Single cache invalidation pass
     if (params.fighter_id) {
       invalidateFighter(params.fighter_id, gangId);
-      if (catalogItems.some(i => isBeastWargear(stashById.get(i.stash_id)!.equipment?.equipment_category))) {
+      if (beastItems.length > 0) {
         revalidateTag(TAGS.fighter(params.fighter_id), { expire: 0 });
       }
       await invalidateBeastOwnerCache(params.fighter_id, gangId, supabase, fighterPetId);

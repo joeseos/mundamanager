@@ -60,11 +60,29 @@ export async function duplicateCustomGangType(
     throw new Error(`Failed to load custom fighter types: ${cfError.message}`);
   }
 
+  // Default gear can be a beast from outside the gang type (e.g. Available to All)
+  const { data: gearDefaults, error: gearError } = await supabase
+    .from('fighter_defaults')
+    .select('custom_equipment (exotic_beasts (custom_fighter_types (*)))')
+    .in('custom_fighter_type_id', sourceCustomFighters.map(cf => cf.id))
+    .not('custom_equipment_id', 'is', null);
+
+  if (gearError) {
+    throw new Error(`Failed to load default beasts: ${gearError.message}`);
+  }
+
+  const fightersById = new Map<string, any>(sourceCustomFighters.map(cf => [cf.id, cf]));
+  for (const { custom_equipment } of gearDefaults as any[]) {
+    for (const { custom_fighter_types: beast } of custom_equipment.exotic_beasts) {
+      if (beast) fightersById.set(beast.id, beast);
+    }
+  }
+
   const oldCustomFighterTypeIds: string[] = [];
 
-  if (sourceCustomFighters && sourceCustomFighters.length > 0) {
-    for (const cf of sourceCustomFighters) {
-      const { id: _id, created_at: _ca, updated_at: _ua, user_id: _uid, custom_gang_type_id: _cgtid, ...cfData } = cf;
+  if (fightersById.size > 0) {
+    for (const cf of fightersById.values()) {
+      const { id: _id, created_at: _ca, updated_at: _ua, user_id: _uid, custom_gang_type_id: gangTypeId, ...cfData } = cf;
       oldCustomFighterTypeIds.push(cf.id);
 
       const { data: newCf, error: newCfError } = await supabase
@@ -72,7 +90,7 @@ export async function duplicateCustomGangType(
         .insert({
           ...cfData,
           user_id: targetUserId,
-          custom_gang_type_id: newCustomGangTypeId,
+          custom_gang_type_id: gangTypeId === sourceCustomGangTypeId ? newCustomGangTypeId : gangTypeId,
         })
         .select('id')
         .single();
@@ -156,15 +174,20 @@ export async function duplicateCustomGangType(
       }
     }
 
-    // Step D: Duplicate custom equipment referenced in fighter defaults
+    // Step D: Duplicate custom equipment referenced in fighter defaults, and the equipment beasts are bought as
     const { data: defaultsWithCustomEquip } = await supabase
       .from('fighter_defaults')
       .select('custom_equipment_id')
       .in('custom_fighter_type_id', oldCustomFighterTypeIds)
       .not('custom_equipment_id', 'is', null);
 
+    const { data: beastLinks } = await supabase
+      .from('exotic_beasts')
+      .select('custom_equipment_id, custom_fighter_type_id')
+      .in('custom_fighter_type_id', oldCustomFighterTypeIds);
+
     const uniqueCustomEquipmentIds = Array.from(new Set(
-      (defaultsWithCustomEquip ?? []).map(r => r.custom_equipment_id).filter(Boolean) as string[]
+      [...(defaultsWithCustomEquip ?? []), ...(beastLinks ?? [])].map(r => r.custom_equipment_id).filter(Boolean) as string[]
     ));
 
     const customEquipmentIdMap = new Map<string, string>();
@@ -218,6 +241,19 @@ export async function duplicateCustomGangType(
               user_id: targetUserId,
             });
         }
+      }
+    }
+
+    if (beastLinks && beastLinks.length > 0) {
+      const { error: beastLinkError } = await supabase
+        .from('exotic_beasts')
+        .insert(beastLinks.map(link => ({
+          custom_equipment_id: customEquipmentIdMap.get(link.custom_equipment_id),
+          custom_fighter_type_id: customFighterTypeIdMap.get(link.custom_fighter_type_id),
+        })));
+
+      if (beastLinkError) {
+        throw new Error(`Failed to duplicate exotic beasts: ${beastLinkError.message}`);
       }
     }
 

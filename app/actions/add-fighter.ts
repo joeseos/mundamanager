@@ -517,7 +517,8 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
     for (const item of equipmentWithProfiles) {
       if (!isBeastWargear(item.equipment_category)) continue;
       const familiarResult = await createExoticBeastsForEquipment({
-        equipmentId: item.equipment_id!,
+        equipmentId: item.equipment_id,
+        customEquipmentId: item.custom_equipment_id,
         ownerFighterId: fighterId,
         ownerFighterName: insertedFighter.fighter_name ?? '',
         gangId: params.gang_id,

@@ -56,6 +56,11 @@ export default function HomeTabs({
   // URL is the source of truth, so a fresh load of /?tab=... lands on the right tab.
   const activeTab = tabIndexFromParam(searchParams.get('tab'));
   const [fighterTypes, setFighterTypes] = useState<CustomFighterType[]>(customFighterTypes);
+  const [prevCustomFighterTypes, setPrevCustomFighterTypes] = useState(customFighterTypes);
+  if (customFighterTypes !== prevCustomFighterTypes) {
+    setPrevCustomFighterTypes(customFighterTypes);
+    setFighterTypes(customFighterTypes);
+  }
   // Custom Assets shares the home edition store with the Gangs and Campaigns tabs.
   // The selected edition both filters these lists and becomes the edition of
   // anything created here, so each Customise component can gate its fields on a
@@ -177,6 +182,7 @@ export default function HomeTabs({
 
             <CustomiseEquipment
               initialEquipment={filteredEquipment}
+              customFighterTypes={filteredFighterTypes}
               editionSlug={editionSlug}
               userId={userId}
               userCampaigns={userCampaigns}
@@ -184,6 +190,7 @@ export default function HomeTabs({
 
             <CustomiseFighters
               initialFighters={filteredFighterTypes}
+              customEquipment={filteredEquipment}
               editionSlug={editionSlug}
               userId={userId}
               userCampaigns={userCampaigns}

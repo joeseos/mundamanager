@@ -6,6 +6,42 @@ import { getAuthenticatedUser } from '@/utils/auth';
 import { getEditionIdBySlug } from '@/utils/editions';
 import { getCustomDescriptionLengthError, normalizeCustomDescription } from './custom-constants';
 import { removeItemFromAllCollections } from './custom-collections';
+import { isBeastWargear } from '@/types/equipment';
+
+/**
+ * The fighter type a beast wargear item creates, or null for any other item. Beast
+ * wargear can't be saved without one of the user's own types from its edition.
+ */
+async function requireBeastType(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  category: { category_name: string; edition_id: string },
+  beastTypeId?: string | null
+): Promise<string | null> {
+  if (!isBeastWargear(category.category_name)) return null;
+  if (!beastTypeId) throw new Error(`${category.category_name} equipment needs a fighter type`);
+
+  const { data: beastType, error } = await supabase
+    .from('custom_fighter_types')
+    .select('id')
+    .eq('id', beastTypeId)
+    .eq('user_id', userId)
+    .eq('edition_id', category.edition_id)
+    .single();
+  if (error) throw new Error(`Failed to find the fighter type: ${error.message}`);
+  return beastType.id;
+}
+
+async function linkBeast(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  equipmentId: string,
+  beastTypeId: string
+) {
+  const { error } = await supabase
+    .from('exotic_beasts')
+    .insert({ custom_equipment_id: equipmentId, custom_fighter_type_id: beastTypeId });
+  if (error) throw new Error(`Failed to link the fighter type: ${error.message}`);
+}
 
 export async function updateCustomEquipment(
   equipmentId: string,
@@ -18,6 +54,7 @@ export async function updateCustomEquipment(
     trade_points?: string;
     is_consumable?: boolean;
     description?: string | null;
+    beast_custom_fighter_type_id?: string | null;
   }
 ) {
   let normalizedDescription: string | null | undefined;
@@ -36,8 +73,9 @@ export async function updateCustomEquipment(
   
 
   // Prepare the update data
+  const { beast_custom_fighter_type_id, ...columns } = updates;
   const updateData: any = {
-    ...updates,
+    ...columns,
     updated_at: new Date().toISOString()
   };
   
@@ -53,10 +91,11 @@ export async function updateCustomEquipment(
   // Resolve by id, not by name: a name matches more than one row now that
   // categories are edition-scoped. The name column is denormalised, so keep it
   // in step with the id.
+  let beastTypeId: string | null | undefined;
   if (updates.equipment_category_id) {
     const { data: categoryData, error: categoryError } = await supabase
       .from('equipment_categories')
-      .select('id, category_name')
+      .select('id, category_name, edition_id')
       .eq('id', updates.equipment_category_id)
       .single();
 
@@ -67,6 +106,17 @@ export async function updateCustomEquipment(
 
     updateData.equipment_category_id = categoryData.id;
     updateData.equipment_category = categoryData.category_name;
+    beastTypeId = await requireBeastType(supabase, user.id, categoryData, beast_custom_fighter_type_id);
+  }
+
+  // Bought copies keep their beast, so the item must stay beast wargear
+  if (beastTypeId === null) {
+    const { data: links, error: linkError } = await supabase
+      .from('exotic_beasts')
+      .select('id')
+      .eq('custom_equipment_id', equipmentId);
+    if (linkError) throw new Error(`Failed to read the fighter type: ${linkError.message}`);
+    if (links.length > 0) throw new Error('Equipment that adds a fighter cannot change category');
   }
 
   // Update the equipment, but only if it belongs to the current user
@@ -83,9 +133,19 @@ export async function updateCustomEquipment(
     throw new Error(`Failed to update equipment: ${error.message}`);
   }
 
+  if (beastTypeId) {
+    const { data: links, error: linkError } = await supabase
+      .from('exotic_beasts')
+      .update({ custom_fighter_type_id: beastTypeId, updated_at: new Date().toISOString() })
+      .eq('custom_equipment_id', equipmentId)
+      .select('id');
+    if (linkError) throw new Error(`Failed to update the fighter type: ${linkError.message}`);
+    if (links.length === 0) await linkBeast(supabase, equipmentId, beastTypeId);
+  }
+
   invalidateUserCustoms(user.id);
 
-  return data;
+  return { ...data, beast_custom_fighter_type_id: beastTypeId };
 }
 
 export async function deleteCustomEquipment(equipmentId: string) {
@@ -124,6 +184,8 @@ export async function createCustomEquipment(data: {
   is_consumable?: boolean;
   description?: string | null;
   edition_slug?: string;
+  /** Required for beast wargear */
+  beast_custom_fighter_type_id?: string | null;
 }) {
   const description = normalizeCustomDescription(data.description);
   const lengthError = getCustomDescriptionLengthError(description);
@@ -141,7 +203,7 @@ export async function createCustomEquipment(data: {
   // in both n23 and n26), so a name lookup matches more than one row.
   const { data: categoryData, error: categoryError } = await supabase
     .from('equipment_categories')
-    .select('id, category_name')
+    .select('id, category_name, edition_id')
     .eq('id', data.equipment_category_id)
     .single();
 
@@ -149,6 +211,8 @@ export async function createCustomEquipment(data: {
     console.error('Error fetching equipment category:', categoryError);
     throw new Error(`Failed to find equipment category: ${categoryError.message}`);
   }
+
+  const beastTypeId = await requireBeastType(supabase, user.id, categoryData, data.beast_custom_fighter_type_id);
 
   // Create the custom equipment
   const { data: newEquipment, error } = await supabase
@@ -176,7 +240,9 @@ export async function createCustomEquipment(data: {
     throw new Error(`Failed to create equipment: ${error.message}`);
   }
 
+  if (beastTypeId) await linkBeast(supabase, newEquipment.id, beastTypeId);
+
   invalidateUserCustoms(user.id);
 
-  return newEquipment;
+  return { ...newEquipment, beast_custom_fighter_type_id: beastTypeId };
 } 

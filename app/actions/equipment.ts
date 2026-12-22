@@ -467,10 +467,11 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
       ? !!params.fighter_id && !params.buy_for_gang_stash
       : !!params.buy_for_gang_stash && equipmentDetails.exotic_beasts.length > 0;
 
-    if (createsFamiliars && !params.custom_equipment_id && params.equipment_id) {
+    if (createsFamiliars) {
       try {
         const familiarResult = await createExoticBeastsForEquipment({
           equipmentId: params.equipment_id,
+          customEquipmentId: params.custom_equipment_id,
           ownerFighterId: params.buy_for_gang_stash ? null : params.fighter_id!,
           ownerFighterName: fighterName,
           gangId: params.gang_id,
@@ -923,6 +924,7 @@ export async function deleteEquipmentFromStash(params: StashDeleteParams): Promi
         where: (item, { eq }) => eq(item.id, params.stash_id),
         with: {
           equipment: { columns: { equipment_category: true } },
+          custom_equipment: { columns: { equipment_category: true } },
           // The fighters it keeps in the stash, with the gear whose value goes with them
           granted_fighters: {
             columns: { fighter_pet_id: true },
@@ -947,7 +949,7 @@ export async function deleteEquipmentFromStash(params: StashDeleteParams): Promi
 
     // Includes the equipment it granted, which the delete cascades to
     const purchaseCost = (row.purchase_cost || 0) + (await grantedEquipment(supabase, row)).cost;
-    const stashFighters = stashItemFighters(row.equipment?.equipment_category, row.granted_fighters);
+    const stashFighters = stashItemFighters((row.equipment ?? row.custom_equipment)?.equipment_category, row.granted_fighters);
 
     await withUserWrite(user.id, (tx) => tx.delete(fighterEquipment).where(eq(fighterEquipment.id, row.id)));
 

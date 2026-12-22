@@ -76,6 +76,9 @@ BEGIN
               UNION SELECT cft.id FROM public.custom_fighter_types cft
                     JOIN public.custom_gang_types cgt ON cgt.id = cft.custom_gang_type_id
                     WHERE cft.custom_gang_type_id = ANY(v_gt) AND cft.user_id = cgt.user_id
+              -- the beast an in-scope item grants
+              UNION SELECT eb.custom_fighter_type_id FROM public.exotic_beasts eb
+                    WHERE eb.custom_equipment_id = ANY(v_eq)
             ) s WHERE f IS NOT NULL);
 
     -- gang types referenced by in-scope fighter types and trading posts
@@ -118,6 +121,9 @@ BEGIN
                     WHERE fe.custom_fighter_type_id = ANY(v_ft) AND fe.custom_equipment_id IS NOT NULL
               UNION SELECT te.custom_equipment_id FROM public.custom_trading_post_equipment te
                     WHERE te.custom_trading_post_id = ANY(v_tp) AND te.custom_equipment_id IS NOT NULL
+              -- a beast is bought as its equipment
+              UNION SELECT eb.custom_equipment_id FROM public.exotic_beasts eb
+                    WHERE eb.custom_fighter_type_id = ANY(v_ft)
             ) s WHERE e IS NOT NULL);
 
     v_after := cardinality(v_eq) + cardinality(v_st) + cardinality(v_sk)
@@ -201,6 +207,11 @@ BEGIN
   SELECT gen_random_uuid(), now(), v_user, fe.equipment_id, (v_map_eq ->> fe.custom_equipment_id::text)::uuid,
          (v_map_ft ->> fe.custom_fighter_type_id::text)::uuid
   FROM public.custom_fighter_type_equipment fe WHERE fe.custom_fighter_type_id = ANY(v_ft);
+
+  INSERT INTO public.exotic_beasts (fighter_type_id, custom_equipment_id, custom_fighter_type_id)
+  SELECT eb.fighter_type_id, (v_map_eq ->> eb.custom_equipment_id::text)::uuid,
+         (v_map_ft ->> eb.custom_fighter_type_id::text)::uuid
+  FROM public.exotic_beasts eb WHERE eb.custom_equipment_id = ANY(v_eq);
 
   INSERT INTO public.custom_trading_posts (id, created_at, user_id, custom_trading_post_name, description, edition_id)
   SELECT (v_map_tp ->> tp.id::text)::uuid, now(), v_user, tp.custom_trading_post_name, tp.description, tp.edition_id
