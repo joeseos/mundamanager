@@ -15,7 +15,7 @@ import { compareEquipmentCategories } from "@/utils/getEquipmentCategoryRank";
 import { AdminFighterEquipmentSelection, EquipmentSelection, guiToDataModel, dataModelToGui } from "@/components/admin/admin-fighter-equipment-selection";
 import { CountLimitsEditor, GangScope } from "@/components/admin/gang-scope-options";
 import { NameListInput } from "@/components/admin/name-list-input";
-import { SelectChipList } from "@/components/admin/select-chip-list";
+import { RemovableChip } from "@/components/admin/removable-chip";
 import { SkillSetSelect } from "@/components/admin/skill-set-select";
 import { FighterTypeAdjustedCostsEditor, FighterTypeEquipmentDiscount } from "@/components/admin/fighter-type-adjusted-costs-editor";
 import { FighterTypeAvailabilityEditor } from "@/components/admin/fighter-type-availability-editor";
@@ -1017,14 +1017,36 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
                     value={selectedSkillType}
                     onChange={setSelectedSkillType}
                   />
-                  <SelectChipList
-                    options={availableSkills.map(skill => ({ id: skill.id, label: skill.skill_name }))}
-                    value={selectedSkills}
-                    onChange={setSelectedSkills}
-                    labelOf={id => findSkill(id)?.skill_name}
-                    placeholder="Select a skill to add"
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value) setSelectedSkills([...selectedSkills, e.target.value]);
+                    }}
+                    className="w-full p-2 border rounded-md"
                     disabled={!selectedSkillType}
-                  />
+                  >
+                    <option value="">Select a skill to add</option>
+                    {availableSkills.map((skill) => (
+                      <option key={skill.id} value={skill.id}>
+                        {skill.skill_name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {selectedSkills.map((skillId) => {
+                      const skill = findSkill(skillId);
+                      if (!skill) return null;
+
+                      return (
+                        <RemovableChip
+                          key={skill.id}
+                          label={skill.skill_name}
+                          onRemove={() => setSelectedSkills(selectedSkills.filter(id => id !== skill.id))}
+                        />
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -1120,14 +1142,36 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
                 <label className="block text-sm font-medium text-muted-foreground mb-1">
                   Default Equipment
                 </label>
-                <SelectChipList
-                  options={filteredEquipment.map(item => ({ id: item.id, label: item.equipment_name }))}
-                  value={selectedEquipment}
-                  onChange={setSelectedEquipment}
-                  labelOf={id => equipment.find(e => e.id === id)?.equipment_name}
-                  placeholder="Select equipment to add"
-                  allowRepeats
-                />
+                {/* Repeats are allowed: a fighter can start with two of the same item */}
+                <select
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) setSelectedEquipment([...selectedEquipment, e.target.value]);
+                  }}
+                  className="w-full p-2 border rounded-md"
+                >
+                  <option value="">Select equipment to add</option>
+                  {filteredEquipment.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.equipment_name}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {selectedEquipment.map((equipId, index) => {
+                    const item = equipment.find(e => e.id === equipId);
+                    if (!item) return null;
+
+                    return (
+                      <RemovableChip
+                        key={`${item.id}-${index}`}
+                        label={item.equipment_name}
+                        onRemove={() => setSelectedEquipment(selectedEquipment.filter((_, i) => i !== index))}
+                      />
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="mt-2">
