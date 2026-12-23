@@ -182,7 +182,6 @@ export default function HomeTabs({
 
             <CustomiseEquipment
               initialEquipment={filteredEquipment}
-              customFighterTypes={filteredFighterTypes}
               editionSlug={editionSlug}
               userId={userId}
               userCampaigns={userCampaigns}
