@@ -544,12 +544,16 @@ export async function updateMemberRole(params: UpdateMemberRoleParams) {
     const { data: updatedMembers, error } = await roleUpdate.select('id');
 
     if (error) throw error;
+    // RLS turns a change the caller may not make into zero rows, not an error.
+    if (!updatedMembers?.length) {
+      throw new Error(isOwnershipTransfer
+        ? 'Player is no longer an Arbitrator in this campaign'
+        : 'Player not found, or you do not have permission to change their role');
+    }
 
     // A campaign has one Owner: the previous Owner becomes an Arbitrator.
     // Promote first, and only demote if the promote happened, so the campaign is never left without an Owner.
     if (isOwnershipTransfer) {
-      if (!updatedMembers?.length) throw new Error('Player is no longer an Arbitrator in this campaign');
-
       const { data: previousOwners, error: demoteError } = await supabase
         .from('campaign_members')
         .update({ role: 'ARBITRATOR' })
