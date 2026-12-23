@@ -148,12 +148,23 @@ export async function updateCustomEquipment(
   return { ...data, beast_custom_fighter_type_id: beastTypeId };
 }
 
-export async function deleteCustomEquipment(equipmentId: string) {
+export async function deleteCustomEquipment(equipmentId: string): Promise<{ success: boolean; error?: string }> {
   const supabase = await createClient();
   
   // Get the current user
   const user = await getAuthenticatedUser(supabase);
   
+
+  // A bought item outlives its custom equipment, but its beast could then never leave the stash
+  const { data: ownedBeasts, error: ownedBeastsError } = await supabase
+    .from('fighter_exotic_beasts')
+    .select('id, fighter_equipment!fk_fighter_equipment_cascade!inner (custom_equipment_id)')
+    .eq('fighter_equipment.custom_equipment_id', equipmentId)
+    .limit(1);
+  if (ownedBeastsError) throw new Error(`Failed to check for owned beasts: ${ownedBeastsError.message}`);
+  if (ownedBeasts.length > 0) {
+    return { success: false, error: 'A gang owns this equipment and the fighter it adds, so it cannot be deleted.' };
+  }
 
   // Delete the equipment, but only if it belongs to the current user
   const { error } = await supabase
