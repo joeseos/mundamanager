@@ -558,7 +558,8 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
       setIsLoading(true);
       
       // Call the server action to delete the equipment
-      await deleteCustomEquipment(deleteModalData.id);
+      const result = await deleteCustomEquipment(deleteModalData.id);
+      if (!result.success) throw new Error(result.error);
 
       // Update the local state by removing the deleted equipment
       setEquipment(prev => 
