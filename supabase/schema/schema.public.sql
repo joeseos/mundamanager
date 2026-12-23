@@ -4208,7 +4208,7 @@ $$;
 --
 
 CREATE FUNCTION public.notify_campaign_member_added() RETURNS trigger
-    LANGUAGE plpgsql
+    LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
 DECLARE
@@ -4234,7 +4234,7 @@ BEGIN
        dismissed
    ) VALUES (
        NEW.user_id,
-       NEW.invited_by,
+       COALESCE(auth.uid(), NEW.invited_by),  -- the signed-in inviter
        'campaign_invite',
        'You have been invited to the campaign "' || COALESCE(campaign_name_var, 'Unknown Campaign') || '". Click the link below to access the campaign.',
        'https://www.mundamanager.com/campaigns/' || NEW.campaign_id,
@@ -4298,14 +4298,16 @@ DECLARE
    gang_name_var TEXT;
    campaign_name_var TEXT;
    inviter_name_var TEXT;
+   owner_id_var UUID;
+   inviter_id_var UUID := COALESCE(auth.uid(), NEW.invited_by);
 BEGIN
    -- Only notify for PENDING status (not for ACCEPTED - user added their own gang)
    IF NEW.status != 'PENDING' THEN
       RETURN NEW;
    END IF;
 
-   -- Get the gang name
-   SELECT name INTO gang_name_var
+   -- Get the gang name and owner
+   SELECT name, user_id INTO gang_name_var, owner_id_var
    FROM gangs
    WHERE id = NEW.gang_id;
 
@@ -4317,7 +4319,7 @@ BEGIN
    -- Get the inviter's username
    SELECT username INTO inviter_name_var
    FROM profiles
-   WHERE id = NEW.invited_by;
+   WHERE id = inviter_id_var;
 
    -- Insert notification for the gang owner
    -- Link includes gangId as query param so UI can parse it for accept/decline
@@ -4329,8 +4331,8 @@ BEGIN
        link,
        dismissed
    ) VALUES (
-       NEW.user_id,  -- The gang owner receives the notification
-       NEW.invited_by,  -- The person who added the gang
+       owner_id_var,  -- The gang owner receives the notification
+       inviter_id_var,  -- The person who added the gang
        'gang_invite',
        COALESCE(inviter_name_var, 'Someone') || ' wants to add your gang "' || COALESCE(gang_name_var, 'Unknown Gang') || '" to the campaign "' || COALESCE(campaign_name_var, 'Unknown Campaign') || '".',
        'https://www.mundamanager.com/campaigns/' || NEW.campaign_id || '?gangId=' || NEW.gang_id,
@@ -13910,14 +13912,6 @@ CREATE POLICY "Admins can update campaign trades" ON public.campaign_trades FOR 
 
 
 --
--- Name: campaign_gangs Admins, arbitrators, or gang     owners can update campaign_gan; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY "Admins, arbitrators, or gang
-   owners can update campaign_gan" ON public.campaign_gangs FOR UPDATE TO authenticated USING ((( SELECT private.is_admin() AS is_admin) OR ( SELECT private.is_arb(campaign_gangs.campaign_id) AS is_arb) OR (user_id = ( SELECT auth.uid() AS uid)))) WITH CHECK ((( SELECT private.is_admin() AS is_admin) OR ( SELECT private.is_arb(campaign_gangs.campaign_id) AS is_arb) OR (user_id = ( SELECT auth.uid() AS uid))));
-
-
---
 -- Name: live_battle_fighters Admins, arbs or own participant can delete fighters; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -14829,17 +14823,6 @@ CREATE POLICY "Campaign members can insert battle logs" ON public.campaign_battl
 
 
 --
--- Name: campaign_gangs Campaign members can insert gangs; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY "Campaign members can insert gangs" ON public.campaign_gangs FOR INSERT TO authenticated WITH CHECK ((( SELECT private.is_admin() AS is_admin) OR ( SELECT private.is_arb(campaign_gangs.campaign_id) AS is_arb) OR ((campaign_id IN ( SELECT cm.campaign_id
-   FROM public.campaign_members cm
-  WHERE ((cm.user_id = ( SELECT auth.uid() AS uid)) AND (cm.role = 'MEMBER'::text)))) AND (gang_id IN ( SELECT g.id
-   FROM public.gangs g
-  WHERE (g.user_id = ( SELECT auth.uid() AS uid)))))));
-
-
---
 -- Name: campaign_allegiances Campaign owners and arbitrators can delete campaign allegiances; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -14895,6 +14878,19 @@ CREATE POLICY "Campaign owners and arbitrators can update campaign resources" ON
   WHERE ((cm.user_id = ( SELECT auth.uid() AS uid)) AND (cm.role = ANY (ARRAY['OWNER'::text, 'ARBITRATOR'::text]))))))) WITH CHECK ((( SELECT private.is_admin() AS is_admin) OR (campaign_id IN ( SELECT cm.campaign_id
    FROM public.campaign_members cm
   WHERE ((cm.user_id = ( SELECT auth.uid() AS uid)) AND (cm.role = ANY (ARRAY['OWNER'::text, 'ARBITRATOR'::text])))))));
+
+
+--
+-- Name: campaign_members Creators, arbitrators and admins can add campaign members; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Creators, arbitrators and admins can add campaign members" ON public.campaign_members FOR INSERT TO authenticated WITH CHECK ((( SELECT private.is_admin() AS is_admin) OR (( SELECT private.is_arb(campaign_members.campaign_id) AS is_arb) AND ((role IS DISTINCT FROM 'OWNER'::text) OR (EXISTS ( SELECT 1
+   FROM public.campaign_members cm
+  WHERE ((cm.campaign_id = campaign_members.campaign_id) AND (cm.role = 'OWNER'::text) AND (cm.user_id = ANY (ARRAY[( SELECT auth.uid() AS uid), campaign_members.user_id]))))))) OR ((user_id = ( SELECT auth.uid() AS uid)) AND (role = 'OWNER'::text) AND (EXISTS ( SELECT 1
+   FROM public.campaigns c
+  WHERE ((c.id = campaign_members.campaign_id) AND (c.created_by = ( SELECT auth.uid() AS uid))))) AND (NOT (EXISTS ( SELECT 1
+   FROM public.campaign_members cm
+  WHERE (cm.campaign_id = campaign_members.campaign_id)))))));
 
 
 --
@@ -15061,6 +15057,28 @@ CREATE POLICY "Gang owners and campaign managers can update campaign gang reso" 
 CREATE POLICY "Gang owners, admins, or arbitrators can create fighters" ON public.fighters FOR INSERT TO authenticated WITH CHECK ((( SELECT private.is_admin() AS is_admin) OR (gang_id IN ( SELECT g.id
    FROM public.gangs g
   WHERE (g.user_id = ( SELECT auth.uid() AS uid)))) OR private.is_gang_arb(gang_id)));
+
+
+--
+-- Name: campaign_gangs Gang owners, arbitrators and admins can add campaign gangs; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Gang owners, arbitrators and admins can add campaign gangs" ON public.campaign_gangs FOR INSERT TO authenticated WITH CHECK ((( SELECT private.is_admin() AS is_admin) OR (( SELECT private.is_arb(campaign_gangs.campaign_id) AS is_arb) AND (status IS DISTINCT FROM 'ACCEPTED'::text)) OR ((campaign_id IN ( SELECT cm.campaign_id
+   FROM public.campaign_members cm
+  WHERE (cm.user_id = ( SELECT auth.uid() AS uid)))) AND (gang_id IN ( SELECT g.id
+   FROM public.gangs g
+  WHERE (g.user_id = ( SELECT auth.uid() AS uid)))))));
+
+
+--
+-- Name: campaign_gangs Gang owners, arbitrators and admins can update campaign gangs; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Gang owners, arbitrators and admins can update campaign gangs" ON public.campaign_gangs FOR UPDATE TO authenticated USING ((( SELECT private.is_admin() AS is_admin) OR ( SELECT private.is_arb(campaign_gangs.campaign_id) AS is_arb) OR (user_id = ( SELECT auth.uid() AS uid)))) WITH CHECK ((( SELECT private.is_admin() AS is_admin) OR ((( SELECT private.is_arb(campaign_gangs.campaign_id) AS is_arb) OR (user_id = ( SELECT auth.uid() AS uid))) AND (EXISTS ( SELECT 1
+   FROM public.campaign_gangs old
+  WHERE ((old.id = campaign_gangs.id) AND (old.campaign_id = campaign_gangs.campaign_id) AND (old.gang_id = campaign_gangs.gang_id) AND ((old.status = 'ACCEPTED'::text) OR (campaign_gangs.status IS DISTINCT FROM 'ACCEPTED'::text) OR (campaign_gangs.gang_id IN ( SELECT g.id
+           FROM public.gangs g
+          WHERE (g.user_id = ( SELECT auth.uid() AS uid)))))))))));
 
 
 --
@@ -15862,23 +15880,14 @@ CREATE POLICY "Only campaign ADMIN/OWNER or system admin can insert campaign t" 
 
 
 --
--- Name: campaign_members Only campaign ARBITRATOR/OWNER or system admin can invite membe; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY "Only campaign ARBITRATOR/OWNER or system admin can invite membe" ON public.campaign_members FOR INSERT TO authenticated WITH CHECK ((( SELECT private.is_admin() AS is_admin) OR ((user_id = ( SELECT auth.uid() AS uid)) AND (role = 'OWNER'::text)) OR (campaign_id IN ( SELECT cm.campaign_id
-   FROM public.campaign_members cm
-  WHERE ((cm.user_id = ( SELECT auth.uid() AS uid)) AND (cm.role = ANY (ARRAY['ARBITRATOR'::text, 'OWNER'::text])))))));
-
-
---
 -- Name: campaign_members Only campaign ARBITRATOR/OWNER or system admin can update membe; Type: POLICY; Schema: public; Owner: -
 --
 
 CREATE POLICY "Only campaign ARBITRATOR/OWNER or system admin can update membe" ON public.campaign_members FOR UPDATE TO authenticated USING ((( SELECT private.is_admin() AS is_admin) OR (campaign_id IN ( SELECT cm.campaign_id
    FROM public.campaign_members cm
-  WHERE ((cm.user_id = ( SELECT auth.uid() AS uid)) AND (cm.role = ANY (ARRAY['ARBITRATOR'::text, 'OWNER'::text]))))))) WITH CHECK ((( SELECT private.is_admin() AS is_admin) OR (campaign_id IN ( SELECT cm.campaign_id
+  WHERE ((cm.user_id = ( SELECT auth.uid() AS uid)) AND (cm.role = ANY (ARRAY['ARBITRATOR'::text, 'OWNER'::text]))))))) WITH CHECK ((( SELECT private.is_admin() AS is_admin) OR (( SELECT private.is_arb(campaign_members.campaign_id) AS is_arb) AND ((role IS DISTINCT FROM 'OWNER'::text) OR (EXISTS ( SELECT 1
    FROM public.campaign_members cm
-  WHERE ((cm.user_id = ( SELECT auth.uid() AS uid)) AND (cm.role = ANY (ARRAY['ARBITRATOR'::text, 'OWNER'::text])))))));
+  WHERE ((cm.campaign_id = campaign_members.campaign_id) AND (cm.role = 'OWNER'::text) AND (cm.user_id = ANY (ARRAY[( SELECT auth.uid() AS uid), campaign_members.user_id])))))))));
 
 
 --
@@ -16183,7 +16192,9 @@ CREATE POLICY "Only gang owner or admin can update stash items" ON public.gang_s
 -- Name: gangs Only gang owner, admin, or arbitrator can update; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Only gang owner, admin, or arbitrator can update" ON public.gangs FOR UPDATE TO authenticated USING ((( SELECT private.is_admin() AS is_admin) OR (user_id = ( SELECT auth.uid() AS uid)) OR private.is_gang_arb(id))) WITH CHECK ((( SELECT private.is_admin() AS is_admin) OR (user_id = ( SELECT auth.uid() AS uid)) OR private.is_gang_arb(id)));
+CREATE POLICY "Only gang owner, admin, or arbitrator can update" ON public.gangs FOR UPDATE TO authenticated USING ((( SELECT private.is_admin() AS is_admin) OR (user_id = ( SELECT auth.uid() AS uid)) OR private.is_gang_arb(id))) WITH CHECK ((( SELECT private.is_admin() AS is_admin) OR (user_id = ( SELECT g.user_id
+   FROM public.gangs g
+  WHERE (g.id = gangs.id)))));
 
 
 --
@@ -16290,7 +16301,7 @@ CREATE POLICY "Users can create loadouts for their gang fighters" ON public.figh
 -- Name: notifications Users can create notifications; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Users can create notifications" ON public.notifications FOR INSERT TO authenticated WITH CHECK (((sender_id = ( SELECT auth.uid() AS uid)) AND (is_html = false) AND (((type)::text <> ALL (ARRAY['user_message'::text, 'campaign_message'::text, 'mm_staff_message'::text, 'mm_announcement'::text])) OR (((type)::text = ANY (ARRAY['mm_staff_message'::text, 'mm_announcement'::text])) AND ( SELECT private.is_admin() AS is_admin)))));
+CREATE POLICY "Users can create notifications" ON public.notifications FOR INSERT TO authenticated WITH CHECK (((sender_id = ( SELECT auth.uid() AS uid)) AND (is_html = false) AND ((link IS NULL) OR (link ~ '^(https://www\.mundamanager\.com)?/([A-Za-z0-9]|$)'::text)) AND (((type)::text = ANY ((ARRAY['info'::character varying, 'battle_invite'::character varying, 'forum_reply'::character varying, 'forum_mention'::character varying, 'forum_article'::character varying])::text[])) OR (((type)::text = ANY ((ARRAY['mm_staff_message'::character varying, 'mm_announcement'::character varying])::text[])) AND ( SELECT private.is_admin() AS is_admin)))));
 
 
 --
