@@ -1,8 +1,7 @@
 import { invalidateUser, invalidatePatreonSupporters } from '@/utils/cache-tags';
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-import { createClient as createAuthClient, createServiceRoleClient, findAuthUserIdByEmail } from "@/utils/supabase/server";
-import { checkAdmin } from "@/utils/auth";
+import { createClient, createServiceRoleClient, findAuthUserIdByEmail } from "@/utils/supabase/server";
+import { checkAdmin, getUserIdFromClaims } from "@/utils/auth";
 
 /**
  * Rate limiting storage (in production, use Redis or database)
@@ -364,84 +363,15 @@ async function syncPatreonData(members: PatreonMember[], tiers: PatreonTier[]) {
 }
 
 /**
- * Handle manual Patreon sync POST requests
+ * Handle manual Patreon sync POST requests from a signed-in admin
  */
-export async function POST(request: NextRequest) {
+export async function POST() {
   try {
-    // Check for admin service key bypass
-    const adminKey = request.headers.get('x-admin-key');
-    let userId: string;
+    const supabase = await createClient();
+    const userId = await getUserIdFromClaims(supabase);
 
-    if (adminKey === process.env.ADMIN_SERVICE_KEY) {
-      // Service key auth - use a fixed admin user ID for rate limiting
-      userId = 'admin-service';
-    } else {
-      // Check for basic auth (username/password) or bearer token
-      const authHeader = request.headers.get('authorization');
-      let user;
-
-      if (authHeader?.startsWith('Basic ')) {
-        // Handle basic auth
-        const base64Credentials = authHeader.replace('Basic ', '');
-        const credentials = Buffer.from(base64Credentials, 'base64').toString('ascii');
-        const [email, password] = credentials.split(':');
-
-        if (!email || !password) {
-          return NextResponse.json({ error: 'Invalid basic auth format' }, { status: 401 });
-        }
-
-        const supabase = createServiceRoleClient();
-        const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-          email,
-          password
-        });
-
-        if (authError || !authData.user) {
-          return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
-        }
-        user = authData.user;
-      } else if (authHeader?.startsWith('Bearer ')) {
-        // Handle bearer token
-        const bearerToken = authHeader.replace('Bearer ', '');
-        const supabase = createClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-          {
-            global: {
-              headers: {
-                Authorization: `Bearer ${bearerToken}`
-              }
-            }
-          }
-        );
-        const { data: { user: tokenUser }, error } = await supabase.auth.getUser();
-        if (error || !tokenUser) {
-          return NextResponse.json({ error: 'Invalid bearer token (possibly expired)' }, { status: 401 });
-        }
-        user = tokenUser;
-      } else {
-        // Fallback to cookie-based auth
-        const supabase = await createAuthClient();
-        const { data: { user: cookieUser } } = await supabase.auth.getUser();
-        if (!cookieUser) {
-          return NextResponse.json({ error: 'Unauthorized - No valid auth method found' }, { status: 401 });
-        }
-        user = cookieUser;
-      }
-
-      // Check admin role by querying profile directly (works for all auth methods)
-      const serviceSupabase = createServiceRoleClient();
-      const { data: profile } = await serviceSupabase
-        .from('profiles')
-        .select('user_role')
-        .eq('id', user.id)
-        .single();
-
-      if (profile?.user_role !== 'admin') {
-        return NextResponse.json({ error: 'Unauthorized - Admin role required' }, { status: 401 });
-      }
-
-      userId = user.id;
+    if (!userId || !(await checkAdmin(supabase, { id: userId }))) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     // Check rate limiting
@@ -486,7 +416,7 @@ export async function POST(request: NextRequest) {
 export async function GET(request: NextRequest) {
   try {
     // Check authentication using standard cookie-based auth (like other admin endpoints)
-    const supabase = await createAuthClient();
+    const supabase = await createClient();
     const isAdmin = await checkAdmin(supabase);
 
     if (!isAdmin) {
