@@ -870,6 +870,10 @@ export function CustomiseFighters({ className, initialFighters, customEquipment,
     }
 
     const createsEquipment = isBeastType(selectedFighterSubtypes) && equipmentOf(editModalData?.id).length === 0;
+    if (createsEquipment && parseInt(cost) < 0) {
+      toast.error('Equipment Cost cannot be negative');
+      return false;
+    }
     if (createsEquipment && !hasBeastTradePoints()) return false;
 
     const selectedGang = gangTypes.find(g => g.id === selectedGangType);
