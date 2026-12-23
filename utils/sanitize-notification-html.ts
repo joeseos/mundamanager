@@ -11,15 +11,15 @@ export function sanitizeNotificationHtml(html: string): string {
   return sanitizeHtml(html, notificationHtmlSanitizeOptions);
 }
 
-// Article and forum post HTML, rendered on public pages. Forum posts can be
-// written by any signed-in user. Same allowlist as notifications, plus what the
-// full editor can produce: images, headings 4–6, code, horizontal rules, tables, and
-// only the editor's own classes on links and images (they keep links blue on the
-// dark theme), so a post can't restyle the page with other classes. @mentions keep
-// their user id, and their link is rebuilt from it. A forum poll holds
-// its JSON in a figure (utils/forum-poll.ts).
+// Article and forum post HTML, rendered on public pages, and gang, fighter and
+// campaign notes. All of them can be written by any signed-in user. Same allowlist
+// as notifications, plus what the full editor can produce: images, headings 4–6,
+// code, horizontal rules, tables, list start numbers, and only the editor's own
+// classes on links and images (they keep links blue on the dark theme), so a post
+// can't restyle the page with other classes. @mentions keep their user id, and their
+// link is rebuilt from it. A forum poll holds its JSON in a figure (utils/forum-poll.ts).
 
-const { a: notificationLink } = notificationHtmlSanitizeOptions.transformTags;
+const { a: notificationLink, h3: headingStyle } = notificationHtmlSanitizeOptions.transformTags;
 
 const articleHtmlSanitizeOptions: sanitizeHtml.IOptions = {
   ...notificationHtmlSanitizeOptions,
@@ -31,6 +31,10 @@ const articleHtmlSanitizeOptions: sanitizeHtml.IOptions = {
   allowedAttributes: {
     ...notificationHtmlSanitizeOptions.allowedAttributes,
     a: [...notificationHtmlSanitizeOptions.allowedAttributes.a, 'class', 'data-type', 'data-id', 'data-label'],
+    h4: ['style'],
+    h5: ['style'],
+    h6: ['style'],
+    ol: ['start'],
     img: ['src', 'alt', 'title', 'width', 'class', 'data-align'],
     figure: ['data-type', 'data-poll'],
     th: ['colspan', 'rowspan'],
@@ -44,6 +48,9 @@ const articleHtmlSanitizeOptions: sanitizeHtml.IOptions = {
   exclusiveFilter: (frame) => frame.tag === 'img' && !isExternalImage(frame.attribs.src),
   transformTags: {
     ...notificationHtmlSanitizeOptions.transformTags,
+    h4: headingStyle,
+    h5: headingStyle,
+    h6: headingStyle,
     a: (tagName, attribs) => {
       if (attribs['data-type'] === 'mention' && isUuid(attribs['data-id'])) {
         const id = attribs['data-id'].toLowerCase();
@@ -53,7 +60,8 @@ const articleHtmlSanitizeOptions: sanitizeHtml.IOptions = {
           attribs: { href: `/user/${id}`, class: 'text-blue-600', 'data-type': 'mention', 'data-id': id, 'data-label': label },
         };
       }
-      const result = notificationLink(tagName, attribs);
+      // The editor links a typed address as http, which the notification rule drops
+      const result = notificationLink(tagName, { ...attribs, href: attribs.href?.replace(/^http:/i, 'https:') });
       return result.tagName === 'a' && attribs.class
         ? { ...result, attribs: { ...result.attribs, class: attribs.class } }
         : result;
@@ -75,4 +83,9 @@ function isExternalImage(src: string | undefined): boolean {
 
 export function sanitizeArticleHtml(html: string): string {
   return sanitizeHtml(html, articleHtmlSanitizeOptions);
+}
+
+/** sanitizeArticleHtml for a note column, which is NULL when nothing was written. */
+export function sanitizeNoteHtml<T extends string | null | undefined>(note: T): T | string {
+  return note ? sanitizeArticleHtml(note) : note;
 }

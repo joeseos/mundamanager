@@ -5,6 +5,7 @@ export const dynamic = "force-dynamic";
 import { canViewHiddenGang } from "@/utils/user-permissions";
 import { getAuthenticatedUser, signInPath } from "@/utils/auth";
 import { initializePositioningIfNeeded } from "@/utils/fighter-positioning";
+import { sanitizeNoteHtml } from "@/utils/sanitize-notification-html";
 import PrintGang from "@/components/gang/print-gang";
 import type { FighterProps } from "@/types/fighter";
 
@@ -127,7 +128,7 @@ export default async function PrintGangPage(props: {
       patreon_tier_title: ownerProfile?.patreon_tier_title,
       hidden: gangBasic.hidden,
       positioning: processedPositioning,
-      note: gangBasic.note,
+      note: sanitizeNoteHtml(gangBasic.note),
     };
   } catch (error) {
     // notFound()/forbidden()/redirect() signal by throwing; let them through

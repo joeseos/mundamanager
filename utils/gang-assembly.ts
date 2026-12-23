@@ -8,6 +8,7 @@ import { applyWeaponModifiers, fighterWideWeaponEffects } from '@/utils/effect-m
 import { gangRulesForWeapon } from '@/utils/gang-rules';
 import { beastCost, effectsCost, equipmentCost, fighterTotalCost, type BeastCostRows } from '@/utils/fighter-cost';
 import { fighterStatusLabel } from '@/utils/fighter-status';
+import { sanitizeNoteHtml } from '@/utils/sanitize-notification-html';
 import type {
   GangFighter,
   GangFighterIndexEntry,
@@ -659,7 +660,7 @@ function fighterAssembler(bundle: GangFightersBundle, options?: GetGangFightersL
       vehicles: processedVehicles,
       cost_adjustment: fighter.cost_adjustment,
       special_rules: fighter.special_rules || [],
-      note: fighter.note,
+      note: sanitizeNoteHtml(fighter.note),
       killed: fighter.killed || false,
       starved: fighter.starved || false,
       retired: fighter.retired || false,

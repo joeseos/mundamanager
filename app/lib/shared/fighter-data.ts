@@ -12,6 +12,7 @@ import {
 import { assembleFighterView, selectGangFighterIndex } from '@/utils/gang-assembly';
 import { fighterTotalCost, vehicleCost, type VehicleCostRows } from '@/utils/fighter-cost';
 import { isUuid } from '@/utils/uuid';
+import { sanitizeNoteHtml } from '@/utils/sanitize-notification-html';
 import { getCampaignTrades } from '@/app/lib/campaigns/[id]/get-campaign-data';
 import { tradeLockedFighterIds } from '@/types/campaign-trade';
 
@@ -276,6 +277,8 @@ export async function getFighterPageData(fighterId: string) {
   const fighterData = {
     fighter: {
       ...fighterBasic,
+      note: fighter.note,
+      note_backstory: sanitizeNoteHtml(fighterBasic.note_backstory),
       credits: fighter.credits,
       alliance_crew_name: fighter.alliance_crew_name,
       is_spyrer: fighter.is_spyrer,

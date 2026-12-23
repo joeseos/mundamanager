@@ -19,6 +19,7 @@ import { assembleGangFighters, assembleGangVehicles } from '@/utils/gang-assembl
 import { getGangLiveBattlesCached } from '@/app/lib/live-battles/get-live-battle-data';
 import { hasGangTacticsCards } from '@/types/edition';
 import { getCampaignTrades } from '@/app/lib/campaigns/[id]/get-campaign-data';
+import { sanitizeNoteHtml } from '@/utils/sanitize-notification-html';
 
 export default async function GangPage(props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
@@ -140,9 +141,9 @@ export default async function GangPage(props: { params: Promise<{ id: string }> 
       gang_origin_category_name: gangTypeConfig?.gang_origin_categories?.category_name || "",
       gang_type_has_origin: !!gangTypeConfig?.gang_origin_category_id,
       positioning: processedPositioning,
-      note: gangBasic.note,
-      note_backstory: gangBasic.note_backstory,
-      note_private: userPermissions.canEdit ? gangBasic.note_private : undefined,
+      note: sanitizeNoteHtml(gangBasic.note),
+      note_backstory: sanitizeNoteHtml(gangBasic.note_backstory),
+      note_private: userPermissions.canEdit ? sanitizeNoteHtml(gangBasic.note_private) : undefined,
       note_private_updated_at: userPermissions.canEdit ? gangBasic.note_private_updated_at : undefined,
       stash: stash,
       created_at: gangBasic.created_at,

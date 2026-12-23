@@ -58,9 +58,6 @@ function NoteEditor({
   const [isEditing, setIsEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [savedContent, setSavedContent] = useState<string>('');
-  
 
   // Update content when not editing
   useEffect(() => {
@@ -68,10 +65,6 @@ function NoteEditor({
       onContentChange(content);
     }
   }, [content, isEditing, onContentChange]);
-
-  if (isRefreshing && content === savedContent) {
-    setIsRefreshing(false);
-  }
 
   // Calculate character count from HTML content (rough estimate)
   const getCharCount = (htmlContent: string) => {
@@ -94,9 +87,7 @@ function NoteEditor({
 
       toast.success(`${title} updated successfully`);
 
-      setSavedContent(content);
       setIsEditing(false);
-      setIsRefreshing(true);
     } catch (error) {
       console.error(`Error updating ${title.toLowerCase()}:`, error);
       setError(error instanceof Error ? error.message : `Failed to update ${title.toLowerCase()}`);
@@ -134,9 +125,9 @@ function NoteEditor({
             ) : (
               <Button 
                 onClick={() => setIsEditing(true)}
-                disabled={!userPermissions?.canEdit || isRefreshing}
+                disabled={!userPermissions?.canEdit}
               >
-                {isRefreshing ? "Updating..." : "Edit"}
+                Edit
               </Button>
             )}
           </div>

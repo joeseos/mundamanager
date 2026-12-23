@@ -5,6 +5,7 @@ import { checkCampaignPermissions } from "@/utils/user-permissions";
 import type { CampaignPermissions } from "@/types/user-permissions";
 import { getAuthenticatedUser, signInPath } from "@/utils/auth";
 import { isUuid } from "@/utils/uuid";
+import { sanitizeNoteHtml } from "@/utils/sanitize-notification-html";
 import {
   getTradingPostTypesCached,
   getCampaignTriumphs,
@@ -179,7 +180,7 @@ export default async function CampaignPage(props: {
       discord_dice_roll_channel_id: campaignBasic.discord_dice_roll_channel_id,
       allow_join_requests: campaignBasic.allow_join_requests ?? false,
       allow_trading: campaignBasic.allow_trading ?? false,
-      note: campaignBasic.note,
+      note: sanitizeNoteHtml(campaignBasic.note),
       current_cycle: campaignBasic.current_cycle ?? null,
       current_phase: campaignBasic.current_phase ?? null,
       members: campaignMembers,
