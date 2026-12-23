@@ -6,7 +6,6 @@ import { getAuthenticatedUser } from '@/utils/auth';
 import { getEditionIdBySlug } from '@/utils/editions';
 import { getCustomDescriptionLengthError, normalizeCustomDescription } from './custom-constants';
 import { removeItemFromAllCollections } from './custom-collections';
-import { isBeastWargear } from '@/types/equipment';
 
 export async function updateCustomEquipment(
   equipmentId: string,
@@ -68,19 +67,6 @@ export async function updateCustomEquipment(
 
     updateData.equipment_category_id = categoryData.id;
     updateData.equipment_category = categoryData.category_name;
-
-    const { data: current, error: currentError } = await supabase
-      .from('custom_equipment')
-      .select('equipment_category, exotic_beasts (id)')
-      .eq('id', equipmentId)
-      .single();
-    if (currentError) throw new Error(`Failed to read the equipment: ${currentError.message}`);
-
-    // A beast's equipment is created with its fighter type and keeps its category
-    if (current.equipment_category !== categoryData.category_name
-      && (isBeastWargear(categoryData.category_name) || current.exotic_beasts.length > 0)) {
-      throw new Error(`Equipment cannot change category from ${current.equipment_category} to ${categoryData.category_name}`);
-    }
   }
 
   // Update the equipment, but only if it belongs to the current user
@@ -193,10 +179,6 @@ export async function createCustomEquipment(data: {
   if (categoryError) {
     console.error('Error fetching equipment category:', categoryError);
     throw new Error(`Failed to find equipment category: ${categoryError.message}`);
-  }
-
-  if (isBeastWargear(categoryData.category_name) && !data.beast_custom_fighter_type_id) {
-    throw new Error(`${categoryData.category_name} equipment is created with its fighter type`);
   }
 
   // Create the custom equipment

@@ -725,6 +725,7 @@ export function CustomiseEquipment({ className, initialEquipment = [], readOnly 
                   <select
                     value={editForm.equipment_type}
                     onChange={(e) => handleFormChange('equipment_type', e.target.value as 'wargear' | 'weapon')}
+                    disabled={!!editModalData.beast_custom_fighter_type_id}
                     className="w-full p-2 border rounded-md text-base md:text-sm"
                   >
                     <option value="wargear">Wargear</option>

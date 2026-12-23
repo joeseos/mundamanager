@@ -19,8 +19,6 @@ CREATE INDEX IF NOT EXISTS exotic_beasts_custom_fighter_type_id_idx
 
 -- Catalog rows stay admin-only: they have no custom equipment to own
 DROP POLICY IF EXISTS "Only admin can create exotic_beasts entries" ON public.exotic_beasts;
-DROP POLICY IF EXISTS "Only admin can update exotic_beasts" ON public.exotic_beasts;
-DROP POLICY IF EXISTS "Only admin can delete exotic_beasts" ON public.exotic_beasts;
 
 CREATE POLICY "Custom equipment owner or admin can create exotic_beasts" ON public.exotic_beasts
   FOR INSERT TO authenticated
@@ -28,20 +26,6 @@ CREATE POLICY "Custom equipment owner or admin can create exotic_beasts" ON publ
     custom_equipment_id IN (SELECT ce.id FROM public.custom_equipment ce WHERE ce.user_id = (SELECT auth.uid()))
     AND custom_fighter_type_id IN (SELECT cft.id FROM public.custom_fighter_types cft WHERE cft.user_id = (SELECT auth.uid()))
   ));
-
-CREATE POLICY "Custom equipment owner or admin can update exotic_beasts" ON public.exotic_beasts
-  FOR UPDATE TO authenticated
-  USING ((SELECT private.is_admin()) OR
-    custom_equipment_id IN (SELECT ce.id FROM public.custom_equipment ce WHERE ce.user_id = (SELECT auth.uid())))
-  WITH CHECK ((SELECT private.is_admin()) OR (
-    custom_equipment_id IN (SELECT ce.id FROM public.custom_equipment ce WHERE ce.user_id = (SELECT auth.uid()))
-    AND custom_fighter_type_id IN (SELECT cft.id FROM public.custom_fighter_types cft WHERE cft.user_id = (SELECT auth.uid()))
-  ));
-
-CREATE POLICY "Custom equipment owner or admin can delete exotic_beasts" ON public.exotic_beasts
-  FOR DELETE TO authenticated
-  USING ((SELECT private.is_admin()) OR
-    custom_equipment_id IN (SELECT ce.id FROM public.custom_equipment ce WHERE ce.user_id = (SELECT auth.uid())));
 
 -- Same as supabase/functions/copy_custom_collection.sql
 -- Deep-clone a collection and all of its custom items into the calling user's account.
