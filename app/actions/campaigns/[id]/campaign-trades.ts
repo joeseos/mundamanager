@@ -1,6 +1,7 @@
 'use server';
 
 import { createClient, createServiceRoleClient } from '@/utils/supabase/server';
+import { isAcceptedCampaignGang } from '@/utils/campaigns/accepted-gang';
 import { getAuthenticatedUser } from '@/utils/auth';
 import { isUuid } from '@/utils/uuid';
 import { getGangCore, getGangStash } from '@/app/lib/shared/gang-data';
@@ -208,7 +209,6 @@ async function loadTradeGangs(
 }
 
 async function notifyTradeOwners(params: {
-  supabase: UserClient;
   campaignId: string;
   senderUserId: string;
   receiverGangIds: Array<string | null | undefined>;
@@ -225,7 +225,8 @@ async function notifyTradeOwners(params: {
   const text = params.text.trim().slice(0, 500);
   if (!text) return;
 
-  const { error } = await params.supabase.from('notifications').insert(
+  // Sent by email too, so only the server may create this type
+  const { error } = await createServiceRoleClient().from('notifications').insert(
     receiverIds.map((receiverId) => ({
       receiver_id: receiverId,
       sender_id: params.senderUserId,
@@ -308,7 +309,6 @@ async function followUpCampaignTrade(params: {
     const actorName = gangName(gangs, params.actorGangId);
     const proposerName = gangName(gangs, params.proposerGangId);
     const notifyBase = {
-      supabase: params.supabase,
       campaignId: params.campaignId,
       senderUserId: params.userId,
       gangs,
@@ -492,22 +492,6 @@ async function canActForGang(userId: string, gangId: string): Promise<boolean> {
   if (!gang) return false;
   if (gang.user_id === userId) return true;
   return isArbitrator(await checkPermission(userId, { gangId }));
-}
-
-async function isAcceptedCampaignGang(
-  supabase: UserClient,
-  campaignId: string,
-  gangId: string
-): Promise<boolean> {
-  const { data, error } = await supabase
-    .from('campaign_gangs')
-    .select('id')
-    .eq('campaign_id', campaignId)
-    .eq('gang_id', gangId)
-    .eq('status', 'ACCEPTED')
-    .maybeSingle();
-  if (error) throw error;
-  return !!data;
 }
 
 async function tradingEnabled(supabase: UserClient, campaignId: string): Promise<boolean> {

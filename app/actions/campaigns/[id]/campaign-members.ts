@@ -592,9 +592,6 @@ export async function updateMemberRole(params: UpdateMemberRoleParams) {
         .eq('id', campaignId)
         .single();
       const campaignName = campaign?.campaign_name ?? 'Unknown';
-      const baseUrl = process.env.NODE_ENV === 'development'
-        ? 'http://localhost:3000'
-        : 'https://www.mundamanager.com';
       await supabase.from('notifications').insert({
         receiver_id: userId,
         sender_id: user.id,
@@ -602,7 +599,7 @@ export async function updateMemberRole(params: UpdateMemberRoleParams) {
         text: isOwnershipTransfer
           ? `You are now the **Owner** of the campaign **${campaignName}**.\n\nAs Owner you can also delete the campaign and hand the Owner role to an Arbitrator.\n\nClick the link below to go to the campaign.`
           : `You have been promoted to **Arbitrator** in the campaign **${campaignName}**.\n\nYou can now:\n• Edit the campaign (description, image, campaign pack)\n• Add new players and gangs\n• Edit player gangs\n• Manage Territories and Battle Logs\n• Add custom resources\n• Share your custom assets with the campaign (fighters, equipment, and more)\n\nClick the link below to go to the campaign.`,
-        link: `${baseUrl}/campaigns/${campaignId}`,
+        link: `/campaigns/${campaignId}`,
         dismissed: false
       });
     }

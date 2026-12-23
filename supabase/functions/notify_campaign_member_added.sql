@@ -1,5 +1,7 @@
+-- SECURITY DEFINER: campaign_invite is emailed, so only the server inserts it.
 CREATE OR REPLACE FUNCTION notify_campaign_member_added()
 RETURNS TRIGGER
+SECURITY DEFINER
 SET search_path = public AS $$
 DECLARE
    campaign_name_var TEXT;
@@ -24,7 +26,7 @@ BEGIN
        dismissed
    ) VALUES (
        NEW.user_id,
-       NEW.invited_by,
+       COALESCE(auth.uid(), NEW.invited_by),  -- the signed-in inviter
        'campaign_invite',
        'You have been invited to the campaign "' || COALESCE(campaign_name_var, 'Unknown Campaign') || '". Click the link below to access the campaign.',
        'https://www.mundamanager.com/campaigns/' || NEW.campaign_id,
@@ -41,3 +43,7 @@ CREATE TRIGGER trigger_campaign_member_notification
     AFTER INSERT ON campaign_members
     FOR EACH ROW
     EXECUTE FUNCTION notify_campaign_member_added();
+
+REVOKE ALL ON FUNCTION public.notify_campaign_member_added() FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION public.notify_campaign_member_added() FROM anon;
+GRANT EXECUTE ON FUNCTION public.notify_campaign_member_added() TO authenticated;

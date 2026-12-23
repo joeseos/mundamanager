@@ -2,7 +2,7 @@
 
 // Battle log API operations
 import { invalidateGangCampaignMembership, invalidateCampaignBattles, invalidateCampaignTerritories, invalidateLiveBattle } from '@/utils/cache-tags';
-import { createClient } from "@/utils/supabase/server";
+import { createClient, createServiceRoleClient } from "@/utils/supabase/server";
 import { cache } from 'react';
 import { logBattleResult, logTerritoryClaimed, logTerritoryLost } from "../../logs/gang-campaign-logs";
 
@@ -11,6 +11,7 @@ import { getWinnerIds, getClaimerGangId, enrichWinners } from '@/utils/battle-wi
 import { normaliseParticipants, territoryClaimerFor, getAttackerDefenderIds } from '@/utils/battle-participants';
 import { getAuthenticatedUser } from '@/utils/auth';
 import { checkCampaignArbitrator } from '@/utils/user-permissions';
+import { isAcceptedCampaignGang } from '@/utils/campaigns/accepted-gang';
 import {
   challengeAnswerStatuses,
   customPartName,
@@ -471,6 +472,11 @@ export async function updateBattleLog(campaignId: string, battleId: string, para
     if (opponentChanged && nextStatus !== 'played') {
       nextStatus = challengedGangId ? 'challenge_issued' : 'challenge_pending';
     }
+    // The challenged gang's owner is notified by email.
+    if (opponentChanged && challengedGangId && nextStatus === 'challenge_issued'
+      && !(await isAcceptedCampaignGang(supabase, campaignId, challengedGangId))) {
+      return { success: false as const, error: 'The challenged gang is not in this campaign' };
+    }
 
     // A challenge being played in a live battle is filed when that live battle completes,
     // so its opponent and status stay as the live battle was started with.
@@ -661,7 +667,8 @@ export async function updateBattleLog(campaignId: string, battleId: string, para
               (details.length ? `\n\n${details.join('\n')}` : '') +
               `\n\nOpen the challenge in the campaign's battle logs to accept or decline it.`
             : `**${challenged.name}** has ${nextStatus === 'challenge_accepted' ? 'accepted' : 'declined'} the challenge from **${challenger.name}** in the campaign **${campaignName}**.`;
-          const { error: notifyError } = await supabase.from('notifications').insert({
+          // Challenges are sent by email too, so only the server may create them
+          const { error: notifyError } = await createServiceRoleClient().from('notifications').insert({
             receiver_id: receiverId,
             sender_id: user.id,
             type: challengeIssued ? 'campaign_challenge' : 'info',
