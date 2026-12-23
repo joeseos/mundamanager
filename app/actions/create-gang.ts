@@ -78,7 +78,7 @@ export async function createGang({
         gang_subtypes: gangSubtypes.length > 0 ? gangSubtypes : null,
         gang_portrait_id: gangPortraitId
       }])
-      .select();
+      .select('id');
     
     if (error) {
       console.error('Error creating gang:', error);

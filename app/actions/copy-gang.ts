@@ -29,7 +29,27 @@ export async function copyGang(params: CopyGangInput): Promise<CopyGangResult> {
     // 1) Load source gang
     const { data: sourceGang, error: sourceGangError } = await supabase
       .from('gangs')
-      .select('*')
+      .select(`
+        gang_type_id,
+        custom_gang_type_id,
+        gang_type,
+        gang_colour,
+        alignment,
+        credits,
+        reputation,
+        trade_points,
+        gang_subtypes,
+        note,
+        note_backstory,
+        positioning,
+        image_url,
+        gang_portrait_id,
+        rating,
+        gang_origin_id,
+        gang_affiliation_id,
+        alliance_id,
+        wealth
+      `)
       .eq('id', params.sourceGangId)
       .single();
 
@@ -85,7 +105,7 @@ export async function copyGang(params: CopyGangInput): Promise<CopyGangResult> {
         wealth: sourceGang.wealth,
         last_updated: new Date().toISOString(),
       })
-      .select()
+      .select('id')
       .limit(1);
 
     if (createGangError || !createdGangRows || !createdGangRows[0]) {
