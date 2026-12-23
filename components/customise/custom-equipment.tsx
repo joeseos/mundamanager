@@ -24,15 +24,10 @@ import { isBeastWargear, type EquipmentListItem, type WeaponProfile } from '@/ty
 import { AvailabilityPicker, parseAvailability, combineAvailability } from '@/components/ui/availability-picker';
 import { isValidTradePoints } from '@/utils/campaigns/resources';
 import { beastSubtypeName, hasLethalityStatline, hasTradePoints, sameEditionForDisplay } from '@/types/edition';
-import type { CustomFighterType } from '@/types/fighter';
-import { createCustomFighter } from '@/app/actions/customise/custom-fighters';
-import { customFighterCopyData } from './custom-fighters';
 
 interface CustomiseEquipmentProps {
   className?: string;
   initialEquipment?: CustomEquipment[];
-  /** The same user's fighter types, for the beast a beast wargear item creates. */
-  customFighterTypes: CustomFighterType[];
   readOnly?: boolean;
   userId?: string;
   userCampaigns?: UserCampaign[];
@@ -63,7 +58,7 @@ const toProfileInput = (profile: any): CustomWeaponProfile => ({
   weapon_group_id: profile.weapon_group_id === profile.custom_equipment_id ? null : profile.weapon_group_id,
 });
 
-export function CustomiseEquipment({ className, initialEquipment = [], customFighterTypes, readOnly = false, userId, userCampaigns = [], editionSlug }: CustomiseEquipmentProps) {
+export function CustomiseEquipment({ className, initialEquipment = [], readOnly = false, userId, userCampaigns = [], editionSlug }: CustomiseEquipmentProps) {
   const showTradePoints = hasTradePoints(editionSlug);
   const showAvailability = !showTradePoints;
   const usesLethality = hasLethalityStatline(editionSlug);
@@ -90,7 +85,6 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
     trade_points: '0',
     is_consumable: false,
     description: null as string | null,
-    beast_custom_fighter_type_id: '',
   });
   const [createForm, setCreateForm] = useState({
     equipment_name: '',
@@ -102,7 +96,6 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
     trade_points: '0',
     is_consumable: false,
     description: null as string | null,
-    beast_custom_fighter_type_id: '',
   });
   const [createWeaponProfiles, setCreateWeaponProfiles] = useState<CustomWeaponProfile[]>([]);
   const [editWeaponProfiles, setEditWeaponProfiles] = useState<CustomWeaponProfile[]>([]);
@@ -146,47 +139,14 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
   const editionCategories = categories.filter(category =>
     sameEditionForDisplay(category.edition_slug, editionSlug)
   );
+  // A beast's equipment is created with its fighter type, so no other item can take that category
+  const categoryOptions = editionCategories.filter(category =>
+    !isBeastWargear(category.category_name) || category.id === editModalData?.equipment_category_id
+  );
   const categoryNameOf = (categoryId: string) =>
     categories.find(category => category.id === categoryId)?.category_name ?? '';
   const isAmmunition = (categoryId: string) =>
     categoryNameOf(categoryId).toLowerCase() === 'ammunition';
-
-  const beastTypeLabel = `${beastSubtypeName(editionSlug)} fighter type`;
-  const isBeastItem = (categoryId: string) => isBeastWargear(categoryNameOf(categoryId));
-  const beastTypes = customFighterTypes
-    .filter(type => type.fighter_subtypes.includes(beastSubtypeName(editionSlug)))
-    .sort((a, b) => (a.fighter_type ?? '').localeCompare(b.fighter_type ?? ''));
-  const lacksBeastType = (form: { equipment_category_id: string; beast_custom_fighter_type_id: string }) =>
-    isBeastItem(form.equipment_category_id) && !form.beast_custom_fighter_type_id;
-
-  const renderBeastTypeField = (
-    form: { equipment_category_id: string; beast_custom_fighter_type_id: string },
-    onChange: (field: string, value: string) => void
-  ) => isBeastItem(form.equipment_category_id) && (
-    <div className="col-span-1 md:col-span-2">
-      <label className="block text-sm font-medium text-muted-foreground mb-1">
-        {beastTypeLabel} *
-      </label>
-      <select
-        value={form.beast_custom_fighter_type_id}
-        onChange={(e) => onChange('beast_custom_fighter_type_id', e.target.value)}
-        disabled={beastTypes.length === 0}
-        className="w-full p-2 border rounded-md text-base md:text-sm"
-      >
-        <option value="">Select fighter type</option>
-        {beastTypes.map((type) => (
-          <option key={type.id} value={type.id}>
-            {type.fighter_type}
-          </option>
-        ))}
-      </select>
-      <p className="text-sm text-muted-foreground mt-1">
-        {beastTypes.length === 0
-          ? `Create the ${beastSubtypeName(editionSlug)} under Fighters first. That also creates its equipment.`
-          : `Buying this equipment for a fighter also adds this ${beastSubtypeName(editionSlug)} to the gang.`}
-      </p>
-    </div>
-  );
 
   const needsAvailableWeapons =
     (createModalOpen && isAmmunition(createForm.equipment_category_id)) ||
@@ -223,7 +183,6 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
       trade_points: '0',
       is_consumable: false,
       description: null,
-      beast_custom_fighter_type_id: '',
     });
     setCreateWeaponProfiles([]);
   };
@@ -274,7 +233,6 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
         equipment_type: createForm.equipment_type,
         is_consumable: createForm.is_consumable,
         description: createForm.description,
-        beast_custom_fighter_type_id: createForm.beast_custom_fighter_type_id || null,
         edition_slug: editionSlug,
         ...costFieldsForEdition(createForm),
       });
@@ -307,7 +265,6 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
            !isNaN(costNum) &&
            costNum >= 0 &&
            createForm.equipment_category_id !== '' &&
-           !lacksBeastType(createForm) &&
            (!showTradePoints || isValidTradePoints(createForm.trade_points));
   };
 
@@ -381,6 +338,8 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
     {
       icon: <FaRegCopy className="h-4 w-4" />,
       onClick: (item: CustomEquipment) => handleCopyEquipment(item),
+      // Copying the beast under Fighters copies its equipment too
+      visible: (item: CustomEquipment) => !isBeastWargear(item.equipment_category),
       variant: 'outline',
       size: 'sm',
       className: 'text-xs px-1.5 h-6'
@@ -422,7 +381,6 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
       trade_points: equipment.trade_points ?? '0',
       is_consumable: equipment.is_consumable ?? false,
       description: equipment.description || null,
-      beast_custom_fighter_type_id: equipment.beast_custom_fighter_type_id ?? '',
     });
   };
 
@@ -439,7 +397,6 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
       trade_points: equipment.trade_points ?? '0',
       is_consumable: equipment.is_consumable ?? false,
       description: equipment.description || null,
-      beast_custom_fighter_type_id: equipment.beast_custom_fighter_type_id ?? '',
     });
     
     // Reset weapon profiles modification flag
@@ -479,7 +436,6 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
       availability_number: 6,
       is_consumable: false,
       description: null,
-      beast_custom_fighter_type_id: '',
     });
     setEditWeaponProfiles([]);
     setWeaponProfilesModified(false);
@@ -513,7 +469,6 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
         equipment_type: editForm.equipment_type,
         is_consumable: editForm.is_consumable,
         description: editForm.description,
-        beast_custom_fighter_type_id: editForm.beast_custom_fighter_type_id || null,
         ...costFieldsForEdition(editForm),
       });
 
@@ -589,30 +544,17 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
       // category and invalidates the cache. The copy keeps the SOURCE's edition —
       // an N26 item has N26 stats, so re-badging it with whatever the tab happens
       // to be showing would corrupt it.
-      const copyData = {
+      const createdEquipment = await createCustomEquipment({
         equipment_name: copyModalData.equipment_name,
         cost: copyModalData.cost,
+        equipment_category_id: copyModalData.equipment_category_id ?? '',
         equipment_type: (copyModalData.equipment_type as 'wargear' | 'weapon') ?? 'wargear',
         availability: copyModalData.availability ?? null,
         trade_points: copyModalData.trade_points ?? '0',
         is_consumable: copyModalData.is_consumable ?? false,
         description: copyModalData.description,
-      };
-      const beastType = customFighterTypes.find(type => type.id === copyModalData.beast_custom_fighter_type_id);
-      let createdEquipmentId: string;
-      if (beastType) {
-        // Copying the beast creates its equipment with it
-        const result = await createCustomFighter({ ...customFighterCopyData(beastType), beast_equipment: copyData });
-        if (!result.success) throw new Error(result.error);
-        createdEquipmentId = result.beast_equipment_id!;
-      } else {
-        const createdEquipment = await createCustomEquipment({
-          ...copyData,
-          equipment_category_id: copyModalData.equipment_category_id ?? '',
-          edition_slug: copyModalData.edition_slug ?? undefined,
-        });
-        createdEquipmentId = createdEquipment.id;
-      }
+        edition_slug: copyModalData.edition_slug ?? undefined,
+      });
 
       // If it's a weapon, copy the weapon profiles
       let copiedProfileCount = 0;
@@ -623,12 +565,12 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
           // Profiles pointing at the source weapon must follow the copy; ones
           // pointing at another weapon (ammunition) keep their target.
           await saveCustomWeaponProfiles(
-            createdEquipmentId,
+            createdEquipment.id,
             ownProfiles.map(profile => ({
               ...toProfileInput(profile),
               id: undefined,
               weapon_group_id: profile.weapon_group_id === copyModalData.id
-                ? createdEquipmentId
+                ? createdEquipment.id
                 : profile.weapon_group_id,
             }))
           );
@@ -801,15 +743,18 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
                     className="w-full p-2 border rounded-md text-base md:text-sm"
                   >
                     <option value="">Select category</option>
-                    {editionCategories.map((category) => (
+                    {categoryOptions.map((category) => (
                       <option key={category.id} value={category.id}>
                         {category.category_name}
                       </option>
                     ))}
                   </select>
+                  {editModalData.beast_custom_fighter_type_id && (
+                    <p className="text-sm text-muted-foreground mt-1">
+                      Buying this for a fighter also adds its {beastSubtypeName(editionSlug)} to the gang.
+                    </p>
+                  )}
                 </div>
-
-                {renderBeastTypeField(editForm, handleFormChange)}
 
                 {showAvailability ? (
                   <AvailabilityPicker
@@ -890,7 +835,7 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
           onClose={handleEditModalClose}
           onConfirm={handleEditModalConfirm}
           confirmText="Save Changes"
-          confirmDisabled={!editForm.equipment_name.trim() || !editForm.cost.trim() || isNaN(parseInt(editForm.cost)) || lacksBeastType(editForm)}
+          confirmDisabled={!editForm.equipment_name.trim() || !editForm.cost.trim() || isNaN(parseInt(editForm.cost))}
         />
       )}
 
@@ -927,17 +872,6 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
                     {categoryNameOf(editForm.equipment_category_id)}
                   </div>
                 </div>
-
-                {isBeastItem(editForm.equipment_category_id) && (
-                  <div>
-                    <label className="block text-sm font-medium text-muted-foreground mb-1">
-                      {beastTypeLabel}
-                    </label>
-                    <div className="w-full p-2 border rounded-md bg-muted">
-                      {beastTypes.find(type => type.id === editForm.beast_custom_fighter_type_id)?.fighter_type ?? 'None'}
-                    </div>
-                  </div>
-                )}
 
                 <div>
                   <label className="block text-sm font-medium text-muted-foreground mb-1">
@@ -1032,7 +966,7 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
               <p className="text-sm text-red-600">
                 <strong>Warning:</strong>{' '}
                 {deleteModalData.beast_custom_fighter_type_id
-                  ? `The ${beastTypeLabel} it adds will also be deleted, unless a fighter or other equipment still uses it.`
+                  ? `The ${beastSubtypeName(editionSlug)} fighter type it adds will also be deleted, unless a fighter still uses it.`
                   : 'This equipment will be removed from all fighters that currently have it equipped.'}
               </p>
             </div>
@@ -1050,8 +984,7 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
             <div className="space-y-4">
               <p>Do you want to copy the custom asset <strong>&quot;{copyModalData.equipment_name}&quot;</strong> into your own profile?</p>
               <p className="text-sm text-muted-foreground">
-                This will create a copy of the equipment in your custom equipment list
-                {copyModalData.beast_custom_fighter_type_id && `, and of its ${beastSubtypeName(editionSlug)} in your custom fighters list`}.
+                This will create a copy of the equipment in your custom equipment list.
               </p>
             </div>
           }
@@ -1106,15 +1039,16 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
                     className="w-full p-2 border rounded-md text-base md:text-sm"
                   >
                     <option value="">Select category</option>
-                    {editionCategories.map((category) => (
+                    {categoryOptions.map((category) => (
                       <option key={category.id} value={category.id}>
                         {category.category_name}
                       </option>
                     ))}
                   </select>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    {beastSubtypeName(editionSlug)}s are created under Fighters, together with their equipment.
+                  </p>
                 </div>
-
-                {renderBeastTypeField(createForm, handleCreateFormChange)}
 
                 {showAvailability ? (
                   <AvailabilityPicker

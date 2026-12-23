@@ -127,43 +127,6 @@ const NO_SKILL_TYPES: SkillTypeItem[] = [];
 const NO_EQUIPMENT: EquipmentListItem[] = [];
 const NO_SKILLS: Array<{ id: string; skill_name: string }> = [];
 
-/** What createCustomFighter needs to copy a fighter type into the user's own. */
-export const customFighterCopyData = (source: CustomFighterType): CreateCustomFighterData => ({
-  fighter_type: source.fighter_type,
-  cost: source.cost,
-  movement: source.movement,
-  weapon_skill: source.weapon_skill,
-  ballistic_skill: source.ballistic_skill,
-  strength: source.strength,
-  toughness: source.toughness,
-  wounds: source.wounds,
-  initiative: source.initiative,
-  attacks: source.attacks,
-  leadership: source.leadership,
-  cool: source.cool,
-  willpower: source.willpower,
-  intelligence: source.intelligence,
-  save: source.save ?? null,
-  // ?? 0 here would turn a copied N/A into "starts at 0 XP", which is a
-  // different fighter. The copy mirrors the source.
-  starting_xp: source.starting_xp ?? null,
-  is_vehicle: source.is_vehicle ?? false,
-  special_rules: source.special_rules || [],
-  free_skill: source.free_skill || false,
-  gang_type: source.gang_type || '',
-  gang_type_id: source.custom_gang_type_id ? undefined : (source.gang_type_id || ''),
-  custom_gang_type_id: source.custom_gang_type_id || undefined,
-  fighter_subtypes: source.fighter_subtypes || [],
-  skill_access: source.skill_access || [],
-  default_skills: source.default_skills?.map(skill => skill.skill_id) || [],
-  default_equipment: source.default_equipment?.map(eq => eq.equipment_id) || [],
-  equipment_list: source.equipment_list?.map(eq => eq.equipment_id) || [],
-  description: source.description,
-  // The copy keeps the source's edition: an N26 fighter has N26 stats, so
-  // re-badging it with whatever the tab shows would corrupt it.
-  edition_slug: source.edition_slug ?? EDITION_N23,
-});
-
 export function CustomiseFighters({ className, initialFighters, customEquipment, userId, userCampaigns = [], readOnly = false, editionSlug }: CustomiseFightersProps) {
   const showSave = hasSaveCharacteristic(editionSlug);
   const showStartingXp = hasStartingXp(editionSlug);
@@ -434,7 +397,7 @@ export function CustomiseFighters({ className, initialFighters, customEquipment,
   // A beast is bought as custom equipment, which saving creates unless it already has some
   const isBeastType = (subtypes: string[]) => subtypes.includes(beastName);
   const equipmentOf = (fighterId?: string) =>
-    fighterId ? customEquipment.filter(item => item.beast_custom_fighter_type_id === fighterId) : [];
+    customEquipment.find(item => fighterId && item.beast_custom_fighter_type_id === fighterId);
   const beastEquipmentData = (name: string | null, price: number | null): BeastEquipmentData => ({
     equipment_name: name,
     cost: price,
@@ -773,7 +736,7 @@ export function CustomiseFighters({ className, initialFighters, customEquipment,
 
   const handleCopy = (fighter: CustomFighterType) => {
     setCopyModalData(fighter);
-    const [source] = equipmentOf(fighter.id);
+    const source = equipmentOf(fighter.id);
     setBeastAvailability(source
       ? { ...parseAvailability(source.availability || 'C'), trade_points: source.trade_points ?? '0' }
       : NEW_BEAST_AVAILABILITY);
@@ -804,9 +767,42 @@ export function CustomiseFighters({ className, initialFighters, customEquipment,
     if (isBeastType(copyModalData.fighter_subtypes) && !hasBeastTradePoints()) return false;
 
     try {
-      const [source] = equipmentOf(copyModalData.id);
+      const source = equipmentOf(copyModalData.id);
+      // Create a copy of the fighter with new user_id
       const newFighter: CreateCustomFighterData = {
-        ...customFighterCopyData(copyModalData),
+        fighter_type: copyModalData.fighter_type,
+        cost: copyModalData.cost,
+        movement: copyModalData.movement,
+        weapon_skill: copyModalData.weapon_skill,
+        ballistic_skill: copyModalData.ballistic_skill,
+        strength: copyModalData.strength,
+        toughness: copyModalData.toughness,
+        wounds: copyModalData.wounds,
+        initiative: copyModalData.initiative,
+        attacks: copyModalData.attacks,
+        leadership: copyModalData.leadership,
+        cool: copyModalData.cool,
+        willpower: copyModalData.willpower,
+        intelligence: copyModalData.intelligence,
+        save: copyModalData.save ?? null,
+        // ?? 0 here would turn a copied N/A into "starts at 0 XP", which is a
+        // different fighter. The copy mirrors the source.
+        starting_xp: copyModalData.starting_xp ?? null,
+        is_vehicle: copyModalData.is_vehicle ?? false,
+        special_rules: copyModalData.special_rules || [],
+        free_skill: copyModalData.free_skill || false,
+        gang_type: copyModalData.gang_type || '',
+        gang_type_id: copyModalData.custom_gang_type_id ? undefined : (copyModalData.gang_type_id || ''),
+        custom_gang_type_id: copyModalData.custom_gang_type_id || undefined,
+        fighter_subtypes: copyModalData.fighter_subtypes || [],
+        skill_access: copyModalData.skill_access || [],
+        default_skills: copyModalData.default_skills?.map(skill => skill.skill_id) || [],
+        default_equipment: copyModalData.default_equipment?.map(eq => eq.equipment_id) || [],
+        equipment_list: copyModalData.equipment_list?.map(eq => eq.equipment_id) || [],
+        description: copyModalData.description,
+        // The copy keeps the source's edition: an N26 fighter has N26 stats, so
+        // re-badging it with whatever the tab shows would corrupt it.
+        edition_slug: copyModalData.edition_slug ?? EDITION_N23,
         beast_equipment: isBeastType(copyModalData.fighter_subtypes)
           ? {
               ...beastEquipmentData(
@@ -869,7 +865,7 @@ export function CustomiseFighters({ className, initialFighters, customEquipment,
       return false;
     }
 
-    const createsEquipment = isBeastType(selectedFighterSubtypes) && equipmentOf(editModalData?.id).length === 0;
+    const createsEquipment = isBeastType(selectedFighterSubtypes) && !equipmentOf(editModalData?.id);
     if (createsEquipment && parseInt(cost) < 0) {
       toast.error('Equipment Cost cannot be negative');
       return false;
@@ -1044,11 +1040,11 @@ export function CustomiseFighters({ className, initialFighters, customEquipment,
     return (
       <>
         <p className="col-span-1 md:col-span-2 text-sm text-muted-foreground">
-          {boughtAs.length === 0
+          {!boughtAs
             ? `${beastName} fighters are bought as equipment, so the fighter itself costs nothing. Saving also creates that equipment, with the same name.`
-            : `Bought as equipment: ${boughtAs.map(item => `${item.equipment_name} (${item.cost ?? 0} credits)`).join(', ')}. Change the price on the equipment.`}
+            : `Bought as equipment: ${boughtAs.equipment_name} (${boughtAs.cost ?? 0} credits). Change the price on the equipment.`}
         </p>
-        {boughtAs.length === 0 && (
+        {!boughtAs && (
           <>
             <div>
               <label className="block text-sm font-medium text-muted-foreground mb-1">
@@ -1233,6 +1229,8 @@ export function CustomiseFighters({ className, initialFighters, customEquipment,
                 />
               </div>
 
+              {renderBeastFields()}
+
               {showStartingXp && (
                 <div>
                   <label className="block text-sm font-medium text-muted-foreground mb-1">
@@ -1248,8 +1246,6 @@ export function CustomiseFighters({ className, initialFighters, customEquipment,
                   />
                 </div>
               )}
-
-              {renderBeastFields()}
             </div>
 
             {/* Combat Stats */}

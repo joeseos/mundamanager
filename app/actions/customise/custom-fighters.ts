@@ -71,7 +71,7 @@ async function createBeastEquipment(
   beast: { id: string; edition_id: string },
   equipment: BeastEquipmentData,
   editionSlug?: string | null
-): Promise<string> {
+) {
   const { data: categories, error } = await supabase
     .from('equipment_categories')
     .select('id, category_name')
@@ -80,13 +80,12 @@ async function createBeastEquipment(
   const category = categories.find(row => isBeastWargear(row.category_name));
   if (!category) throw new Error('This edition has no equipment category for beasts');
 
-  const created = await createCustomEquipment({
+  await createCustomEquipment({
     ...equipment,
     equipment_category_id: category.id,
     edition_slug: editionSlug ?? undefined,
     beast_custom_fighter_type_id: beast.id,
   });
-  return created.id;
 }
 
 // Fetch a custom fighter type with all its related data (skill access, default
@@ -244,7 +243,7 @@ async function resolveFighterEditionId(
   return parent.edition_id;
 }
 
-export async function createCustomFighter(data: CreateCustomFighterData): Promise<{ success: boolean; data?: CustomFighterType; beast_equipment_id?: string; error?: string }> {
+export async function createCustomFighter(data: CreateCustomFighterData): Promise<{ success: boolean; data?: CustomFighterType; error?: string }> {
   const description = normalizeCustomDescription(data.description);
   const lengthError = getCustomDescriptionLengthError(description);
   if (lengthError) {
@@ -390,12 +389,12 @@ export async function createCustomFighter(data: CreateCustomFighterData): Promis
       return { success: false, error: completeError || 'Failed to fetch complete fighter data' };
     }
 
-    const beastEquipmentId = isBeastType(data)
-      ? await createBeastEquipment(supabase, newCustomFighter, data.beast_equipment!, transformedFighter.edition_slug)
-      : undefined;
+    if (isBeastType(data)) {
+      await createBeastEquipment(supabase, newCustomFighter, data.beast_equipment!, transformedFighter.edition_slug);
+    }
 
     invalidateUserCustoms(user.id);
-    return { success: true, data: transformedFighter, beast_equipment_id: beastEquipmentId };
+    return { success: true, data: transformedFighter };
   } catch (error) {
     console.error('Error in createCustomFighter:', error);
     return {
