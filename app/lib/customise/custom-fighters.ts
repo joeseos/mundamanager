@@ -106,7 +106,7 @@ export async function getUserCustomFighterTypes(userId: string): Promise<CustomF
         };
       });
     },
-    [`user-custom-fighters-v4-${userId}`],
+    [`user-custom-fighters-v5-${userId}`],
     {
       tags: [TAGS.customs(userId)],
       revalidate: false,
