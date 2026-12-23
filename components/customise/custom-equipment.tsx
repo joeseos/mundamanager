@@ -1030,7 +1030,10 @@ export function CustomiseEquipment({ className, initialEquipment = [], customFig
             <div className="space-y-4">
               <p>Are you sure you want to delete <strong>{deleteModalData.equipment_name}</strong>?</p>
               <p className="text-sm text-red-600">
-                <strong>Warning:</strong> This equipment will be removed from all fighters that currently have it equipped.
+                <strong>Warning:</strong>{' '}
+                {deleteModalData.beast_custom_fighter_type_id
+                  ? `The ${beastTypeLabel} it adds will also be deleted, unless a fighter or other equipment still uses it.`
+                  : 'This equipment will be removed from all fighters that currently have it equipped.'}
               </p>
             </div>
           }

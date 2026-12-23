@@ -166,6 +166,13 @@ export async function deleteCustomEquipment(equipmentId: string): Promise<{ succ
     return { success: false, error: 'A gang owns this equipment and the fighter it adds, so it cannot be deleted.' };
   }
 
+  const { data: beastType, error: beastTypeError } = await supabase
+    .from('custom_fighter_types')
+    .select('id, fighters (id), exotic_beasts!inner (id)')
+    .eq('exotic_beasts.custom_equipment_id', equipmentId)
+    .maybeSingle();
+  if (beastTypeError) throw new Error(`Failed to read the fighter type: ${beastTypeError.message}`);
+
   // Delete the equipment, but only if it belongs to the current user
   const { error } = await supabase
     .from('custom_equipment')
@@ -179,6 +186,20 @@ export async function deleteCustomEquipment(equipmentId: string): Promise<{ succ
   }
 
   await removeItemFromAllCollections(supabase, user.id, [{ type: 'equipment', id: equipmentId }]);
+
+  // The beast's type goes with its equipment, unless a fighter already uses it
+  if (beastType && beastType.fighters.length === 0) {
+    const { error: typeError } = await supabase
+      .from('custom_fighter_types')
+      .delete()
+      .eq('id', beastType.id)
+      .eq('user_id', user.id);
+    // 23503: other equipment still adds it, so it stays
+    if (typeError && typeError.code !== '23503') {
+      throw new Error(`Failed to delete the fighter type: ${typeError.message}`);
+    }
+    if (!typeError) await removeItemFromAllCollections(supabase, user.id, [{ type: 'fighter_type', id: beastType.id }]);
+  }
 
   invalidateUserCustoms(user.id);
 
