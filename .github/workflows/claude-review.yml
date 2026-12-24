@@ -102,7 +102,7 @@ jobs:
             Only post via GitHub - do not return the review as a chat message.
             You are a reviewer: do not modify any files.
           claude_args: |
-            --model claude-sonnet-5
+            --model claude-sonnet-5-6
             --effort high
             --max-turns 80
             --allowedTools "Read,Glob,Grep,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
