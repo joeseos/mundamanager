@@ -48,7 +48,7 @@ interface VehicleTypeOption {
 }
 
 /** GET /api/admin/vehicles?id= */
-interface VehicleTypeDetails extends VehicleTypeOption, Record<StatKey, number> {
+interface VehicleTypeDetails extends VehicleTypeOption, Record<StatKey, number | null> {
   gang_type_id: string | null;
   special_rules: string[] | null;
   hardpoints: VehicleTypeHardpoint[] | null;
@@ -111,6 +111,8 @@ export function AdminVehicleTypeModal({ mode, onClose }: AdminVehicleTypeModalPr
     enabled: !!selectedVehicleTypeId,
     // Every pick loads the row again: the save replaces every field, so an old copy would undo newer changes
     gcTime: 0,
+    // A refetch on reconnect would overwrite unsaved edits
+    staleTime: Infinity,
     meta: { errorMessage: 'Failed to load vehicle type' },
   });
 
@@ -122,7 +124,7 @@ export function AdminVehicleTypeModal({ mode, onClose }: AdminVehicleTypeModalPr
     setEditionId(details.edition_id);
     setVehicleType(details.vehicle_type);
     setGangTypeId(details.gang_type_id ?? GENERIC);
-    setStats(Object.fromEntries(STATS.map(({ key }) => [key, details[key].toString()])) as Record<StatKey, string>);
+    setStats(Object.fromEntries(STATS.map(({ key }) => [key, details[key]?.toString() ?? ''])) as Record<StatKey, string>);
     setSpecialRules(details.special_rules?.join(', ') ?? '');
     setEquipment(details.equipment);
     setHardpoints(details.hardpoints ?? []);
