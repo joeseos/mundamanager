@@ -51,3 +51,17 @@ export interface VehicleProps {
   equipment: Array<Equipment & Partial<VehicleEquipment>>;
   effects?: VehicleEffects;
 } 
+
+/** A hardpoint a vehicle type comes with (vehicle_types.hardpoints). */
+export interface VehicleTypeHardpoint {
+  operated_by: 'crew' | 'passenger' | '';
+  arcs: string[];
+  location: string;
+}
+
+/** An Equipment List row of a vehicle type. Both scopes null: any gang can take it. */
+export interface VehicleTypeEquipment {
+  equipment_id: string;
+  gang_origin_id: string | null;
+  gang_type_id: string | null;
+}
