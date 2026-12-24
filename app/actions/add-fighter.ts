@@ -219,30 +219,28 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
 
     const defaultSkills = defaults.flatMap(row => row.skill ? [row.skill] : []);
 
+    // The type's defaults get their row ids here, so an accessory can name the row of
+    // the weapon it is fitted to
+    const rowIdByDefaultId = new Map<string, string>(defaults.map(row => [row.id, randomUUID()]));
+    const fittedWeaponByRowId = new Map<string, string>(defaults.flatMap(row => row.target_fighter_default_id
+      ? [[rowIdByDefaultId.get(row.id)!, rowIdByDefaultId.get(row.target_fighter_default_id)!] as const]
+      : []
+    ));
+
     // The rows to insert, in order: the type's defaults (several copies allowed), the
     // modal's defaults the type does not already give, then the user's selections.
     // Custom equipment ids carry a custom_ prefix.
-    // A default's row gets its id here, so an accessory can name its weapon's row.
     const plannedEquipment: Array<{ id?: string; equipment_id: string; original_cost: number; is_editable: boolean; fighter_skill_id?: string }> = [];
-    const rowIdByDefaultId = new Map<string, string>();
     for (const row of defaults) {
       const item = row.equipment ?? row.custom_equipment;
       if (!item) continue;
-      const id = randomUUID();
-      rowIdByDefaultId.set(row.id, id);
       plannedEquipment.push({
-        id,
+        id: rowIdByDefaultId.get(row.id),
         equipment_id: row.equipment ? row.equipment_id! : `custom_${row.custom_equipment_id}`,
         original_cost: item.cost || 0,
         is_editable: item.is_editable || false,
       });
     }
-    // Default accessory row id -> the row id of the default weapon it is fitted to
-    const fittedWeaponByRowId = new Map(defaults.flatMap(row => {
-      const accessoryRowId = rowIdByDefaultId.get(row.id);
-      const weaponRowId = row.target_fighter_default_id && rowIdByDefaultId.get(row.target_fighter_default_id);
-      return accessoryRowId && weaponRowId ? [[accessoryRowId, weaponRowId] as const] : [];
-    }));
     const addedEquipment = new Set(plannedEquipment.map(item => item.equipment_id));
     for (const item of params.default_equipment ?? []) {
       if (addedEquipment.has(item.equipment_id)) continue;

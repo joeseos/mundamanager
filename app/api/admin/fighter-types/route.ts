@@ -343,6 +343,11 @@ async function saveFighterType(request: Request, existingId: string | null) {
       }
     }
 
+    // A tab opened before rows replaced plain ids would save defaults with no equipment
+    if (data.default_equipment?.some((row: DefaultEquipmentRow) => typeof row?.equipment_id !== 'string')) {
+      return NextResponse.json({ error: 'Reload the page and save again' }, { status: 400 });
+    }
+
     const fighterTypeRow = {
       fighter_type: data.fighter_type,
       cost: data.cost,
