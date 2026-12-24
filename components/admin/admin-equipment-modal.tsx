@@ -208,6 +208,10 @@ export function AdminEquipmentModal({ mode, onClose }: AdminEquipmentModalProps)
     queryKey: ['admin-equipment-details', selectedEquipmentId],
     queryFn: () => fetchJson(`/api/admin/equipment?id=${selectedEquipmentId}`),
     enabled: !!selectedEquipmentId,
+    // Every pick loads the row again: the save replaces every field, so an old copy would undo newer changes
+    gcTime: 0,
+    // A refetch on reconnect would overwrite unsaved edits
+    staleTime: Infinity,
     meta: { errorMessage: 'Failed to load equipment' },
   });
 
