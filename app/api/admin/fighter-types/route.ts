@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from "@/utils/supabase/server";
 import { checkAdmin } from "@/utils/auth";
 import { fetchAllRows } from "@/utils/supabase/fetch-all-rows";
-import { CountLimit, FighterTypeGrant } from "@/types/fighter-type";
+import { CountLimit, DefaultEquipmentRow, FighterTypeGrant } from "@/types/fighter-type";
 
 function isNonEmptyArray(value: unknown): boolean {
   return Array.isArray(value) && value.length > 0;
@@ -127,7 +127,7 @@ export async function GET(request: Request) {
           .maybeSingle(),
         supabase
           .from('fighter_defaults')
-          .select('equipment_id, skill_id')
+          .select('id, equipment_id, skill_id, target_fighter_default_id')
           .eq('fighter_type_id', id),
         scopeToUnscopedGrants(
           supabase
@@ -152,7 +152,11 @@ export async function GET(request: Request) {
 
       const formattedFighterType = {
         ...fighterType,
-        default_equipment: defaults.filter(d => d.equipment_id).map(d => d.equipment_id),
+        default_equipment: defaults.filter(d => d.equipment_id).map(d => ({
+          id: d.id,
+          equipment_id: d.equipment_id,
+          target_fighter_default_id: d.target_fighter_default_id,
+        })),
         default_skills: defaults.filter(d => d.skill_id).map(d => d.skill_id),
         equipment_list: equipmentListResult.data?.map(e => e.equipment_id) || [],
         equipment_discounts: fighterType.equipment_discounts?.map(d => ({
@@ -411,12 +415,15 @@ async function saveFighterType(request: Request, existingId: string | null) {
       throw deleteDefaultsError;
     }
 
-    // Insert new equipment defaults
+    // Insert new equipment defaults. Rows keep the ids the client sent, since an
+    // accessory's target_fighter_default_id points at another row in this list.
     if (data.default_equipment?.length > 0) {
-      const equipmentDefaults = data.default_equipment.map((equipmentId: string) => ({
+      const equipmentDefaults = (data.default_equipment as DefaultEquipmentRow[]).map(row => ({
+        id: row.id,
         fighter_type_id: id,
-        equipment_id: equipmentId,
-        skill_id: null
+        equipment_id: row.equipment_id,
+        skill_id: null,
+        target_fighter_default_id: row.target_fighter_default_id,
       }));
 
       const { error: insertEquipError } = await supabase

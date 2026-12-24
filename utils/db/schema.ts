@@ -298,6 +298,7 @@ export const fighterDefaults = pgTable('fighter_defaults', {
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
   custom_fighter_type_id: uuid('custom_fighter_type_id'),
   custom_equipment_id: uuid('custom_equipment_id'),
+  target_fighter_default_id: uuid('target_fighter_default_id'),
 });
 
 export const editions = pgTable('editions', {

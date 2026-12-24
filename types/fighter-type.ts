@@ -174,3 +174,14 @@ export interface CountLimit {
   min_count: number | null;
   max_count: number | null;
 }
+
+/**
+ * A fighter_defaults equipment row as the admin fighter type editor holds it. A row added in
+ * the editor gets its id there, so an accessory can point at a weapon added in the same edit.
+ * target_fighter_default_id is the default weapon a weapon accessory is fitted to.
+ */
+export interface DefaultEquipmentRow {
+  id: string;
+  equipment_id: string;
+  target_fighter_default_id: string | null;
+}
