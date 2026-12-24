@@ -11,8 +11,7 @@ import { AdminEquipmentModal } from "@/components/admin/admin-equipment-modal";
 import { AdminCreateSkillModal } from "@/components/admin/admin-create-skill";
 import { AdminEditSkillModal } from "@/components/admin/admin-edit-skill";
 import { AdminGangLineageModal } from "@/components/admin/admin-gang-lineage";
-import { AdminCreateVehicleTypeModal } from "@/components/admin/admin-create-vehicle-type";
-import { AdminEditVehicleTypeModal } from "@/components/admin/admin-edit-vehicle-type";
+import { AdminVehicleTypeModal } from "@/components/admin/admin-vehicle-type-modal";
 import { AdminStatsModal } from "@/components/admin/admin-stats-modal";
 import { AdminScenariosModal } from "@/components/admin/admin-scenarios-modal";
 import { AdminInjuriesGlitchesModal } from "@/components/admin/admin-injuries";
@@ -274,14 +273,15 @@ export default function AdminPage() {
         )}
 
         {showAddVehicle && (
-          <AdminCreateVehicleTypeModal
+          <AdminVehicleTypeModal
+            mode="add"
             onClose={() => setShowAddVehicle(false)}
-            onSubmit={() => setShowAddVehicle(false)}
           />
         )}
 
         {showEditVehicle && (
-          <AdminEditVehicleTypeModal
+          <AdminVehicleTypeModal
+            mode="edit"
             onClose={() => setShowEditVehicle(false)}
           />
         )}
