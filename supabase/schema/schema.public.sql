@@ -847,6 +847,9 @@ BEGIN
               UNION SELECT cft.id FROM public.custom_fighter_types cft
                     JOIN public.custom_gang_types cgt ON cgt.id = cft.custom_gang_type_id
                     WHERE cft.custom_gang_type_id = ANY(v_gt) AND cft.user_id = cgt.user_id
+              -- the beast an in-scope item grants
+              UNION SELECT eb.custom_fighter_type_id FROM public.exotic_beasts eb
+                    WHERE eb.custom_equipment_id = ANY(v_eq)
             ) s WHERE f IS NOT NULL);
 
     -- gang types referenced by in-scope fighter types and trading posts
@@ -889,6 +892,9 @@ BEGIN
                     WHERE fe.custom_fighter_type_id = ANY(v_ft) AND fe.custom_equipment_id IS NOT NULL
               UNION SELECT te.custom_equipment_id FROM public.custom_trading_post_equipment te
                     WHERE te.custom_trading_post_id = ANY(v_tp) AND te.custom_equipment_id IS NOT NULL
+              -- a beast is bought as its equipment
+              UNION SELECT eb.custom_equipment_id FROM public.exotic_beasts eb
+                    WHERE eb.custom_fighter_type_id = ANY(v_ft)
             ) s WHERE e IS NOT NULL);
 
     v_after := cardinality(v_eq) + cardinality(v_st) + cardinality(v_sk)
@@ -972,6 +978,11 @@ BEGIN
   SELECT gen_random_uuid(), now(), v_user, fe.equipment_id, (v_map_eq ->> fe.custom_equipment_id::text)::uuid,
          (v_map_ft ->> fe.custom_fighter_type_id::text)::uuid
   FROM public.custom_fighter_type_equipment fe WHERE fe.custom_fighter_type_id = ANY(v_ft);
+
+  INSERT INTO public.exotic_beasts (custom_equipment_id, custom_fighter_type_id)
+  SELECT (v_map_eq ->> eb.custom_equipment_id::text)::uuid,
+         (v_map_ft ->> eb.custom_fighter_type_id::text)::uuid
+  FROM public.exotic_beasts eb WHERE eb.custom_equipment_id = ANY(v_eq);
 
   INSERT INTO public.custom_trading_posts (id, created_at, user_id, custom_trading_post_name, description, edition_id)
   SELECT (v_map_tp ->> tp.id::text)::uuid, now(), v_user, tp.custom_trading_post_name, tp.description, tp.edition_id
@@ -5909,7 +5920,11 @@ CREATE TABLE public.exotic_beasts (
     fighter_type_id uuid,
     equipment_id uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone
+    updated_at timestamp with time zone,
+    custom_equipment_id uuid,
+    custom_fighter_type_id uuid,
+    CONSTRAINT exotic_beasts_one_equipment CHECK ((num_nonnulls(equipment_id, custom_equipment_id) = 1)),
+    CONSTRAINT exotic_beasts_one_fighter_type CHECK ((num_nonnulls(fighter_type_id, custom_fighter_type_id) = 1))
 );
 
 
@@ -9507,6 +9522,20 @@ CREATE INDEX equipment_is_editable_idx ON public.equipment USING btree (is_edita
 
 
 --
+-- Name: exotic_beasts_custom_equipment_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX exotic_beasts_custom_equipment_id_idx ON public.exotic_beasts USING btree (custom_equipment_id) WHERE (custom_equipment_id IS NOT NULL);
+
+
+--
+-- Name: exotic_beasts_custom_fighter_type_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX exotic_beasts_custom_fighter_type_id_idx ON public.exotic_beasts USING btree (custom_fighter_type_id) WHERE (custom_fighter_type_id IS NOT NULL);
+
+
+--
 -- Name: exotic_beasts_equipment_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9518,6 +9547,20 @@ CREATE INDEX exotic_beasts_equipment_id_idx ON public.exotic_beasts USING btree 
 --
 
 CREATE INDEX exotic_beasts_fighter_type_id_idx ON public.exotic_beasts USING btree (fighter_type_id);
+
+
+--
+-- Name: fighter_defaults_custom_fighter_type_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX fighter_defaults_custom_fighter_type_id_idx ON public.fighter_defaults USING btree (custom_fighter_type_id);
+
+
+--
+-- Name: fighter_defaults_equipment_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX fighter_defaults_equipment_id_idx ON public.fighter_defaults USING btree (equipment_id);
 
 
 --
@@ -12326,6 +12369,22 @@ ALTER TABLE ONLY public.equipment
 
 
 --
+-- Name: exotic_beasts exotic_beasts_custom_equipment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exotic_beasts
+    ADD CONSTRAINT exotic_beasts_custom_equipment_id_fkey FOREIGN KEY (custom_equipment_id) REFERENCES public.custom_equipment(id) ON DELETE CASCADE;
+
+
+--
+-- Name: exotic_beasts exotic_beasts_custom_fighter_type_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exotic_beasts
+    ADD CONSTRAINT exotic_beasts_custom_fighter_type_id_fkey FOREIGN KEY (custom_fighter_type_id) REFERENCES public.custom_fighter_types(id);
+
+
+--
 -- Name: exotic_beasts exotic_beasts_equipment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -14894,6 +14953,17 @@ CREATE POLICY "Creators, arbitrators and admins can add campaign members" ON pub
 
 
 --
+-- Name: exotic_beasts Custom equipment owner or admin can create exotic_beasts; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Custom equipment owner or admin can create exotic_beasts" ON public.exotic_beasts FOR INSERT TO authenticated WITH CHECK ((( SELECT private.is_admin() AS is_admin) OR ((custom_equipment_id IN ( SELECT ce.id
+   FROM public.custom_equipment ce
+  WHERE (ce.user_id = ( SELECT auth.uid() AS uid)))) AND (custom_fighter_type_id IN ( SELECT cft.id
+   FROM public.custom_fighter_types cft
+  WHERE (cft.user_id = ( SELECT auth.uid() AS uid)))))));
+
+
+--
 -- Name: editions Editions are viewable by everyone; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -15198,13 +15268,6 @@ CREATE POLICY "Only admin can create equipment_discounts entries" ON public.equi
 --
 
 CREATE POLICY "Only admin can create equipment_rarity entries" ON public.equipment_availability FOR INSERT TO authenticated WITH CHECK (( SELECT private.is_admin() AS is_admin));
-
-
---
--- Name: exotic_beasts Only admin can create exotic_beasts entries; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY "Only admin can create exotic_beasts entries" ON public.exotic_beasts FOR INSERT TO authenticated WITH CHECK (( SELECT private.is_admin() AS is_admin));
 
 
 --
