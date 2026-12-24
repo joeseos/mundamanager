@@ -14,6 +14,7 @@ import {
   type ScenarioTableEntry,
   type ScenarioTableType,
 } from '@/types/campaign';
+import { fetchJson } from '@/utils/fetch-json';
 
 enum OperationType {
   POST = 'POST',
@@ -54,12 +55,6 @@ async function submitJson(url: string, operation: OperationType, payload: object
     throw new Error(errorData.error || `Failed to ${verb(operation).doing} entry`);
   }
   return operation === OperationType.DELETE ? null : response.json();
-}
-
-async function fetchJson(url: string) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Failed to fetch ${url}`);
-  return response.json();
 }
 
 /**
