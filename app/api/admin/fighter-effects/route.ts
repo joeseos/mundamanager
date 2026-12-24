@@ -25,11 +25,8 @@ export async function GET(request: NextRequest) {
     
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
-    const equipmentId = searchParams.get('equipmentId');
     const categoryId = searchParams.get('categoryId');
     const fetchCategories = searchParams.get('categories') === 'true';
-    const fetchModifiers = searchParams.get('modifiers') === 'true';
-    const modifierId = searchParams.get('modifier_id');
 
     // Handle categories request
     if (fetchCategories) {
@@ -46,154 +43,6 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(data || []);
     }
     
-    // Handle specific modifier request
-    if (modifierId) {
-      const { data, error } = await supabase
-        .from('fighter_effect_type_modifiers')
-        .select('*')
-        .eq('id', modifierId)
-        .single();
-      
-      if (error) {
-        console.error('Error fetching modifier:', error);
-        return NextResponse.json({ error: error.message }, { status: 500 });
-      }
-      
-      return NextResponse.json(data);
-    }
-    
-    // Handle specific modifiers request for an effect type
-    if (fetchModifiers && id) {
-      const { data, error } = await supabase
-        .from('fighter_effect_type_modifiers')
-        .select('*')
-        .eq('fighter_effect_type_id', id);
-      
-      if (error) {
-        console.error('Error fetching modifiers:', error);
-        return NextResponse.json({ error: error.message }, { status: 500 });
-      }
-      
-      return NextResponse.json(data || []);
-    }
-    
-    // Handle equipment filtering
-    if (equipmentId) {
-      // Try a raw SQL query approach for JSONB filtering
-      try {
-        // Execute a raw SQL query to properly filter by equipment_id in the JSONB
-        const { data, error } = await supabase.from('fighter_effect_types')
-          .select(`
-            id,
-            effect_name,
-            fighter_effect_category_id,
-            type_specific_data,
-            sort_order,
-            edition_id,
-            fighter_effect_categories(id, category_name)
-          `)
-          .eq('type_specific_data->>equipment_id', equipmentId)
-          .order('sort_order', { ascending: true, nullsFirst: false });
-        
-        if (error) {
-          console.error('Error with SQL query:', error);
-        } else {
-          // If we have effect types, get the modifiers for each
-          if (data && data.length > 0) {
-            try {
-              // Get all modifiers for these effect types
-              const { data: modifiers, error: modifiersError } = await supabase
-                .from('fighter_effect_type_modifiers')
-                .select('*')
-                .in('fighter_effect_type_id', data.map(effect => effect.id));
-              
-              if (modifiersError) {
-                console.error('Error fetching modifiers:', modifiersError);
-              } else {
-                // Add modifiers to each fighter effect type
-                const fighterEffectTypes = data.map(effect => ({
-                  ...effect,
-                  modifiers: modifiers ? modifiers.filter(m => m.fighter_effect_type_id === effect.id) : []
-                }));
-                
-                return NextResponse.json(fighterEffectTypes);
-              }
-            } catch (e) {
-              console.error('Error processing modifiers:', e);
-            }
-          }
-          
-          // If we get here, just return the data without modifiers
-          return NextResponse.json(data || []);
-        }
-      } catch (e) {
-        console.error('Error with SQL approach:', e);
-      }
-      
-      // If SQL approach failed, try a different method (manual filtering)
-      try {
-        const { data, error } = await supabase.from('fighter_effect_types')
-          .select(`
-            id,
-            effect_name,
-            fighter_effect_category_id,
-            type_specific_data,
-            sort_order,
-            edition_id,
-            fighter_effect_categories(id, category_name)
-          `);
-          
-        if (error) {
-          console.error('Error fetching all fighter effects:', error);
-        } else {
-          // Manually filter on the client side
-          const filteredData = data.filter(item => {
-            try {
-              const typeSpecificData = item.type_specific_data;
-              return typeSpecificData && 
-                     typeSpecificData.equipment_id && 
-                     typeSpecificData.equipment_id === equipmentId;
-            } catch (e) {
-              return false;
-            }
-          });
-          
-          // If we have effect types, get the modifiers for each
-          if (filteredData.length > 0) {
-            try {
-              // Get all modifiers for these effect types
-              const { data: modifiers, error: modifiersError } = await supabase
-                .from('fighter_effect_type_modifiers')
-                .select('*')
-                .in('fighter_effect_type_id', filteredData.map(effect => effect.id));
-              
-              if (modifiersError) {
-                console.error('Error fetching modifiers:', modifiersError);
-              } else {
-                // Add modifiers to each fighter effect type
-                const fighterEffectTypes = filteredData.map(effect => ({
-                  ...effect,
-                  modifiers: modifiers ? modifiers.filter(m => m.fighter_effect_type_id === effect.id) : []
-                }));
-                
-                return NextResponse.json(fighterEffectTypes);
-              }
-            } catch (e) {
-              console.error('Error processing modifiers:', e);
-            }
-          }
-          
-          // If we get here, just return the filtered data without modifiers
-          return NextResponse.json(filteredData || []);
-        }
-      } catch (e) {
-        console.error('Error with manual filtering approach:', e);
-      }
-      
-      // If all approaches failed, return empty array
-      return NextResponse.json([]);
-    }
-
     // Handle category filtering
     if (categoryId) {
       const { data, error } = await supabase
@@ -240,7 +89,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(data || []);
     }
 
-    // Default query if no equipment_id or categoryId is provided
+    // Default query if no categoryId is provided
     let query = supabase
       .from('fighter_effect_types')
       .select(`
@@ -308,30 +157,6 @@ export async function POST(request: NextRequest) {
     }
     
     const body = await request.json();
-    
-    // Check if this is a category request
-    if (body.request_type === 'category') {
-      // Validate required fields
-      if (!body.category_name) {
-        return NextResponse.json({ error: 'Category name is required' }, { status: 400 });
-      }
-      
-      // Create fighter effect category
-      const { data, error } = await supabase
-        .from('fighter_effect_categories')
-        .insert({
-          category_name: body.category_name
-        })
-        .select()
-        .single();
-      
-      if (error) {
-        console.error('Error creating fighter effect category:', error);
-        return NextResponse.json({ error: error.message }, { status: 500 });
-      }
-      
-      return NextResponse.json(data);
-    }
     
     // Check if this is a modifier request
     if (body.fighter_effect_type_id && body.stat_name !== undefined) {
@@ -534,44 +359,9 @@ export async function DELETE(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
     const isModifier = searchParams.get('is_modifier') === 'true';
-    const isCategory = searchParams.get('is_category') === 'true';
     
     if (!id) {
       return NextResponse.json({ error: 'ID is required' }, { status: 400 });
-    }
-    
-    // If it's a category, check for dependencies and delete it
-    if (isCategory) {
-      // First check if there are any fighter effect types using this category
-      const { data: relatedEffects, error: checkError } = await supabase
-        .from('fighter_effect_types')
-        .select('id')
-        .eq('fighter_effect_category_id', id);
-      
-      if (checkError) {
-        console.error('Error checking related effect types:', checkError);
-        return NextResponse.json({ error: checkError.message }, { status: 500 });
-      }
-      
-      // If there are related effect types, don't allow deletion
-      if (relatedEffects && relatedEffects.length > 0) {
-        return NextResponse.json({ 
-          error: `Cannot delete category. It is being used by ${relatedEffects.length} fighter effect type(s).` 
-        }, { status: 400 });
-      }
-      
-      // Delete the category
-      const { error } = await supabase
-        .from('fighter_effect_categories')
-        .delete()
-        .eq('id', id);
-      
-      if (error) {
-        console.error('Error deleting fighter effect category:', error);
-        return NextResponse.json({ error: error.message }, { status: 500 });
-      }
-      
-      return NextResponse.json({ success: true });
     }
     
     // If it's a modifier, just delete it
