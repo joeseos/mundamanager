@@ -899,8 +899,11 @@ const FighterCard = memo(function FighterCard({
       style={{ WebkitTouchCallout: 'none' }}
       data-fighter-card-menu-trigger
     >
+      {/* The trigger sits outside the scaled card content, so in View Mode shrink the icon by the
+          same scale to keep it in proportion with the card. The wrapper keeps its tap size. */}
       <CgMoreVerticalO
         className="text-muted-foreground/40 fine-hover:text-muted-foreground transition-colors duration-200 text-xl size-7 coarse-pointer:size-8 cursor-pointer"
+        style={compactInnerScaleStyle && { transform: `scale(${compactScale})`, transformOrigin: 'bottom right' }}
         title="Click to open action menu"
       />
     </div>
