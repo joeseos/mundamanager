@@ -8,8 +8,7 @@ import { LuSquarePen } from 'react-icons/lu';
 import { useState } from "react";
 import { AdminFighterTypeModal } from "@/components/admin/admin-fighter-type-modal";
 import { AdminEquipmentModal } from "@/components/admin/admin-equipment-modal";
-import { AdminCreateSkillModal } from "@/components/admin/admin-create-skill";
-import { AdminEditSkillModal } from "@/components/admin/admin-edit-skill";
+import { AdminSkillModal } from "@/components/admin/admin-skill-modal";
 import { AdminGangLineageModal } from "@/components/admin/admin-gang-lineage";
 import { AdminVehicleTypeModal } from "@/components/admin/admin-vehicle-type-modal";
 import { AdminStatsModal } from "@/components/admin/admin-stats-modal";
@@ -233,14 +232,15 @@ export default function AdminPage() {
         )}
 
         {showCreateSkill && (
-          <AdminCreateSkillModal
+          <AdminSkillModal
+            mode="add"
             onClose={() => setShowCreateSkill(false)}
-            onSubmit={() => setShowCreateSkill(false)}
           />
         )}
 
         {showEditSkill && (
-          <AdminEditSkillModal
+          <AdminSkillModal
+            mode="edit"
             onClose={() => setShowEditSkill(false)}
           />
         )}
