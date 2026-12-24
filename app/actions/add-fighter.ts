@@ -1,5 +1,6 @@
 'use server'
 
+import { randomUUID } from 'crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { invalidateFighter } from '@/utils/cache-tags';
 import { createClient } from "@/utils/supabase/server";
@@ -90,6 +91,7 @@ interface AddFighterResult {
       cost: number;
       weapon_profiles?: any[];
       is_editable: boolean;
+      effect_names?: string[];
     }>;
     skills: Array<{
       skill_id: string;
@@ -141,7 +143,7 @@ const isCustomId = (equipmentId: string) => equipmentId.startsWith('custom_');
 /** A fighter type's default skills and equipment, by fighter_type_id or custom_fighter_type_id. */
 function fighterDefaultsFor(db: AppDb, typeColumn: AnyPgColumn, typeId: string) {
   return db.query.fighterDefaults.findMany({
-    columns: { equipment_id: true, custom_equipment_id: true },
+    columns: { id: true, equipment_id: true, custom_equipment_id: true, target_fighter_default_id: true },
     where: eq(typeColumn, typeId),
     with: {
       skill: { columns: { id: true, name: true, grants_equipment: true } },
@@ -220,16 +222,27 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
     // The rows to insert, in order: the type's defaults (several copies allowed), the
     // modal's defaults the type does not already give, then the user's selections.
     // Custom equipment ids carry a custom_ prefix.
-    const plannedEquipment: Array<{ equipment_id: string; original_cost: number; is_editable: boolean; fighter_skill_id?: string }> = [];
+    // A default's row gets its id here, so an accessory can name its weapon's row.
+    const plannedEquipment: Array<{ id?: string; equipment_id: string; original_cost: number; is_editable: boolean; fighter_skill_id?: string }> = [];
+    const rowIdByDefaultId = new Map<string, string>();
     for (const row of defaults) {
       const item = row.equipment ?? row.custom_equipment;
       if (!item) continue;
+      const id = randomUUID();
+      rowIdByDefaultId.set(row.id, id);
       plannedEquipment.push({
+        id,
         equipment_id: row.equipment ? row.equipment_id! : `custom_${row.custom_equipment_id}`,
         original_cost: item.cost || 0,
         is_editable: item.is_editable || false,
       });
     }
+    // Default accessory row id -> the row id of the default weapon it is fitted to
+    const fittedWeaponByRowId = new Map(defaults.flatMap(row => {
+      const accessoryRowId = rowIdByDefaultId.get(row.id);
+      const weaponRowId = row.target_fighter_default_id && rowIdByDefaultId.get(row.target_fighter_default_id);
+      return accessoryRowId && weaponRowId ? [[accessoryRowId, weaponRowId] as const] : [];
+    }));
     const addedEquipment = new Set(plannedEquipment.map(item => item.equipment_id));
     for (const item of params.default_equipment ?? []) {
       if (addedEquipment.has(item.equipment_id)) continue;
@@ -438,6 +451,7 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
         const insertedEquipment = equipmentRows.length > 0
           ? await tx.insert(fighterEquipment)
               .values(equipmentRows.map(item => ({
+                id: item.id,
                 fighter_id: fighter.id,
                 equipment_id: isCustomId(item.equipment_id) ? null : item.equipment_id,
                 custom_equipment_id: isCustomId(item.equipment_id) ? item.equipment_id.replace('custom_', '') : null,
@@ -459,17 +473,26 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
 
         const effectRows = insertedEquipment.flatMap(item =>
           (item.equipment_id ? fixedEffectsByEquipmentId.get(item.equipment_id) ?? [] : [])
-            .map(effectType => ({ fighterEquipmentId: item.id, effectType }))
+            .map(effectType => ({
+              fighterEquipmentId: item.id,
+              effectType,
+              // An upgrade's target is the weapon the accessory is fitted to
+              targetEquipmentId: (effectType.type_specific_data as { applies_to?: string } | null)?.applies_to === 'equipment'
+                ? fittedWeaponByRowId.get(item.id)
+                : undefined,
+            }))
         );
-        const insertedEffects = await insertEffectsFromTypes(tx, effectRows.map(({ fighterEquipmentId, effectType }) => ({
+        const insertedEffects = await insertEffectsFromTypes(tx, effectRows.map(({ fighterEquipmentId, effectType, targetEquipmentId }) => ({
           effectType,
           fighterId: fighter.id,
           vehicleId: null,
           fighterEquipmentId,
+          targetEquipmentId,
         })));
         const appliedEffects = insertedEffects.map((effect, index) => ({
           ...effect,
           category_name: effectRows[index].effectType.fighter_effect_category?.category_name ?? undefined,
+          target_equipment_id: effectRows[index].targetEquipmentId,
         }));
         // Skills the default gear's effects grant (no query when they grant none)
         const grantedSkills = await grantedSkillNames(tx, appliedEffects);
@@ -494,7 +517,14 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
     // Default gear can grant a subtype, e.g. a type shipping a Dirt bike
     const grantedSubtypes = await syncSubtypeGrants(supabase, fighterId, { granted: appliedEffects });
 
-    let equipmentWithProfiles = insertedEquipment.map(item => {
+    // Accessories fitted to a weapon, shown on the weapon's row
+    const upgradeNamesByTarget = new Map<string, string[]>();
+    for (const effect of appliedEffects) {
+      if (!effect.target_equipment_id) continue;
+      upgradeNamesByTarget.set(effect.target_equipment_id, [...(upgradeNamesByTarget.get(effect.target_equipment_id) ?? []), effect.effect_name]);
+    }
+
+    let equipmentWithProfiles: NonNullable<AddFighterResult['data']>['equipment'] = insertedEquipment.map(item => {
       const details = item.custom_equipment_id
         ? customEquipmentById.get(item.custom_equipment_id)
         : equipmentById.get(item.equipment_id!);
@@ -508,6 +538,7 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
         cost: item.purchase_cost ?? 0,
         weapon_profiles: details?.equipment_type === 'weapon' ? details.weapon_profiles : [],
         is_editable: item.is_editable || false,
+        effect_names: upgradeNamesByTarget.get(item.id),
       };
     });
 

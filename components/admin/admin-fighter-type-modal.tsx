@@ -17,7 +17,7 @@ import { CountLimitsEditor, GangScope, GangScopeSelects, formatGangScope, gangSc
 import { NameListInput } from "@/components/admin/name-list-input";
 import { RemovableChip } from "@/components/admin/removable-chip";
 import { SkillSetSelect } from "@/components/admin/skill-set-select";
-import { CountLimit, FighterTypeGrant } from "@/types/fighter-type";
+import { CountLimit, DefaultEquipmentRow, FighterTypeGrant } from "@/types/fighter-type";
 import { EditionSelect, useEditions } from '@/components/edition-select';
 import { hasAlignment, hasSaveCharacteristic, allowsMultipleSubtypes, hasStartingXp, hasVehicles } from '@/types/edition';
 import { toggleFighterSubtype } from '@/utils/fighter-subtype-picker';
@@ -183,7 +183,7 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
   const [skillAccess, setSkillAccess] = useState<SkillAccess[]>([]);
   const [skillTypeToAdd, setSkillTypeToAdd] = useState('');
 
-  const [selectedEquipment, setSelectedEquipment] = useState<string[]>([]);
+  const [selectedEquipment, setSelectedEquipment] = useState<DefaultEquipmentRow[]>([]);
   const [equipmentListSelections, setEquipmentListSelections] = useState<string[]>([]);
   const [equipmentDiscounts, setEquipmentDiscounts] = useState<FighterTypeEquipmentDiscount[]>([]);
   const [showAdjustedCostDialog, setShowAdjustedCostDialog] = useState(false);
@@ -352,6 +352,22 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
   const filteredSkillTypes = useMemo(() => inEdition(skillTypes, editionId), [skillTypes, editionId]);
 
   const filteredEquipment = useMemo(() => inEdition(equipment, editionId), [equipment, editionId]);
+  const equipmentById = useMemo(() => new Map(equipment.map(item => [item.id, item])), [equipment]);
+
+  // The default weapons an accessory can be fitted to, numbered where the type has two of one
+  const defaultWeaponLabels = useMemo(() => {
+    const weapons = selectedEquipment.flatMap(row => {
+      const item = equipmentById.get(row.equipment_id);
+      return item?.equipment_type === 'weapon' ? [{ id: row.id, name: item.equipment_name }] : [];
+    });
+    const seen = new Map<string, number>();
+    return new Map(weapons.map(({ id, name }) => {
+      const copy = (seen.get(name) ?? 0) + 1;
+      seen.set(name, copy);
+      const copies = weapons.filter(weapon => weapon.name === name).length;
+      return [id, copies > 1 ? `${name} (${copy})` : name];
+    }));
+  }, [selectedEquipment, equipmentById]);
 
   const { data: fighterTypes = [] } = useQuery<FighterType[]>({
     queryKey: ['admin-fighter-types', gangTypeId],
@@ -453,6 +469,18 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
     }
   };
 
+  // An accessory fitted to a removed weapon is left unfitted
+  const removeDefaultEquipment = (isRemoved: (row: DefaultEquipmentRow) => boolean) => {
+    setSelectedEquipment(prev => {
+      const kept = prev.filter(row => !isRemoved(row));
+      const keptIds = new Set(kept.map(row => row.id));
+      return kept.map(row => row.target_fighter_default_id && !keptIds.has(row.target_fighter_default_id)
+        ? { ...row, target_fighter_default_id: null }
+        : row
+      );
+    });
+  };
+
   const handleEditionChange = (newEditionId: string) => {
     setEditionId(newEditionId);
 
@@ -515,7 +543,7 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
     // Pruning against an unloaded list would drop every equipment selection
     if (equipmentLoaded) {
       const equipmentIds = new Set(inEdition(equipment, newEditionId).map(item => item.id));
-      setSelectedEquipment(prev => prev.filter(id => equipmentIds.has(id)));
+      removeDefaultEquipment(row => !equipmentIds.has(row.equipment_id));
       setEquipmentListSelections(prev => prev.filter(id => equipmentIds.has(id)));
       setEquipmentDiscounts(prev => prev.filter(d => equipmentIds.has(d.equipment_id)));
       setEquipmentSelection(prev => Object.fromEntries(
@@ -1255,7 +1283,9 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
             <select
               value=""
               onChange={(e) => {
-                if (e.target.value) setSelectedEquipment([...selectedEquipment, e.target.value]);
+                if (e.target.value) {
+                  setSelectedEquipment([...selectedEquipment, { id: crypto.randomUUID(), equipment_id: e.target.value, target_fighter_default_id: null }]);
+                }
               }}
               className="w-full p-2 border rounded-md"
             >
@@ -1268,19 +1298,44 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
             </select>
 
             <div className="mt-2 flex flex-wrap gap-2">
-              {selectedEquipment.map((equipId, index) => {
-                const item = equipment.find(e => e.id === equipId);
+              {selectedEquipment.map((row) => {
+                const item = equipmentById.get(row.equipment_id);
                 if (!item) return null;
 
                 return (
                   <RemovableChip
-                    key={`${item.id}-${index}`}
-                    label={item.equipment_name}
-                    onRemove={() => setSelectedEquipment(selectedEquipment.filter((_, i) => i !== index))}
+                    key={row.id}
+                    label={defaultWeaponLabels.get(row.id) ?? item.equipment_name}
+                    onRemove={() => removeDefaultEquipment(other => other.id === row.id)}
                   />
                 );
               })}
             </div>
+
+            {/* A hired fighter gets each accessory attached to the weapon picked here */}
+            {selectedEquipment.map((row) => {
+              const item = equipmentById.get(row.equipment_id);
+              if (item?.equipment_category !== 'Weapon Accessories') return null;
+
+              return (
+                <div key={row.id} className="mt-2 flex items-center gap-2">
+                  <span className="text-sm whitespace-nowrap">{item.equipment_name} fitted to</span>
+                  <select
+                    value={row.target_fighter_default_id ?? ''}
+                    onChange={(e) => setSelectedEquipment(selectedEquipment.map(other => other.id === row.id
+                      ? { ...other, target_fighter_default_id: e.target.value || null }
+                      : other
+                    ))}
+                    className="w-full p-2 border rounded-md"
+                  >
+                    <option value="">No weapon</option>
+                    {Array.from(defaultWeaponLabels).map(([id, label]) => (
+                      <option key={id} value={id}>{label}</option>
+                    ))}
+                  </select>
+                </div>
+              );
+            })}
           </div>
 
           <div className="mt-2">
