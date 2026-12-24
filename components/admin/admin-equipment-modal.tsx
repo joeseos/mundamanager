@@ -21,6 +21,7 @@ import { FighterType } from "@/types/fighter";
 import { FighterEffectCategory, FighterEffectType } from "@/types/fighter-effect";
 import { CountLimit, FighterTypeGrant } from "@/types/fighter-type";
 import { isValidTradePoints } from '@/utils/campaigns/resources';
+import { fetchJson } from '@/utils/fetch-json';
 import { formatFighterSubtypeDisplay } from '@/utils/fighterSubtypeDisplay';
 import { getFighterSubtypeSortRank } from "@/utils/fighterSubtypeRank";
 
@@ -134,12 +135,6 @@ const fighterTypeLabel = (ft: FighterType, editionSlug?: string | null) => {
 // A blank edition shows every edition's rows
 const inEdition = <T extends { edition_id?: string | null }>(list: T[], editionId: string) =>
   editionId ? list.filter(item => item.edition_id === editionId) : list;
-
-async function fetchJson(url: string) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Failed to fetch ${url}`);
-  return response.json();
-}
 
 // Stable fallbacks, so memos over the lists don't rerun every render
 const NO_FIGHTER_TYPES: FighterType[] = [];
