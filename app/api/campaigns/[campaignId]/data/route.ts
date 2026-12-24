@@ -47,6 +47,8 @@ interface DataGang {
   territory_count: number;
   territories: DataTerritory[];
   resources: Array<{ resource_id: string; resource_name: string; quantity: number; is_custom: boolean }>;
+  trade_points: number;
+  allegiance: { id: string; name: string; is_custom: boolean } | null;
 }
 
 interface DataBattle {
@@ -116,7 +118,9 @@ function transformGangForData(gang: any): DataGang {
     reputation: gang.reputation,
     territory_count: gang.territory_count,
     territories: (gang.territories ?? []).map((t: any) => transformTerritoryForData(t, true)),
-    resources: gang.resources ?? []
+    resources: gang.resources ?? [],
+    trade_points: gang.trade_points,
+    allegiance: gang.allegiance
   };
 }
 
@@ -310,7 +314,9 @@ export async function GET(request: Request, props: { params: Promise<{ campaignI
         description: campaignBasic.description,
         created_at: campaignBasic.created_at,
         updated_at: campaignBasic.updated_at,
-        note: campaignBasic.note
+        note: campaignBasic.note,
+        current_cycle: campaignBasic.current_cycle,
+        current_phase: campaignBasic.current_phase
       },
       members: membersWithTerritories,
       resources: campaignResources,
