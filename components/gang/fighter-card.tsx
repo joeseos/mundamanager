@@ -182,6 +182,13 @@ const FighterCard = memo(function FighterCard({
         }
       : undefined;
 
+  // The menu trigger sits outside the scaled card content, so its icon gets the same scale in
+  // View Mode to stay in proportion with the card. The trigger wrapper keeps its tap size.
+  const compactIconScaleStyle =
+    isCompactView && compactScale > 0
+      ? { transform: `scale(${compactScale})`, transformOrigin: 'bottom right' }
+      : undefined;
+
   // Measure the card's natural (unscaled) content height so the card view can size each card to
   // its own content — instead of clipping it to a fixed aspect ratio — while still letting shorter
   // cards in the same row stretch to match the tallest (via `items-stretch` in my-fighters.tsx).
@@ -899,11 +906,9 @@ const FighterCard = memo(function FighterCard({
       style={{ WebkitTouchCallout: 'none' }}
       data-fighter-card-menu-trigger
     >
-      {/* The trigger sits outside the scaled card content, so in View Mode shrink the icon by the
-          same scale to keep it in proportion with the card. The wrapper keeps its tap size. */}
       <CgMoreVerticalO
         className="text-muted-foreground/40 fine-hover:text-muted-foreground transition-colors duration-200 text-xl size-7 coarse-pointer:size-8 cursor-pointer"
-        style={compactInnerScaleStyle && { transform: `scale(${compactScale})`, transformOrigin: 'bottom right' }}
+        style={compactIconScaleStyle}
         title="Click to open action menu"
       />
     </div>
