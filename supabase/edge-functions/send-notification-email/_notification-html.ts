@@ -4,7 +4,7 @@
 // The in-app allowlist is _notification-html-allowlist.ts. This file adds the
 // email layout pass on top of it.
 
-import sanitizeHtml from "npm:sanitize-html@2.18.1";
+import sanitizeHtml from "npm:sanitize-html@2.19.0";
 import {
   filterAuthorStyle,
   notificationHtmlSanitizeOptions,
