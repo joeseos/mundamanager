@@ -135,6 +135,12 @@ const fighterTypeLabel = (ft: FighterType, editionSlug?: string | null) => {
 const inEdition = <T extends { edition_id?: string | null }>(list: T[], editionId: string) =>
   editionId ? list.filter(item => item.edition_id === editionId) : list;
 
+async function fetchJson(url: string) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Failed to fetch ${url}`);
+  return response.json();
+}
+
 // Stable fallbacks, so memos over the lists don't rerun every render
 const NO_FIGHTER_TYPES: FighterType[] = [];
 const NO_EFFECT_CATEGORIES: FighterEffectCategory[] = [];
@@ -185,38 +191,23 @@ export function AdminEquipmentModal({ mode, onClose }: AdminEquipmentModalProps)
   // N26 weapons are described with SR/LR/Str/AP/Lethality; N23 with Rng, Acc,
   // Str, AP, D and Am. Only the stats the selected edition uses are offered.
   const usesLethality = hasLethalityStatline(editionSlug);
+  const isVehicleUpgrade = equipmentType === 'vehicle_upgrade';
 
   const { data: categories = [] } = useQuery<EquipmentCategory[]>({
     queryKey: ['admin-equipment-categories'],
-    queryFn: async () => {
-      const response = await fetch('/api/admin/equipment/categories');
-      if (!response.ok) throw new Error('Failed to fetch categories');
-      return response.json();
-    },
-    staleTime: 5 * 60 * 1000,
+    queryFn: () => fetchJson('/api/admin/equipment/categories'),
   });
 
   const { data: equipmentList = [] } = useQuery<EquipmentOption[]>({
     queryKey: ['admin-equipment-list', categoryFilter],
-    queryFn: async () => {
-      const response = await fetch(`/api/admin/equipment?equipment_category=${encodeURIComponent(categoryFilter)}`);
-      if (!response.ok) throw new Error('Failed to fetch equipment');
-      return response.json();
-    },
+    queryFn: () => fetchJson(`/api/admin/equipment?equipment_category=${encodeURIComponent(categoryFilter)}`),
     enabled: !!categoryFilter,
-    staleTime: 5 * 60 * 1000,
   });
 
   const { data: equipmentDetails } = useQuery<EquipmentDetails>({
     queryKey: ['admin-equipment-details', selectedEquipmentId],
-    queryFn: async () => {
-      const response = await fetch(`/api/admin/equipment?id=${selectedEquipmentId}`);
-      if (!response.ok) throw new Error('Failed to fetch equipment details');
-      return response.json();
-    },
+    queryFn: () => fetchJson(`/api/admin/equipment?id=${selectedEquipmentId}`),
     enabled: !!selectedEquipmentId,
-    staleTime: 5 * 60 * 1000,
-    refetchOnWindowFocus: false,
     meta: { errorMessage: 'Failed to load equipment' },
   });
 
@@ -269,114 +260,64 @@ export function AdminEquipmentModal({ mode, onClose }: AdminEquipmentModalProps)
   // Same request and key as the Edit Skill modal
   const { data: allEquipment = [] } = useQuery<EquipmentOption[]>({
     queryKey: ['admin-equipment-slim'],
-    queryFn: async () => {
-      const response = await fetch('/api/admin/equipment?slim=true');
-      if (!response.ok) throw new Error('Failed to fetch equipment');
-      return response.json();
-    },
+    queryFn: () => fetchJson('/api/admin/equipment?slim=true'),
     enabled: needsLists,
-    staleTime: 5 * 60 * 1000,
   });
 
   const { data: weapons = [] } = useQuery<EquipmentOption[]>({
     queryKey: ['admin-weapons'],
-    queryFn: async () => {
-      const response = await fetch('/api/admin/equipment?equipment_type=weapon&slim=true');
-      if (!response.ok) throw new Error('Failed to fetch weapons');
-      return response.json();
-    },
+    queryFn: () => fetchJson('/api/admin/equipment?equipment_type=weapon&slim=true'),
     enabled: needsLists && equipmentType === 'weapon',
-    staleTime: 5 * 60 * 1000,
   });
 
   // Same request and key as the Gang Lineages modal
   const { data: fighterTypes = NO_FIGHTER_TYPES } = useQuery<FighterType[]>({
     queryKey: ['admin-fighter-types'],
-    queryFn: async () => {
-      const response = await fetch('/api/admin/fighter-types');
-      if (!response.ok) throw new Error('Failed to fetch fighter types');
-      return response.json();
-    },
+    queryFn: () => fetchJson('/api/admin/fighter-types'),
     enabled: needsLists,
-    staleTime: 5 * 60 * 1000,
   });
 
   const { data: tradingPostTypes = [] } = useQuery<Array<{ id: string; trading_post_name: string; edition_id?: string | null }>>({
     queryKey: ['admin-trading-post-types'],
-    queryFn: async () => {
-      const response = await fetch('/api/admin/equipment/trading-post-types');
-      if (!response.ok) throw new Error('Failed to fetch trading post types');
-      return response.json();
-    },
+    queryFn: () => fetchJson('/api/admin/equipment/trading-post-types'),
     enabled: needsLists,
-    staleTime: 5 * 60 * 1000,
   });
 
   const { data: effectCategories = NO_EFFECT_CATEGORIES } = useQuery<FighterEffectCategory[]>({
     queryKey: ['admin-fighter-effect-categories'],
-    queryFn: async () => {
-      const response = await fetch('/api/admin/fighter-effects?categories=true');
-      if (!response.ok) throw new Error('Failed to fetch fighter effect categories');
-      return response.json();
-    },
+    queryFn: () => fetchJson('/api/admin/fighter-effects?categories=true'),
     enabled: needsLists,
-    staleTime: 5 * 60 * 1000,
   });
 
   const { data: gangTypes = [] } = useQuery<Array<{ id: string; gang_type: string; edition_id?: string | null }>>({
     queryKey: ['admin-gang-types'],
-    queryFn: async () => {
-      const response = await fetch('/api/admin/gang-types');
-      if (!response.ok) throw new Error('Failed to fetch gang types');
-      return response.json();
-    },
+    queryFn: () => fetchJson('/api/admin/gang-types'),
     enabled: needsLists,
-    staleTime: 5 * 60 * 1000,
   });
 
   const { data: gangOrigins = [] } = useQuery<Array<{ id: string; origin_name: string; edition_id?: string | null }>>({
     queryKey: ['admin-gang-origins'],
-    queryFn: async () => {
-      const response = await fetch('/api/admin/gang-origins');
-      if (!response.ok) throw new Error('Failed to fetch gang origins');
-      return response.json();
-    },
+    queryFn: () => fetchJson('/api/admin/gang-origins'),
     enabled: needsLists,
-    staleTime: 5 * 60 * 1000,
   });
 
   const { data: gangSubtypes = [] } = useQuery<Array<{ id: string; subtype: string; edition_id?: string | null }>>({
     queryKey: ['gang-subtype-types'],
-    queryFn: async () => {
-      const response = await fetch('/api/gang-subtype-types');
-      if (!response.ok) throw new Error('Failed to fetch gang subtypes');
-      return response.json();
-    },
+    queryFn: () => fetchJson('/api/gang-subtype-types'),
     enabled: needsLists,
-    staleTime: 5 * 60 * 1000,
   });
 
   const { data: fighterSubtypes = [] } = useQuery<Array<{ id: string; subtype_name: string; edition_id?: string | null }>>({
     queryKey: ['admin-fighter-subtypes'],
-    queryFn: async () => {
-      const response = await fetch('/api/admin/fighter-subtypes');
-      if (!response.ok) throw new Error('Failed to fetch fighter subtypes');
-      return response.json();
-    },
+    queryFn: () => fetchJson('/api/admin/fighter-subtypes'),
     enabled: needsLists,
-    staleTime: 5 * 60 * 1000,
   });
 
   // Shared by every edition
   const { data: specialisations = [] } = useQuery<Array<{ id: string; specialisation_name: string }>>({
     queryKey: ['admin-fighter-specialisations'],
-    queryFn: async () => {
-      const response = await fetch('/api/admin/fighter-specialisations');
-      if (!response.ok) throw new Error('Failed to fetch fighter specialisations');
-      return response.json();
-    },
+    queryFn: () => fetchJson('/api/admin/fighter-specialisations'),
     enabled: needsLists,
-    staleTime: 5 * 60 * 1000,
   });
 
   const filteredCategories = inEdition(categories, editionId);
@@ -598,6 +539,15 @@ export function AdminEquipmentModal({ mode, onClose }: AdminEquipmentModalProps)
             trading_post_ids: tradingPostIds,
             fighter_type_grants: fighterTypeGrants,
             fighter_effects: fighterEffects,
+            // Hidden for vehicle upgrades. Dropped here rather than when the type is picked, so
+            // picking it by mistake loses nothing.
+            ...(isVehicleUpgrade && {
+              core_equipment: false,
+              grants_equipment: null,
+              gang_costs: [],
+              gang_availabilities: [],
+              fighter_type_grants: [],
+            }),
           }),
         }
       );
@@ -724,17 +674,7 @@ export function AdminEquipmentModal({ mode, onClose }: AdminEquipmentModalProps)
               </label>
               <select
                 value={equipmentType}
-                onChange={(e) => {
-                  setEquipmentType(e.target.value as EquipmentType | '');
-                  // These are hidden for vehicle upgrades, but would still be saved
-                  if (e.target.value === 'vehicle_upgrade') {
-                    setFlags(prev => ({ ...prev, core_equipment: false }));
-                    setGrantsEquipment(null);
-                    setGangCosts([]);
-                    setGangAvailabilities([]);
-                    setFighterTypeGrants([]);
-                  }
-                }}
+                onChange={(e) => setEquipmentType(e.target.value as EquipmentType | '')}
                 className="w-full p-2 border rounded-md"
               >
                 <option value="">Select equipment type</option>
@@ -778,7 +718,7 @@ export function AdminEquipmentModal({ mode, onClose }: AdminEquipmentModalProps)
               </div>
             )}
 
-            {FLAGS.filter(flag => flag.key !== 'core_equipment' || equipmentType !== 'vehicle_upgrade').map((flag) => (
+            {FLAGS.filter(flag => flag.key !== 'core_equipment' || !isVehicleUpgrade).map((flag) => (
               <label key={flag.key} className="flex items-start space-x-2">
                 <Checkbox
                   checked={flags[flag.key]}
@@ -792,7 +732,7 @@ export function AdminEquipmentModal({ mode, onClose }: AdminEquipmentModalProps)
               </label>
             ))}
 
-            {equipmentType !== 'vehicle_upgrade' && (
+            {!isVehicleUpgrade && (
               <>
                 <div className="col-span-3">
                   <label className="block text-sm font-medium text-muted-foreground mb-2">

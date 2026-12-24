@@ -345,14 +345,11 @@ async function saveFighterEffects(supabase: Supabase, equipmentId: string, editi
   const isNew = (effect: FighterEffectType) => effect.id.startsWith('temp-');
 
   const keptIds = effects.filter(effect => !isNew(effect)).map(effect => effect.id);
-  let removed = supabase
+  const stored = supabase
     .from('fighter_effect_types')
     .delete()
     .eq('type_specific_data->>equipment_id', equipmentId);
-  if (keptIds.length > 0) {
-    removed = removed.not('id', 'in', `(${keptIds.join(',')})`);
-  }
-  await removed.throwOnError();
+  await (keptIds.length > 0 ? stored.notIn('id', keptIds) : stored).throwOnError();
 
   for (const effect of effects) {
     const effectRow = {
