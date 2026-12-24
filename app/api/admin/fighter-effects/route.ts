@@ -200,80 +200,25 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Effect name is required' }, { status: 400 });
     }
     
-    // Ensure equipment_id, when there is one, is a properly formatted string
-    let typeSpecificData = null;
-    if (body.type_specific_data) {
-      if (typeof body.type_specific_data === 'object') {
-        // If it's already an object, ensure equipment_id is a string and preserve all other fields
-        typeSpecificData = {
-          ...body.type_specific_data,
-          ...(body.type_specific_data.equipment_id !== undefined && { equipment_id: String(body.type_specific_data.equipment_id) })
-        };
-      } else if (typeof body.type_specific_data === 'string') {
-        // If it's a string, try to parse it as JSON
-        try {
-          const parsed = JSON.parse(body.type_specific_data);
-          typeSpecificData = {
-            ...parsed,
-            ...(parsed.equipment_id !== undefined && { equipment_id: String(parsed.equipment_id) })
-          };
-        } catch (e) {
-          console.error('Error parsing type_specific_data as JSON:', e);
-          return NextResponse.json({ error: 'Invalid JSON in type_specific_data' }, { status: 400 });
-        }
-      }
-    }
-    
     // Create fighter effect type
-    try {
-      const { data, error } = await supabase
-        .from('fighter_effect_types')
-        .insert({
-          effect_name: body.effect_name,
-          fighter_effect_category_id: body.fighter_effect_category_id || null,
-          type_specific_data: typeSpecificData,
-          sort_order: body.sort_order ?? null,
-          edition_id: body.edition_id || null
-        })
-        .select()
-        .single();
+    const { data, error } = await supabase
+      .from('fighter_effect_types')
+      .insert({
+        effect_name: body.effect_name,
+        fighter_effect_category_id: body.fighter_effect_category_id || null,
+        type_specific_data: body.type_specific_data ?? null,
+        sort_order: body.sort_order ?? null,
+        edition_id: body.edition_id || null
+      })
+      .select()
+      .single();
 
-      if (error) {
-        console.error('Error creating fighter effect:', error);
-
-        // Try alternative approach if there's a JSON error
-        if (error.message.includes('invalid input syntax for type json')) {
-          // Try using JSON.stringify and direct DB parameter approach
-          const { data: altData, error: altError } = await supabase
-            .from('fighter_effect_types')
-            .insert({
-              effect_name: body.effect_name,
-              fighter_effect_category_id: body.fighter_effect_category_id || null,
-              type_specific_data: JSON.stringify(typeSpecificData),
-              sort_order: body.sort_order ?? null,
-              edition_id: body.edition_id || null
-            })
-            .select()
-            .single();
-          
-          if (altError) {
-            console.error('Alternative approach also failed:', altError);
-            return NextResponse.json({ error: altError.message }, { status: 500 });
-          }
-          
-          return NextResponse.json(altData);
-        }
-        
-        return NextResponse.json({ error: error.message }, { status: 500 });
-      }
-      
-      return NextResponse.json(data);
-    } catch (insertError) {
-      console.error('Exception during insert operation:', insertError);
-      return NextResponse.json({ 
-        error: insertError instanceof Error ? insertError.message : 'Error during insert operation' 
-      }, { status: 500 });
+    if (error) {
+      console.error('Error creating fighter effect:', error);
+      return NextResponse.json({ error: error.message }, { status: 500 });
     }
+
+    return NextResponse.json(data);
   } catch (error: any) {
     console.error('Error in POST handler:', error);
     return NextResponse.json({ 
@@ -306,24 +251,13 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: 'Effect name is required' }, { status: 400 });
     }
 
-    // Prepare type_specific_data if provided
-    let typeSpecificData = body.type_specific_data;
-    if (typeSpecificData && typeof typeSpecificData === 'string') {
-      try {
-        typeSpecificData = JSON.parse(typeSpecificData);
-      } catch (e) {
-        console.error('Error parsing type_specific_data:', e);
-        return NextResponse.json({ error: 'Invalid JSON in type_specific_data' }, { status: 400 });
-      }
-    }
-
     // Update fighter effect type
     const { data, error } = await supabase
       .from('fighter_effect_types')
       .update({
         effect_name: body.effect_name,
         fighter_effect_category_id: body.fighter_effect_category_id || null,
-        ...(typeSpecificData !== undefined && { type_specific_data: typeSpecificData }),
+        ...(body.type_specific_data !== undefined && { type_specific_data: body.type_specific_data }),
         ...(body.sort_order !== undefined && { sort_order: body.sort_order ?? null }),
         ...(body.edition_id !== undefined && { edition_id: body.edition_id || null })
       })
