@@ -93,6 +93,8 @@ export function AdminSkillModal({ mode, onClose }: AdminSkillModalProps) {
     enabled: !!selectedSkillId,
     // Every pick loads the row again: the save replaces every field, so an old copy would undo newer changes
     gcTime: 0,
+    // A refetch on reconnect would overwrite unsaved edits
+    staleTime: Infinity,
     meta: { errorMessage: 'Failed to load skill' },
   });
 
@@ -168,8 +170,8 @@ export function AdminSkillModal({ mode, onClose }: AdminSkillModalProps) {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['admin-skill-types'] }),
         queryClient.invalidateQueries({ queryKey: ['admin-skills'] }),
-        // A deleted skill can't be loaded again
-        method !== 'DELETE' && queryClient.invalidateQueries({ queryKey: ['admin-skill-details'] }),
+        // Only after saving the skill: its new effects now have real ids
+        method === 'PATCH' && url.startsWith('/api/admin/skills') && queryClient.invalidateQueries({ queryKey: ['admin-skill-details'] }),
       ]);
       return result;
     } catch (error) {
