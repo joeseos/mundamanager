@@ -172,7 +172,7 @@ export default function CampaignTriumphs({
     members.forEach(member => {
       member.gangs?.forEach(gang => {
         // Gangs that haven't accepted the invite aren't in the campaign yet
-        if (gang.status !== 'PENDING' && !map.has(gang.id)) {
+        if (gang.status === 'ACCEPTED' && !map.has(gang.id)) {
           map.set(gang.id, {
             id: gang.id,
             name: gang.name,
