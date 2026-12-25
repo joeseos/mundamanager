@@ -61,6 +61,7 @@ export interface WargearItem {
   wargear_name: string;
   cost: number;
   is_master_crafted?: boolean;
+  sort_order?: number | null;
 }
 
 export interface WeaponProps {
@@ -72,6 +73,7 @@ export interface WeaponProps {
   is_master_crafted?: boolean;
   effect_names?: string[]; // Names of effects that target this weapon
   equipment_category?: string; // Equipment category for the weapon
+  sort_order?: number | null;
 }
 
 export interface Skill {

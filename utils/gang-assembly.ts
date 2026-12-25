@@ -490,6 +490,7 @@ function fighterAssembler(bundle: GangFightersBundle, options?: GetGangFightersL
         equipment_category: (item.equipment as any)?.equipment_category || (item.custom_equipment as any)?.equipment_category || 'unknown',
         purchase_cost: item.purchase_cost || 0,
         is_master_crafted: item.is_master_crafted || false,
+        sort_order: item.sort_order ?? null,
         weapon_profiles: weaponProfiles,
         effect_names: effect_names.length > 0 ? effect_names : undefined
       };
@@ -592,7 +593,8 @@ function fighterAssembler(bundle: GangFightersBundle, options?: GetGangFightersL
         weapon_profiles: item.weapon_profiles || [],
         is_master_crafted: item.is_master_crafted || false,
         equipment_category: item.equipment_category || undefined,
-        effect_names: item.effect_names
+        effect_names: item.effect_names,
+        sort_order: item.sort_order
       }));
 
     const wargear: WargearItem[] = processedEquipment
@@ -602,7 +604,8 @@ function fighterAssembler(bundle: GangFightersBundle, options?: GetGangFightersL
         wargear_id: item.equipment_id || item.custom_equipment_id || '',
         wargear_name: item.equipment_name,
         cost: item.purchase_cost || 0,
-        is_master_crafted: item.is_master_crafted || false
+        is_master_crafted: item.is_master_crafted || false,
+        sort_order: item.sort_order
       }));
 
     // Get fighter type info from the join

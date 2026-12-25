@@ -25,6 +25,7 @@ import { decodeHtmlEntities, isHtmlEffectivelyEmpty } from "@/utils/htmlCleanUp"
 import { resolveGangImageUrl, UNKNOWN_GANG_IMAGE_URL } from "@/types/gang";
 import { detailGangTypeLabel } from "@/utils/gang-type-label";
 import { formatOwnerDisplay, isPrintInactive } from "@/utils/fighter-status";
+import { byEquipmentOrder } from "@/utils/equipment-order";
 
 const ROSTER_FIGHTER_NOTE_MAX_CHARS = 110;
 
@@ -547,9 +548,7 @@ export default function PrintGang({ gang }: PrintGangProps) {
                   fighter.wargear && fighter.wargear.length > 0
                     ? fighter.wargear
                         .slice()
-                        .sort((a, b) =>
-                          a.wargear_name.localeCompare(b.wargear_name),
-                        )
+                        .sort(byEquipmentOrder((w) => w.wargear_name))
                         .map((w) => w.wargear_name)
                         .join(", ")
                     : "";

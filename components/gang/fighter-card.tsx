@@ -23,6 +23,7 @@ import { dragSurfaceProps } from '@/hooks/use-dnd-sensors';
 import { GangViewMode, isCompactGangViewMode } from './ViewModeDropdown';
 import { CgMoreVerticalO } from "react-icons/cg";
 import { formatOwnerDisplay, isCardInactive, ownerStatusCollapsesCard } from '@/utils/fighter-status';
+import { byEquipmentOrder } from '@/utils/equipment-order';
 
 const COMPACT_SCALE_PERCENT = {
   '4-card': 32,
@@ -771,7 +772,7 @@ const FighterCard = memo(function FighterCard({
                   {Object.entries(
                     wargear
                       .slice() // avoid mutating original array
-                      .sort((a, b) => a.wargear_name.localeCompare(b.wargear_name))
+                      .sort(byEquipmentOrder(item => item.wargear_name))
                       .reduce<Record<string, number>>((acc, item) => {
                         acc[item.wargear_name] = (acc[item.wargear_name] || 0) + 1;
                         return acc;

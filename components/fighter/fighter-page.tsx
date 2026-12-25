@@ -245,6 +245,7 @@ const transformFighterData = (fighterData: any, gangFighters: any[]): FighterPag
       fighter_skill_id: item.fighter_skill_id ?? null,
       granted_by_equipment_id: item.granted_by_equipment_id ?? null,
       granted_by_skill_name: item.granted_by_skill_name,
+      sort_order: item.sort_order,
       beast_cost_breakdown: isBeastEquipment ? {
         base: item.purchase_cost,
         advancements: advancementsBeastCost,

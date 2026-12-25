@@ -229,7 +229,8 @@ export async function copyFighter(params: CopyFighterParams): Promise<CopyFighte
           is_master_crafted,
           is_editable,
           vehicle_id,
-          fighter_skill_id
+          fighter_skill_id,
+          sort_order
         ),
         fighter_skills(
           id,
@@ -613,6 +614,7 @@ export async function copyFighter(params: CopyFighterParams): Promise<CopyFighte
             is_master_crafted: eq.is_master_crafted || false,
             is_editable: eq.is_editable || false,
             fighter_skill_id: mappedSkillId,
+            sort_order: eq.sort_order,
             gang_id: params.target_gang_id,
             user_id: gang.user_id
           })
@@ -842,7 +844,7 @@ export async function copyFighter(params: CopyFighterParams): Promise<CopyFighte
           .from('fighters')
           .select(`
             *,
-            fighter_equipment(id, equipment_id, custom_equipment_id, purchase_cost, original_cost, is_master_crafted, is_editable, fighter_skill_id),
+            fighter_equipment(id, equipment_id, custom_equipment_id, purchase_cost, original_cost, is_master_crafted, is_editable, fighter_skill_id, sort_order),
             fighter_skills(id, skill_id, custom_skill_id, credits_increase, xp_cost, is_advance, fighter_effect_id, fighter_effect:fighter_effects!fighter_skills_fighter_effect_id_fkey(fighter_equipment_id)),
             fighter_effects(
               id, effect_name, fighter_effect_type_id, type_specific_data,
@@ -955,6 +957,7 @@ export async function copyFighter(params: CopyFighterParams): Promise<CopyFighte
                 is_master_crafted: eq.is_master_crafted || false,
                 is_editable: eq.is_editable || false,
                 fighter_skill_id: mappedSkillId,
+                sort_order: eq.sort_order,
                 gang_id: params.target_gang_id,
                 user_id: gang.user_id
               })

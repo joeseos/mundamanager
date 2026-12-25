@@ -639,6 +639,7 @@ const EQUIPMENT_QUERY = {
     cost_resource: true,
     fighter_skill_id: true,
     granted_by_equipment_id: true,
+    sort_order: true,
   },
   with: {
     equipment: {
