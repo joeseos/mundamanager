@@ -79,6 +79,7 @@ export const TAGS = {
   campaignAllegiances: (id: string) => `campaign-allegiances-${id}`,
   campaignResources: (id: string) => `campaign-resources-${id}`,
   campaignCustomTriumphs: (id: string) => `campaign-custom-triumphs-${id}`,
+  campaignOoaCounts: (id: string) => `campaign-ooa-counts-${id}`,
   campaignMap: (id: string) => `campaign-map-${id}`,
   campaignCaptives: (id: string) => `campaign-captives-${id}`,
   campaignTrades: (id: string) => `campaign-trades-${id}`,
@@ -229,6 +230,11 @@ export const invalidateCampaignCustomTriumphs = (campaignId: string) => {
   bust(TAGS.campaignCustomTriumphs(campaignId));
 };
 
+/** One of the campaign's OOA records was added, edited or deleted by hand. */
+export const invalidateCampaignOoaCounts = (campaignId: string) => {
+  bust(TAGS.campaignOoaCounts(campaignId));
+};
+
 /** The map or its objects changed. */
 export const invalidateCampaignMap = (campaignId: string) => {
   bust(TAGS.campaignMap(campaignId));
@@ -261,6 +267,7 @@ export const invalidateCampaignAll = (campaignId: string) => {
   bust(TAGS.campaignAllegiances(campaignId));
   bust(TAGS.campaignResources(campaignId));
   bust(TAGS.campaignCustomTriumphs(campaignId));
+  bust(TAGS.campaignOoaCounts(campaignId));
   bust(TAGS.campaignMap(campaignId));
   bust(TAGS.campaignCaptives(campaignId));
   bust(TAGS.campaignTrades(campaignId));

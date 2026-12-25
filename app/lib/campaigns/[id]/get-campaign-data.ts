@@ -4,7 +4,7 @@ import { cache } from 'react';
 import { and, count, eq, isNotNull } from 'drizzle-orm';
 
 import { getAppDb } from '@/utils/db/client';
-import { campaignTerritories } from '@/utils/db/schema';
+import { campaignTerritories, fighterOoaRecords } from '@/utils/db/schema';
 import type { CampaignAllegiance } from '@/utils/campaigns/allegiances';
 import { getWinnerIds, getClaimerGangId, parseParticipants } from '@/utils/battle-winners';
 import type { CampaignResource } from '@/utils/campaigns/resources';
@@ -706,34 +706,53 @@ async function _getCampaignCaptives(campaignId: string) {
   return [...byHoldingGang.values()].sort((a, b) => a.gangName.localeCompare(b.gangName));
 }
 
-async function _getCampaignOoaCounts(gangIds: string[]) {
+async function _getCampaignOoaCounts(campaignId: string, gangIds: string[]) {
   if (gangIds.length === 0) return [];
 
-  const fighters = await getAppDb().query.fighters.findMany({
-    columns: { gang_id: true, kills: true },
-    // Fighters without kills add nothing to the sum.
-    where: (fighter, { and, gt, inArray }) => and(inArray(fighter.gang_id, gangIds), gt(fighter.kills, 0)),
-  });
+  const db = getAppDb();
+  const [fighters, sufferedCounts] = await Promise.all([
+    db.query.fighters.findMany({
+      columns: { gang_id: true, kills: true },
+      // Fighters without kills add nothing to the sum.
+      where: (fighter, { and, gt, inArray }) => and(inArray(fighter.gang_id, gangIds), gt(fighter.kills, 0)),
+    }),
+    db
+      .select({ gang_id: fighterOoaRecords.injured_gang_id, count: count() })
+      .from(fighterOoaRecords)
+      .where(and(
+        eq(fighterOoaRecords.campaign_id, campaignId),
+        eq(fighterOoaRecords.event_type, 'out_of_action'),
+        isNotNull(fighterOoaRecords.injured_gang_id)
+      ))
+      .groupBy(fighterOoaRecords.injured_gang_id),
+  ]);
 
-  return Object.entries(groupBy(fighters, 'gang_id'))
-    .map(([gang_id, list]) => ({ gang_id, ooa_count: sumFighterKills(list) }));
+  const fightersByGang = groupBy(fighters, 'gang_id');
+  const sufferedByGang = new Map(sufferedCounts.map((s) => [s.gang_id, s.count]));
+  return gangIds.map((gang_id) => ({
+    gang_id,
+    ooa_count: sumFighterKills(fightersByGang[gang_id] ?? []),
+    ooa_suffered: sufferedByGang.get(gang_id) ?? 0,
+  }));
 }
 
 /**
- * Get each gang's "OOA caused" for a campaign (Slaughterer triumph): the sum
+ * Get each gang's OOA counts for the campaign's triumphs. "OOA caused" is the sum
  * of its fighters' kills, the same number the gang page shows
- * (getGangFighterStats). One query covers all the campaign's gangs.
+ * (getGangFighterStats). "OOA suffered" counts this campaign's OOA records that
+ * name the gang's fighter as the target; a record without a target counts for nobody.
  */
 export const getCampaignOoaCounts = async (campaignId: string) => {
   const gangIds = await getCampaignGangIds(campaignId);
   return unstable_cache(
     async () => {
-      return _getCampaignOoaCounts(gangIds);
+      return _getCampaignOoaCounts(campaignId, gangIds);
     },
-    [`campaign-ooa-counts-v2-${campaignId}`],
+    [`campaign-ooa-counts-v3-${campaignId}`],
     {
       tags: [
         TAGS.campaignMembers(campaignId),
+        TAGS.campaignOoaCounts(campaignId),
         // The gang page's stats use the same tag, so both refresh together.
         ...gangIds.map(gangId => TAGS.gangRoster(gangId))
       ],
