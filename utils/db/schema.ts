@@ -435,7 +435,7 @@ export const weaponProfiles = pgTable('weapon_profiles', {
   traits: text('traits'),
   id: uuid('id').defaultRandom().primaryKey(),
   weapon_group_id: uuid('weapon_group_id'),
-  sort_order: numeric('sort_order', { mode: 'number' }),
+  sort_order: integer('sort_order'),
   lethality: text('lethality'),
 });
 
@@ -476,7 +476,7 @@ export const customWeaponProfiles = pgTable('custom_weapon_profiles', {
   traits: text('traits'),
   id: uuid('id').defaultRandom().primaryKey(),
   weapon_group_id: uuid('weapon_group_id'),
-  sort_order: numeric('sort_order', { mode: 'number' }),
+  sort_order: integer('sort_order'),
   user_id: uuid('user_id'),
   lethality: text('lethality'),
 });
@@ -559,7 +559,7 @@ export const fighterEffects = pgTable('fighter_effects', {
   fighter_equipment_id: uuid('fighter_equipment_id'),
   target_equipment_id: uuid('target_equipment_id'),
   fighter_skill_id: uuid('fighter_skill_id'),
-  sort_order: numeric('sort_order', { mode: 'number' }),
+  sort_order: integer('sort_order'),
 });
 
 export const fighterEffectTypes = pgTable('fighter_effect_types', {
@@ -569,7 +569,7 @@ export const fighterEffectTypes = pgTable('fighter_effect_types', {
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
   fighter_effect_category_id: uuid('fighter_effect_category_id'),
   type_specific_data: json('type_specific_data'),
-  sort_order: numeric('sort_order', { mode: 'number' }),
+  sort_order: integer('sort_order'),
   edition_id: uuid('edition_id').notNull(),
 });
 
