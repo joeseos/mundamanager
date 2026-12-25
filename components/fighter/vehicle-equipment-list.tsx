@@ -22,6 +22,9 @@ import { Equipment } from '@/types/equipment';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
+import { useReorderEquipment } from '@/hooks/use-reorder-equipment';
+import { byEquipmentOrder } from '@/utils/equipment-order';
+import { SortableEquipmentRows } from '@/components/fighter/sortable-equipment-rows';
 
 interface VehicleEquipmentListProps {
   fighterId: string;
@@ -29,6 +32,7 @@ interface VehicleEquipmentListProps {
   gangCredits: number;
   fighterCredits: number;
   onEquipmentUpdate: (updatedEquipment: VehicleEquipment[], newFighterCredits: number, newGangCredits: number) => void;
+  onEquipmentReorder: (reorder: (equipment: VehicleEquipment[]) => VehicleEquipment[]) => void;
   equipment?: VehicleEquipment[];
   onAddEquipment: () => void;
   userPermissions: UserPermissions;
@@ -496,6 +500,7 @@ export function VehicleEquipmentList({
   gangCredits, 
   fighterCredits, 
   onEquipmentUpdate,
+  onEquipmentReorder,
   equipment = [],
   onAddEquipment,
   userPermissions,
@@ -712,7 +717,14 @@ export function VehicleEquipmentList({
     }
   };
 
-  const sortedEquipment = [...equipment].sort((a, b) => a.equipment_name.localeCompare(b.equipment_name));
+  const { handleReorder, hasUnsavedItem } = useReorderEquipment({
+    fighterId,
+    gangId,
+    equipment,
+    onEquipmentReorder
+  });
+
+  const sortedEquipment = [...equipment].sort(byEquipmentOrder(item => item.equipment_name));
 
   // Hardpoints derivation — extracted to component scope for access in Fit modal and actions
   const hardpoints = (vehicleEffects?.['hardpoint'] || []) as Array<{
@@ -841,6 +853,15 @@ export function VehicleEquipmentList({
           </Button>
         }
         items={listItems}
+        renderRows={(renderRow) => (
+          <SortableEquipmentRows
+            items={listItems}
+            canReorder={userPermissions.canEdit && !hasUnsavedItem}
+            onReorder={handleReorder}
+          >
+            {renderRow}
+          </SortableEquipmentRows>
+        )}
         columns={[
           {
             key: 'equipment_name',

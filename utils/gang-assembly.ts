@@ -544,7 +544,8 @@ function fighterAssembler(bundle: GangFightersBundle, options?: GetGangFightersL
           equipment_type: equipmentType || 'unknown',
           equipment_category: item.equipment?.equipment_category || item.custom_equipment?.equipment_category || 'unknown',
           purchase_cost: item.purchase_cost || 0,
-          weapon_profiles: weaponProfiles
+          weapon_profiles: weaponProfiles,
+          sort_order: item.sort_order
         };
       });
 
@@ -803,7 +804,8 @@ export function assembleGangVehicles(bundle: GangFightersBundle): any[] {
         equipment_type: equipmentType || 'unknown',
         equipment_category: (item.equipment as any)?.equipment_category || (item.custom_equipment as any)?.equipment_category || 'unknown',
         cost: item.purchase_cost || 0,
-        weapon_profiles: weaponProfiles
+        weapon_profiles: weaponProfiles,
+        sort_order: item.sort_order
       };
     });
 

@@ -647,6 +647,7 @@ export async function copyFighter(params: CopyFighterParams): Promise<CopyFighte
             original_cost: eq.original_cost,
             is_master_crafted: eq.is_master_crafted || false,
             is_editable: eq.is_editable || false,
+            sort_order: eq.sort_order,
             gang_id: params.target_gang_id,
             user_id: gang.user_id
           })

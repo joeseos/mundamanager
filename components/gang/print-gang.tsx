@@ -618,7 +618,7 @@ export default function PrintGang({ gang }: PrintGangProps) {
                               (item.equipment_type === 'vehicle_upgrade' || item.equipment_type === 'wargear')
                           )
                           .slice()
-                          .sort((a, b) => (a.equipment_name || '').localeCompare(b.equipment_name || ''))
+                          .sort(byEquipmentOrder(item => item.equipment_name || ''))
                           .reduce<Record<string, number>>((acc, item) => {
                             const name = item.equipment_name || '';
                             acc[name] = (acc[name] || 0) + 1;
@@ -844,6 +844,7 @@ export default function PrintGang({ gang }: PrintGangProps) {
                                   is_master_crafted: (profile as any).is_master_crafted || !!weapon.master_crafted || !!weapon.is_master_crafted
                                 })) || [],
                                 cost: weapon.cost,
+                                sort_order: weapon.sort_order,
                                 ...(hpData && {
                                   hardpoint_location: (hpData.location && String(hpData.location).trim()) || 'Unknown',
                                   hardpoint_arcs: Array.isArray(hpData.arcs) ? hpData.arcs as string[] : undefined,

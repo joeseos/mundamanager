@@ -4,10 +4,6 @@ import dynamic from 'next/dynamic';
 import React, { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { useMutation } from '@tanstack/react-query';
-import { DragDropProvider, type DragEndEvent, type DragOverEvent } from '@dnd-kit/react';
-import { useSortable } from '@dnd-kit/react/sortable';
-import { arrayMove } from '@dnd-kit/helpers';
-import { directionBiased } from '@dnd-kit/collision';
 import Modal from '@/components/ui/modal';
 import { Equipment } from '@/types/equipment';
 import { UserPermissions } from '@/types/user-permissions';
@@ -18,7 +14,7 @@ import { parseTradePointsCost } from '@/utils/campaigns/resources';
 import { Button } from "@/components/ui/button";
 import { MdCurrencyExchange } from 'react-icons/md';
 import { FaBox } from 'react-icons/fa';
-import { LuGripVertical, LuTrash2, LuSquarePen } from 'react-icons/lu';
+import { LuTrash2, LuSquarePen } from 'react-icons/lu';
 import { MdOutlineRemoveCircleOutline  } from 'react-icons/md';
 import { TbCornerLeftUp } from 'react-icons/tb';
 import { SellConfirmModal } from '@/components/equipment/sell-confirm-modal';
@@ -29,10 +25,9 @@ import { applyWeaponModifiers } from '@/utils/effect-modifiers';
 import { FighterLoadout } from '@/types/equipment';
 import { Badge } from '@/components/ui/badge';
 import { setActiveLoadout } from '@/app/actions/loadouts';
-import { reorderFighterEquipment } from '@/app/actions/reorder-fighter-equipment';
 import { byEquipmentOrder } from '@/utils/equipment-order';
-import { rankListModifiers } from '@/components/ui/sortable-rank-list';
-import { dndSensorsDistance } from '@/hooks/use-dnd-sensors';
+import { useReorderEquipment } from '@/hooks/use-reorder-equipment';
+import { SortableEquipmentRows } from '@/components/fighter/sortable-equipment-rows';
 import { EquipmentTooltipTrigger } from '@/components/equipment/equipment-tooltip';
 import { Tooltip } from '@/components/ui/tooltip';
 import { getTooltipAttribute } from '@/components/ui/tooltip-renderers';
@@ -88,96 +83,13 @@ function renderExoticBeastCostTooltip({ content, activeAnchor }: { content: Reac
   );
 }
 
-// One item with its effect and attachment rows, which move along with it
-function SortableEquipment({ id, index, name, canReorder, disabled, children }: {
-  id: string;
-  index: number;
-  name: string;
-  /** Shows the drag handle */
-  canReorder: boolean;
-  /** Holds dragging for now, with the handle still shown */
-  disabled: boolean;
-  children: (dragHandle: React.ReactNode) => React.ReactNode;
-}) {
-  const { ref, handleRef } = useSortable({
-    id,
-    index,
-    disabled: !canReorder || disabled,
-    collisionDetector: directionBiased,
-  });
-
-  return (
-    <tbody
-      ref={ref}
-      // Lifted out of the table while dragged, so it lays out its own columns. Styled by dnd-kit's
-      // attribute because a class would be copied to the placeholder left in the table.
-      className="data-dnd-dragging:table data-dnd-dragging:bg-card data-dnd-dragging:shadow-md data-dnd-dragging:[&>tr>td:first-child]:w-[75%]"
-    >
-      {children(canReorder && (
-        <span
-          ref={handleRef}
-          className="-m-2 shrink-0 cursor-grab touch-none p-2 text-muted-foreground"
-          aria-label={`Drag to reorder ${name}`}
-        >
-          <LuGripVertical className="h-4 w-4" />
-        </span>
-      ))}
-    </tbody>
-  );
-}
-
-// One type of equipment, which its items are reordered within
-function SortableEquipmentGroup({ items, onReorder, renderItem }: {
-  items: Equipment[];
-  onReorder: (ids: string[]) => void;
-  renderItem: (item: Equipment, index: number) => React.ReactNode;
-}) {
-  // The live order during a drag. Also in a ref so handleDragEnd reads the last move even if
-  // its render hasn't committed yet.
-  const [dragIds, setDragIds] = useState<string[] | null>(null);
-  const dragIdsRef = React.useRef<string[] | null>(null);
-  const itemIds = items.map(item => item.fighter_equipment_id);
-  const orderedItems = dragIds
-    ? [...items].sort((a, b) => dragIds.indexOf(a.fighter_equipment_id) - dragIds.indexOf(b.fighter_equipment_id))
-    : items;
-
-  // As in DraggableFighters: the library's own sorting flips the order back and forth when
-  // items differ in height (dnd-kit#1950), so the dragged item takes the target's slot here.
-  const handleDragOver = (event: DragOverEvent) => {
-    event.preventDefault();
-    const { source, target } = event.operation;
-    if (!source || !target || source.id === target.id) return;
-
-    const ids = dragIdsRef.current ?? itemIds;
-    dragIdsRef.current = arrayMove(ids, ids.indexOf(String(source.id)), ids.indexOf(String(target.id)));
-    setDragIds(dragIdsRef.current);
-  };
-
-  const handleDragEnd = (event: DragEndEvent) => {
-    const ids = dragIdsRef.current;
-    dragIdsRef.current = null;
-    setDragIds(null);
-    if (!event.canceled && ids?.some((id, index) => id !== itemIds[index])) onReorder(ids);
-  };
-
-  return (
-    <DragDropProvider
-      sensors={dndSensorsDistance}
-      modifiers={rankListModifiers}
-      onDragOver={handleDragOver}
-      onDragEnd={handleDragEnd}
-    >
-      {orderedItems.map(renderItem)}
-    </DragDropProvider>
-  );
-}
-
 interface WeaponListProps {
   fighterId: string;
   gangId: string;
   gangCredits: number;
   fighterCredits: number;
   onEquipmentUpdate: (updatedEquipment: Equipment[], newFighterCredits: number, newGangCredits: number, deletedEffects?: string[]) => void;
+  onEquipmentReorder: (reorder: (equipment: Equipment[]) => Equipment[]) => void;
   equipment?: Equipment[];
   onAddEquipment: () => void;
   userPermissions: UserPermissions;
@@ -198,6 +110,7 @@ export function WeaponList({
   gangCredits,
   fighterCredits,
   onEquipmentUpdate,
+  onEquipmentReorder,
   equipment = [],
   onAddEquipment,
   userPermissions,
@@ -467,40 +380,12 @@ export function WeaponList({
     .map(type => ({ type, items: sortedParentEquipment.filter(item => item.equipment_type === type) }))
     .filter(group => group.items.length > 0);
 
-  const canReorder = userPermissions.canEdit && equipmentGroups.some(group => group.items.length > 1);
-  // An item being bought has a temp- id until the server answers, which can't be saved in an order
-  const hasUnsavedItem = equipment.some(item => item.fighter_equipment_id.startsWith('temp-'));
-
-  const reorderMutation = useMutation({
-    mutationFn: async ({ ids }: { ids: string[]; previousEquipment: Equipment[] }) => {
-      const result = await reorderFighterEquipment({ fighter_id: fighterId, gang_id: gangId, equipment_ids: ids });
-      if (!result.success) throw new Error(result.error || 'Failed to save the equipment order');
-    },
-    onError: (error, { previousEquipment }) => {
-      // Only the order goes back: an item may have been bought or sold meanwhile
-      const previousOrder = new Map(previousEquipment.map(item => [item.fighter_equipment_id, item.sort_order]));
-      onEquipmentUpdate(
-        equipment.map(item => ({ ...item, sort_order: previousOrder.get(item.fighter_equipment_id) })),
-        fighterCredits,
-        gangCredits
-      );
-      toast.error(error.message);
-    }
+  const { handleReorder, hasUnsavedItem } = useReorderEquipment({
+    fighterId,
+    gangId,
+    equipment,
+    onEquipmentReorder
   });
-
-  const handleReorder = (ids: string[]) => {
-    onEquipmentUpdate(
-      equipment.map(item => {
-        const index = ids.indexOf(item.fighter_equipment_id);
-        return index === -1 ? item : { ...item, sort_order: index };
-      }),
-      fighterCredits,
-      gangCredits
-    );
-    // dnd-kit runs drag handlers inside a React transition that its drop animation waits for.
-    // Saving after it returns keeps the row from freezing until the server answers.
-    queueMicrotask(() => reorderMutation.mutate({ ids, previousEquipment: equipment }));
-  };
 
   // Handle opening upgrade modal and fetching effect types
   const handleOpenUpgradeModal = async (item: Equipment) => {
@@ -797,7 +682,7 @@ export function WeaponList({
     setActiveLoadoutMutation.mutate(loadoutId);
   };
 
-  const renderRow = (item: Equipment, isChild: boolean = false, dragHandle?: React.ReactNode) => {
+  const renderRow = (item: Equipment, isChild: boolean = false, dragProps?: React.ComponentPropsWithRef<'tr'>) => {
     // Check if this equipment is in the active loadout (or if no loadout is active)
     const isInActiveLoadout = isEquipmentInActiveLoadout(item.fighter_equipment_id, loadouts, activeLoadoutId);
     // Apply muted styling if a loadout is active and this equipment is not in it
@@ -807,11 +692,11 @@ export function WeaponList({
     return (
       <tr
         key={item.fighter_equipment_id || `${item.equipment_id}-${item.equipment_name}`}
+        {...dragProps}
         className={isChild ? "border-b bg-muted/20" : "border-b"}
       >
-        <td className="px-1 py-1">
+        <td className="px-1 py-1 w-[75%]">
           <div className="flex items-center gap-1">
-            {dragHandle}
             <EquipmentTooltipTrigger item={item} className="block w-full" editionSlug={editionSlug}>
               <>
                 {isChild && <span className="text-muted-foreground mr-1" style={{ position: 'relative', top: '-4px' }}><TbCornerLeftUp className="inline" /></span>}
@@ -984,29 +869,6 @@ export function WeaponList({
     });
   };
 
-  // Helper to render a parent item, its effects (if any), and its children
-  const renderItemWithChildren = (item: Equipment, index: number) => {
-    const children = equipmentTree.get(item.fighter_equipment_id) || [];
-    return (
-      <SortableEquipment
-        key={item.fighter_equipment_id}
-        id={item.fighter_equipment_id}
-        index={index}
-        name={item.equipment_name}
-        canReorder={canReorder}
-        disabled={hasUnsavedItem}
-      >
-        {(dragHandle) => (
-          <>
-            {renderRow(item, false, dragHandle)}
-            {renderEffectRows(item)}
-            {children.map(child => renderRow(child, true))}
-          </>
-        )}
-      </SortableEquipment>
-    );
-  };
-
   return (
     <>
       <div className="mt-4">
@@ -1087,7 +949,25 @@ export function WeaponList({
                     </tr>
                   </tbody>
                 )}
-                <SortableEquipmentGroup items={items} onReorder={handleReorder} renderItem={renderItemWithChildren} />
+                <SortableEquipmentRows
+                  items={items}
+                  canReorder={userPermissions.canEdit && !hasUnsavedItem}
+                  // An attached weapon is placed too, as the fighter card lists it on its own
+                  onReorder={(ids) => handleReorder(ids.flatMap(id => [
+                    id,
+                    ...(equipmentTree.get(id) ?? [])
+                      .filter(child => child.equipment_type === type)
+                      .map(child => child.fighter_equipment_id)
+                  ]))}
+                >
+                  {(item, _index, dragProps) => (
+                    <>
+                      {renderRow(item, false, dragProps)}
+                      {renderEffectRows(item)}
+                      {equipmentTree.get(item.fighter_equipment_id)?.map(child => renderRow(child, true))}
+                    </>
+                  )}
+                </SortableEquipmentRows>
               </React.Fragment>
             ))}
           </table>

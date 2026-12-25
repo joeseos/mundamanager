@@ -1,6 +1,6 @@
 'use server'
 
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import { invalidateFighter } from '@/utils/cache-tags';
 import { createClient } from '@/utils/supabase/server';
 import { getAuthenticatedUser } from '@/utils/auth';
@@ -10,7 +10,7 @@ import { fighterEquipment } from '@/utils/db/schema';
 interface ReorderFighterEquipmentParams {
   fighter_id: string;
   gang_id: string;
-  /** fighter_equipment ids in their new order */
+  /** fighter_equipment ids in their new order, the fighter's own or its vehicle's */
   equipment_ids: string[];
 }
 
@@ -26,10 +26,7 @@ export async function reorderFighterEquipment(
       tx
         .update(fighterEquipment)
         .set({ sort_order: sql`array_position(${sql.param(params.equipment_ids)}::uuid[], ${fighterEquipment.id}) - 1` })
-        .where(and(
-          eq(fighterEquipment.fighter_id, params.fighter_id),
-          inArray(fighterEquipment.id, params.equipment_ids)
-        ))
+        .where(inArray(fighterEquipment.id, params.equipment_ids))
         .returning({ id: fighterEquipment.id })
     );
     if (updated.length === 0) {

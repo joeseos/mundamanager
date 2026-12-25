@@ -251,6 +251,7 @@ const FighterCard = memo(function FighterCard({
             is_master_crafted: (profile as any).is_master_crafted || !!weapon.master_crafted || !!weapon.is_master_crafted
           })) || [],
           cost: weapon.cost,
+          sort_order: weapon.sort_order,
           ...(hpData && {
             hardpoint_location: (hpData.location && String(hpData.location).trim()) || 'Loc. unknown',
             hardpoint_arcs: Array.isArray(hpData.arcs) ? hpData.arcs as string[] : undefined,
@@ -706,7 +707,7 @@ const FighterCard = memo(function FighterCard({
                       {Object.entries(
                         vehicleUpgrades
                           .slice()
-                          .sort((a, b) => (a.equipment_name || '').localeCompare(b.equipment_name || ''))
+                          .sort(byEquipmentOrder(item => item.equipment_name || ''))
                           .reduce<Record<string, number>>((acc, item) => {
                             const name = item.equipment_name || '';
                             acc[name] = (acc[name] || 0) + 1;
