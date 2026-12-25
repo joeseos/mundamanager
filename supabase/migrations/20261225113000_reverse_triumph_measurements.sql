@@ -1,6 +1,6 @@
--- Reverse measurements for custom campaign triumphs: most OOA suffered, most losses,
--- and the lowest battles fought, territories, rating, wealth and reputation. The keys
--- are listed in utils/campaigns/triumph-measurements.ts too.
+-- Reverse measurements for custom campaign triumphs: most losses, and the
+-- lowest OOA caused, battles fought, territories, rating, wealth and reputation. The
+-- keys are listed in utils/campaigns/triumph-measurements.ts too.
 --
 -- DEPLOY ORDER: apply before deploying the code; it offers the new keys.
 
@@ -16,7 +16,7 @@ ALTER TABLE public.campaign_custom_triumphs
     'victories',
     'losses',
     'ooa_caused',
-    'ooa_suffered',
+    'least_ooa_caused',
     'rating',
     'lowest_rating',
     'wealth',
