@@ -69,12 +69,7 @@ export default function FighterLoadoutsModal({
     const parentEquipment = filteredEquipment.filter(item => !parentIdOf(item));
     const childEquipment = filteredEquipment.filter(item => parentIdOf(item));
     
-    // Sort parent equipment: core equipment first, then by name
-    const sortedParentEquipment = [...parentEquipment].sort((a, b) => {
-      if (a.core_equipment && !b.core_equipment) return -1;
-      if (!a.core_equipment && b.core_equipment) return 1;
-      return a.equipment_name.localeCompare(b.equipment_name);
-    });
+    const sortedParentEquipment = [...parentEquipment].sort((a, b) => a.equipment_name.localeCompare(b.equipment_name));
     
     // Build a tree structure: map parent equipment IDs to their child equipment
     const equipmentTree = new Map<string, Equipment[]>();

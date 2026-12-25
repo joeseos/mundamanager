@@ -712,12 +712,7 @@ export function VehicleEquipmentList({
     }
   };
 
-  // Sort equipment: core equipment first, then by name
-  const sortedEquipment = [...equipment].sort((a, b) => {
-    if (a.core_equipment && !b.core_equipment) return -1;
-    if (!a.core_equipment && b.core_equipment) return 1;
-    return a.equipment_name.localeCompare(b.equipment_name);
-  });
+  const sortedEquipment = [...equipment].sort((a, b) => a.equipment_name.localeCompare(b.equipment_name));
 
   // Hardpoints derivation — extracted to component scope for access in Fit modal and actions
   const hardpoints = (vehicleEffects?.['hardpoint'] || []) as Array<{
