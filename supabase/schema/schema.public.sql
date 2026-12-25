@@ -4873,7 +4873,7 @@ CREATE TABLE public.campaign_custom_triumphs (
     created_by uuid DEFAULT auth.uid(),
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone,
-    CONSTRAINT campaign_custom_triumphs_measurement_check CHECK ((measurement = ANY (ARRAY['territories'::text, 'battles_fought'::text, 'victories'::text, 'ooa_caused'::text, 'rating'::text, 'wealth'::text, 'reputation'::text, 'allegiance_victories'::text]))),
+    CONSTRAINT campaign_custom_triumphs_measurement_check CHECK ((measurement = ANY (ARRAY['territories'::text, 'least_territories'::text, 'battles_fought'::text, 'least_battles_fought'::text, 'victories'::text, 'losses'::text, 'ooa_caused'::text, 'least_ooa_caused'::text, 'rating'::text, 'lowest_rating'::text, 'wealth'::text, 'lowest_wealth'::text, 'reputation'::text, 'lowest_reputation'::text, 'allegiance_victories'::text]))),
     CONSTRAINT campaign_custom_triumphs_triumph_length CHECK (((char_length(btrim(triumph)) >= 1) AND (char_length(btrim(triumph)) <= 100)))
 );
 
@@ -5940,7 +5940,8 @@ CREATE TABLE public.fighter_defaults (
     skill_id uuid,
     updated_at timestamp with time zone,
     custom_fighter_type_id uuid,
-    custom_equipment_id uuid
+    custom_equipment_id uuid,
+    target_fighter_default_id uuid
 );
 
 
@@ -6046,7 +6047,8 @@ CREATE TABLE public.fighter_equipment (
     is_editable boolean DEFAULT false,
     granted_by_equipment_id uuid,
     cost_resource jsonb,
-    fighter_skill_id uuid
+    fighter_skill_id uuid,
+    sort_order integer
 );
 
 
@@ -9578,6 +9580,13 @@ CREATE INDEX fighter_defaults_skill_id_idx ON public.fighter_defaults USING btre
 
 
 --
+-- Name: fighter_defaults_target_fighter_default_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX fighter_defaults_target_fighter_default_id_idx ON public.fighter_defaults USING btree (target_fighter_default_id) WHERE (target_fighter_default_id IS NOT NULL);
+
+
+--
 -- Name: fighter_effect_modifiers_user_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -12438,6 +12447,14 @@ ALTER TABLE ONLY public.fighter_defaults
 
 ALTER TABLE ONLY public.fighter_defaults
     ADD CONSTRAINT fighter_defaults_skill_id_fkey FOREIGN KEY (skill_id) REFERENCES public.skills(id);
+
+
+--
+-- Name: fighter_defaults fighter_defaults_target_fighter_default_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fighter_defaults
+    ADD CONSTRAINT fighter_defaults_target_fighter_default_id_fkey FOREIGN KEY (target_fighter_default_id) REFERENCES public.fighter_defaults(id) ON DELETE SET NULL;
 
 
 --
