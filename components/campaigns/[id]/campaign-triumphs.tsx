@@ -64,7 +64,6 @@ interface TriumphTerritory {
 interface GangOoaCount {
   gang_id: string;
   ooa_count: number;
-  ooa_suffered: number;
 }
 
 interface CampaignTriumphsProps {
@@ -251,7 +250,6 @@ export default function CampaignTriumphs({
       victories,
       losses,
       ooa_caused: new Map(ooaCounts.map(c => [c.gang_id, c.ooa_count])),
-      ooa_suffered: new Map(ooaCounts.map(c => [c.gang_id, c.ooa_suffered])),
       rating: new Map(gangs.map(g => [g.id, g.rating])),
       wealth: new Map(gangs.map(g => [g.id, g.wealth])),
       reputation: new Map(gangs.map(g => [g.id, g.reputation])),

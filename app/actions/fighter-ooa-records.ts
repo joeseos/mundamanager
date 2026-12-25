@@ -2,7 +2,6 @@
 
 import { createClient } from "@/utils/supabase/server";
 import { getAuthenticatedUser } from '@/utils/auth';
-import { invalidateCampaignOoaCounts } from '@/utils/cache-tags';
 import type { FighterOoaRecord } from '@/types/fighter-ooa-record';
 
 // Re-exported for existing call sites; the canonical definitions live in a
@@ -251,8 +250,6 @@ export async function createFighterOoaRecord(params: {
 
     if (error) throw error;
 
-    if (data.campaign_id) invalidateCampaignOoaCounts(data.campaign_id);
-
     return { success: true, data: data as FighterOoaRecord };
   } catch (error) {
     console.error('Error creating fighter OOA record:', error);
@@ -315,8 +312,6 @@ export async function updateFighterOoaRecord(params: {
 
     if (error) throw error;
 
-    if (data.campaign_id) invalidateCampaignOoaCounts(data.campaign_id);
-
     return { success: true, data: data as FighterOoaRecord };
   } catch (error) {
     console.error('Error updating fighter OOA record:', error);
@@ -345,12 +340,11 @@ export async function deleteFighterOoaRecord(
       .from('fighter_ooa_records')
       .delete()
       .eq('id', recordId)
-      .select('campaign_id');
+      .select('id');
 
     if (error) throw error;
     // RLS filters a DELETE the user may not make down to zero rows, without an error.
     if (!data?.length) throw new Error('Record not found or you do not have permission to delete it');
-    if (data[0].campaign_id) invalidateCampaignOoaCounts(data[0].campaign_id);
 
     return { success: true };
   } catch (error) {

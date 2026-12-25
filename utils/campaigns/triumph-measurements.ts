@@ -5,7 +5,7 @@
  */
 export const TRIUMPH_MEASUREMENTS = [
   { key: 'ooa_caused', label: 'Most OOA caused', valueLabel: 'OOA', value: 'ooa_caused', order: 'highest' },
-  { key: 'ooa_suffered', label: 'Most OOA suffered', valueLabel: 'OOA', value: 'ooa_suffered', order: 'highest' },
+  { key: 'least_ooa_caused', label: 'Least OOA caused', valueLabel: 'OOA', value: 'ooa_caused', order: 'lowest' },
   { key: 'victories', label: 'Most victories', valueLabel: 'Victories', value: 'victories', order: 'highest' },
   { key: 'losses', label: 'Most losses', valueLabel: 'Losses', value: 'losses', order: 'highest' },
   { key: 'battles_fought', label: 'Most battles fought', valueLabel: 'Battles', value: 'battles_fought', order: 'highest' },

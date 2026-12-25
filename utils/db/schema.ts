@@ -898,28 +898,6 @@ export const campaignResources = pgTable('campaign_resources', {
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
 });
 
-export const fighterOoaRecords = pgTable('fighter_ooa_records', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-  causing_fighter_id: uuid('causing_fighter_id'),
-  causing_gang_id: uuid('causing_gang_id'),
-  causing_fighter_name: text('causing_fighter_name'),
-  causing_fighter_gang_name: text('causing_fighter_gang_name'),
-  injured_fighter_id: uuid('injured_fighter_id'),
-  injured_gang_id: uuid('injured_gang_id'),
-  injured_fighter_name: text('injured_fighter_name'),
-  injured_gang_name: text('injured_gang_name'),
-  event_type: text('event_type').$type<'out_of_action' | 'vehicle_wrecked'>().notNull(),
-  vehicle_type: text('vehicle_type'),
-  vehicle_name: text('vehicle_name'),
-  campaign_id: uuid('campaign_id'),
-  user_id: uuid('user_id').default(sql`auth.uid()`),
-  injured_fighter_type: text('injured_fighter_type'),
-  causing_fighter_type: text('causing_fighter_type'),
-  causing_fighter_subtypes: json('causing_fighter_subtypes').default([]).notNull(),
-  injured_fighter_subtypes: json('injured_fighter_subtypes').default([]).notNull(),
-});
-
 export const campaignCustomTriumphs = pgTable('campaign_custom_triumphs', {
   id: uuid('id').defaultRandom().primaryKey(),
   campaign_id: uuid('campaign_id').notNull(),

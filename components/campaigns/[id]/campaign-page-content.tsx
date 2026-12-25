@@ -151,7 +151,7 @@ interface CampaignPageContentProps {
       created_at: string;
       updated_at: string | null;
     }[];
-    ooaCounts?: { gang_id: string; ooa_count: number; ooa_suffered: number }[];
+    ooaCounts?: { gang_id: string; ooa_count: number }[];
     customTriumphs: CampaignCustomTriumph[];
     captives?: Array<{
       gangId: string;
