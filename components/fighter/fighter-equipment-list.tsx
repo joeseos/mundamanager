@@ -696,14 +696,12 @@ export function WeaponList({
         className={isChild ? "border-b bg-muted/20" : "border-b"}
       >
         <td className="px-1 py-1 w-[75%]">
-          <div className="flex items-center gap-1">
-            <EquipmentTooltipTrigger item={item} className="block w-full" editionSlug={editionSlug}>
-              <>
-                {isChild && <span className="text-muted-foreground mr-1" style={{ position: 'relative', top: '-4px' }}><TbCornerLeftUp className="inline" /></span>}
-                <span className={`${isChild ? "text-sm" : ""} ${mutedClass}`}>{item.equipment_name}</span>
-              </>
-            </EquipmentTooltipTrigger>
-          </div>
+          <EquipmentTooltipTrigger item={item} className="block w-full" editionSlug={editionSlug}>
+            <>
+              {isChild && <span className="text-muted-foreground mr-1" style={{ position: 'relative', top: '-4px' }}><TbCornerLeftUp className="inline" /></span>}
+              <span className={`${isChild ? "text-sm" : ""} ${mutedClass}`}>{item.equipment_name}</span>
+            </>
+          </EquipmentTooltipTrigger>
         </td>
         <td className="px-1 py-1 text-right">
           <div className="flex items-center justify-end gap-1">

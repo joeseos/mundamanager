@@ -490,7 +490,7 @@ function fighterAssembler(bundle: GangFightersBundle, options?: GetGangFightersL
         equipment_category: (item.equipment as any)?.equipment_category || (item.custom_equipment as any)?.equipment_category || 'unknown',
         purchase_cost: item.purchase_cost || 0,
         is_master_crafted: item.is_master_crafted || false,
-        sort_order: item.sort_order ?? null,
+        sort_order: item.sort_order,
         weapon_profiles: weaponProfiles,
         effect_names: effect_names.length > 0 ? effect_names : undefined
       };
