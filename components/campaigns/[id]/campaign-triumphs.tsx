@@ -9,13 +9,14 @@ import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { Input } from '@/components/ui/input';
 import Modal from '@/components/ui/modal';
-import type { Battle, BattleParticipant } from '@/types/campaign';
-import { getWinnerIds } from '@/utils/battle-winners';
+import { isPlayedBattle, type Battle } from '@/types/campaign';
+import { getWinnerIds, parseParticipants } from '@/utils/battle-winners';
 import { compactGangTypeLabel } from '@/utils/gang-type-label';
 import {
   TRIUMPH_MEASUREMENTS,
   getTriumphMeasurement,
   type CampaignCustomTriumph,
+  type GangTriumphValue,
   type TriumphMeasurement,
 } from '@/utils/campaigns/triumph-measurements';
 import {
@@ -42,6 +43,7 @@ interface TriumphMember {
     gang_type?: string;
     parent_gang_type_name?: string | null;
     gang_colour: string;
+    status?: string | null;
     rating?: number;
     wealth?: number;
     reputation?: number;
@@ -62,6 +64,7 @@ interface TriumphTerritory {
 interface GangOoaCount {
   gang_id: string;
   ooa_count: number;
+  ooa_suffered: number;
 }
 
 interface CampaignTriumphsProps {
@@ -109,15 +112,6 @@ interface RankedAllegianceEntry {
   rank: number;
 }
 
-function parseBattleParticipants(battle: Battle): BattleParticipant[] {
-  let participants = battle.participants;
-  if (participants && typeof participants === 'string') {
-    try { participants = JSON.parse(participants); } catch { participants = []; }
-  }
-  if (participants && Array.isArray(participants)) return participants;
-  return [];
-}
-
 function applyCompetitionRanking(
   sorted: Array<{ gangId: string; gangName: string; gangType: string; gangColour: string; playerId: string; playerName: string; value: number }>,
 ): RankedEntry[] {
@@ -131,21 +125,31 @@ function applyCompetitionRanking(
 }
 
 /**
- * Ranks per-gang values for a leaderboard. Only gangs currently in the
+ * Ranks the campaign's gangs by a per-gang value. Only gangs currently in the
  * campaign are ranked: gangs that left or were deleted can't win a triumph.
+ * A gang without a value has 0, which leads a 'lowest' ranking but never a
+ * 'highest' one. While every gang is on 0 there is nothing to rank.
  */
-function rankGangValues(
-  values: Iterable<readonly [string, number]>,
+function rankGangs(
+  values: Map<string, number>,
   gangMap: Map<string, GangInfo>,
+  order: 'highest' | 'lowest',
 ): RankedEntry[] {
-  const sorted = Array.from(values)
-    .flatMap(([gangId, value]) => {
-      const info = gangMap.get(gangId);
-      if (!info || value <= 0) return [];
-      return [{ gangId, gangName: info.name, gangType: info.type, gangColour: info.colour, playerId: info.playerId, playerName: info.playerName, value }];
-    })
-    .sort((a, b) => b.value - a.value);
-  return applyCompetitionRanking(sorted);
+  const entries = Array.from(gangMap.values(), info => ({
+    gangId: info.id,
+    gangName: info.name,
+    gangType: info.type,
+    gangColour: info.colour,
+    playerId: info.playerId,
+    playerName: info.playerName,
+    value: values.get(info.id) ?? 0,
+  }));
+  if (entries.every(e => e.value === 0)) return [];
+  return applyCompetitionRanking(
+    order === 'lowest'
+      ? entries.sort((a, b) => a.value - b.value)
+      : entries.filter(e => e.value > 0).sort((a, b) => b.value - a.value)
+  );
 }
 
 export default function CampaignTriumphs({
@@ -168,7 +172,8 @@ export default function CampaignTriumphs({
     const map = new Map<string, GangInfo>();
     members.forEach(member => {
       member.gangs?.forEach(gang => {
-        if (!map.has(gang.id)) {
+        // Gangs that haven't accepted the invite aren't in the campaign yet
+        if (gang.status !== 'PENDING' && !map.has(gang.id)) {
           map.set(gang.id, {
             id: gang.id,
             name: gang.name,
@@ -215,77 +220,52 @@ export default function CampaignTriumphs({
     return ranked;
   }, [battles, gangMap]);
 
-  const topByTerritories = useMemo(() => {
-    const counts = new Map<string, number>();
+  const gangValues = useMemo((): Record<GangTriumphValue, Map<string, number>> => {
+    const territoryCounts = new Map<string, number>();
+    const battlesFought = new Map<string, number>();
+    const victories = new Map<string, number>();
+    const losses = new Map<string, number>();
+    const addOne = (counts: Map<string, number>, gangId: string) =>
+      counts.set(gangId, (counts.get(gangId) || 0) + 1);
+
     territories.forEach(t => {
-      if (!t.gang_id) return;
-      counts.set(t.gang_id, (counts.get(t.gang_id) || 0) + 1);
+      if (t.gang_id) addOne(territoryCounts, t.gang_id);
     });
-    return rankGangValues(counts, gangMap);
-  }, [territories, gangMap]);
-
-  const topByBattlesFought = useMemo(() => {
-    const counts = new Map<string, number>();
-    battles.forEach(battle => {
-      const participants = parseBattleParticipants(battle);
-      participants.forEach(p => {
+    // Challenges are battles rows too, but nobody has fought them yet
+    battles.filter(isPlayedBattle).forEach(battle => {
+      const winnerIds = getWinnerIds(battle);
+      parseParticipants(battle.participants).forEach(p => {
         if (!p.gang_id) return;
-        counts.set(p.gang_id, (counts.get(p.gang_id) || 0) + 1);
+        addOne(battlesFought, p.gang_id);
+        // With no winner the battle is a draw: nobody lost it
+        if (winnerIds.length > 0 && !winnerIds.includes(p.gang_id)) addOne(losses, p.gang_id);
       });
-    });
-    return rankGangValues(counts, gangMap);
-  }, [battles, gangMap]);
-
-  const topByVictories = useMemo(() => {
-    const counts = new Map<string, number>();
-    battles.forEach(battle => {
       // Each flagged winner gets one victory per battle.
-      getWinnerIds(battle).forEach((winnerId) => {
-        counts.set(winnerId, (counts.get(winnerId) || 0) + 1);
-      });
+      winnerIds.forEach(winnerId => addOne(victories, winnerId));
     });
-    return rankGangValues(counts, gangMap);
-  }, [battles, gangMap]);
 
-  const topByOoa = useMemo(
-    () => rankGangValues(ooaCounts.map(c => [c.gang_id, c.ooa_count] as const), gangMap),
-    [ooaCounts, gangMap]
-  );
-
-  const topByWealth = useMemo(
-    () => rankGangValues(Array.from(gangMap.values(), g => [g.id, g.wealth] as const), gangMap),
-    [gangMap]
-  );
-
-  const topByReputation = useMemo(
-    () => rankGangValues(Array.from(gangMap.values(), g => [g.id, g.reputation] as const), gangMap),
-    [gangMap]
-  );
-
-  const topByRating = useMemo(
-    () => rankGangValues(Array.from(gangMap.values(), g => [g.id, g.rating] as const), gangMap),
-    [gangMap]
-  );
-
-  const gangRankings: Record<Exclude<TriumphMeasurement, 'allegiance_victories'>, RankedEntry[]> = {
-    territories: topByTerritories,
-    battles_fought: topByBattlesFought,
-    victories: topByVictories,
-    ooa_caused: topByOoa,
-    rating: topByRating,
-    wealth: topByWealth,
-    reputation: topByReputation,
-  };
+    const gangs = Array.from(gangMap.values());
+    return {
+      territories: territoryCounts,
+      battles_fought: battlesFought,
+      victories,
+      losses,
+      ooa_caused: new Map(ooaCounts.map(c => [c.gang_id, c.ooa_count])),
+      ooa_suffered: new Map(ooaCounts.map(c => [c.gang_id, c.ooa_suffered])),
+      rating: new Map(gangs.map(g => [g.id, g.rating])),
+      wealth: new Map(gangs.map(g => [g.id, g.wealth])),
+      reputation: new Map(gangs.map(g => [g.id, g.reputation])),
+    };
+  }, [territories, battles, ooaCounts, gangMap]);
 
   /** The standings table for a measurement, or null while nobody scores */
   const renderStandings = (measurement: TriumphMeasurement) => {
-    if (measurement === 'allegiance_victories') {
+    const { value, order, valueLabel } = getTriumphMeasurement(measurement);
+    if (value === 'allegiance_victories') {
       return victoriesByAllegiance.length > 0 ? <AllegianceTable rows={victoriesByAllegiance} /> : null;
     }
-    const entries = gangRankings[measurement];
-    return entries.length > 0
-      ? <RankedTable entries={entries} valueLabel={getTriumphMeasurement(measurement).valueLabel} />
-      : null;
+    const entries = rankGangs(gangValues[value], gangMap, order);
+    return entries.length > 0 ? <RankedTable entries={entries} valueLabel={valueLabel} /> : null;
   };
 
   const handleSaved = (saved: CampaignCustomTriumph) => {
