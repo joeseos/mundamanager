@@ -25,6 +25,7 @@ import { decodeHtmlEntities, isHtmlEffectivelyEmpty } from "@/utils/htmlCleanUp"
 import { resolveGangImageUrl, UNKNOWN_GANG_IMAGE_URL } from "@/types/gang";
 import { detailGangTypeLabel } from "@/utils/gang-type-label";
 import { formatOwnerDisplay, isPrintInactive } from "@/utils/fighter-status";
+import { byEquipmentOrder } from "@/utils/equipment-order";
 
 const ROSTER_FIGHTER_NOTE_MAX_CHARS = 110;
 
@@ -547,9 +548,7 @@ export default function PrintGang({ gang }: PrintGangProps) {
                   fighter.wargear && fighter.wargear.length > 0
                     ? fighter.wargear
                         .slice()
-                        .sort((a, b) =>
-                          a.wargear_name.localeCompare(b.wargear_name),
-                        )
+                        .sort(byEquipmentOrder((w) => w.wargear_name))
                         .map((w) => w.wargear_name)
                         .join(", ")
                     : "";
@@ -619,7 +618,7 @@ export default function PrintGang({ gang }: PrintGangProps) {
                               (item.equipment_type === 'vehicle_upgrade' || item.equipment_type === 'wargear')
                           )
                           .slice()
-                          .sort((a, b) => (a.equipment_name || '').localeCompare(b.equipment_name || ''))
+                          .sort(byEquipmentOrder(item => item.equipment_name || ''))
                           .reduce<Record<string, number>>((acc, item) => {
                             const name = item.equipment_name || '';
                             acc[name] = (acc[name] || 0) + 1;
@@ -845,6 +844,7 @@ export default function PrintGang({ gang }: PrintGangProps) {
                                   is_master_crafted: (profile as any).is_master_crafted || !!weapon.master_crafted || !!weapon.is_master_crafted
                                 })) || [],
                                 cost: weapon.cost,
+                                sort_order: weapon.sort_order,
                                 ...(hpData && {
                                   hardpoint_location: (hpData.location && String(hpData.location).trim()) || 'Unknown',
                                   hardpoint_arcs: Array.isArray(hpData.arcs) ? hpData.arcs as string[] : undefined,

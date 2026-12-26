@@ -46,6 +46,8 @@ export interface ListProps<T = any> {
   sortBy?: (a: T, b: T) => number;
   headerActions?: React.ReactNode;
   rowClassName?: (item: T) => string;
+  /** Renders the rows in the caller's own `<tbody>`s, e.g. to make them draggable. */
+  renderRows?: (renderRow: (item: T, index: number, rowProps?: React.ComponentPropsWithRef<'tr'>) => React.ReactNode) => React.ReactNode;
 }
 
 export function List<T = any>({
@@ -65,7 +67,8 @@ export function List<T = any>({
   isLoading = false,
   sortBy,
   headerActions,
-  rowClassName
+  rowClassName,
+  renderRows
 }: ListProps<T>) {
   // Sort items if sortBy function is provided
   const sortedItems = sortBy ? [...items].sort(sortBy) : items;
@@ -93,6 +96,41 @@ export function List<T = any>({
     }
     return String(value);
   };
+
+  const renderRow = (item: T, index: number, rowProps?: React.ComponentPropsWithRef<'tr'>) => (
+    <tr key={index} {...rowProps} className={`border-t ${rowClassName?.(item) || ''}`}>
+      {columns.map((column) => (
+        <td 
+          key={column.key}
+          className={`px-1 py-1 ${getAlignmentClass(column.align)} ${column.cellClassName || ''}`}
+          style={column.width ? { width: column.width } : undefined}
+        >
+          {renderCellContent(column, item, index)}
+        </td>
+      ))}
+      {actions.length > 0 && (
+        <td className="px-1 py-1">
+          <div className="flex justify-end gap-1">
+            {actions
+              .filter((action) => !action.visible || action.visible(item))
+              .map((action, actionIndex) => (
+              <Button
+                key={actionIndex}
+                variant={action.variant || 'destructive'}
+                size={action.size || 'sm'}
+                onClick={() => action.onClick(item)}
+                disabled={action.disabled ? action.disabled(item) : false}
+                className={`text-xs px-1.5 h-6 ${action.className || ''}`}
+                title={action.title}
+              >
+                {action.icon || action.label}
+              </Button>
+            ))}
+          </div>
+        </td>
+      )}
+    </tr>
+  );
 
   // cn so a caller's own spacing overrides mt-6 instead of losing to it
   return (
@@ -139,6 +177,7 @@ export function List<T = any>({
                 </tr>
               </thead>
             )}
+            {renderRows?.(renderRow)}
             <tbody>
               {sortedItems.length === 0 && !footer ? (
                 <tr>
@@ -150,39 +189,7 @@ export function List<T = any>({
                   </td>
                 </tr>
               ) : (
-                sortedItems.map((item, index) => (
-                  <tr key={index} className={`border-t ${rowClassName?.(item) || ''}`}>
-                    {columns.map((column) => (
-                      <td 
-                        key={column.key}
-                        className={`px-1 py-1 ${getAlignmentClass(column.align)} ${column.cellClassName || ''}`}
-                      >
-                        {renderCellContent(column, item, index)}
-                      </td>
-                    ))}
-                    {actions.length > 0 && (
-                      <td className="px-1 py-1">
-                        <div className="flex justify-end gap-1">
-                          {actions
-                            .filter((action) => !action.visible || action.visible(item))
-                            .map((action, actionIndex) => (
-                            <Button
-                              key={actionIndex}
-                              variant={action.variant || 'destructive'}
-                              size={action.size || 'sm'}
-                              onClick={() => action.onClick(item)}
-                              disabled={action.disabled ? action.disabled(item) : false}
-                              className={`text-xs px-1.5 h-6 ${action.className || ''}`}
-                              title={action.title}
-                            >
-                              {action.icon || action.label}
-                            </Button>
-                          ))}
-                        </div>
-                      </td>
-                    )}
-                  </tr>
-                ))
+                !renderRows && sortedItems.map((item, index) => renderRow(item, index))
               )}
               {footer && (
                 <tr className={sortedItems.length > 0 ? 'border-t' : undefined}>

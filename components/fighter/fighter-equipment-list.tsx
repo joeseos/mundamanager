@@ -25,6 +25,9 @@ import { applyWeaponModifiers } from '@/utils/effect-modifiers';
 import { FighterLoadout } from '@/types/equipment';
 import { Badge } from '@/components/ui/badge';
 import { setActiveLoadout } from '@/app/actions/loadouts';
+import { byEquipmentOrder } from '@/utils/equipment-order';
+import { useReorderEquipment } from '@/hooks/use-reorder-equipment';
+import { SortableEquipmentRows } from '@/components/fighter/sortable-equipment-rows';
 import { EquipmentTooltipTrigger } from '@/components/equipment/equipment-tooltip';
 import { Tooltip } from '@/components/ui/tooltip';
 import { getTooltipAttribute } from '@/components/ui/tooltip-renderers';
@@ -86,6 +89,7 @@ interface WeaponListProps {
   gangCredits: number;
   fighterCredits: number;
   onEquipmentUpdate: (updatedEquipment: Equipment[], newFighterCredits: number, newGangCredits: number, deletedEffects?: string[]) => void;
+  onEquipmentReorder: (reorder: (equipment: Equipment[]) => Equipment[]) => void;
   equipment?: Equipment[];
   onAddEquipment: () => void;
   userPermissions: UserPermissions;
@@ -106,6 +110,7 @@ export function WeaponList({
   gangCredits,
   fighterCredits,
   onEquipmentUpdate,
+  onEquipmentReorder,
   equipment = [],
   onAddEquipment,
   userPermissions,
@@ -353,12 +358,7 @@ export function WeaponList({
   const parentEquipment = equipment.filter(item => !parentIdOf(item));
   const childEquipment = equipment.filter(item => parentIdOf(item));
 
-  // Sort parent equipment: core equipment first, then by name
-  const sortedParentEquipment = [...parentEquipment].sort((a, b) => {
-    if (a.core_equipment && !b.core_equipment) return -1;
-    if (!a.core_equipment && b.core_equipment) return 1;
-    return a.equipment_name.localeCompare(b.equipment_name);
-  });
+  const sortedParentEquipment = [...parentEquipment].sort(byEquipmentOrder(item => item.equipment_name));
 
   // Build a tree structure: map parent equipment IDs to their child equipment
   const equipmentTree = new Map<string, Equipment[]>();
@@ -375,10 +375,17 @@ export function WeaponList({
     children.sort((a, b) => a.equipment_name.localeCompare(b.equipment_name));
   });
 
-  // Filter parent equipment by type
-  const weapons = sortedParentEquipment.filter(item => item.equipment_type === 'weapon');
-  const wargear = sortedParentEquipment.filter(item => item.equipment_type === 'wargear');
-  const vehicleUpgrades = sortedParentEquipment.filter(item => item.equipment_type === 'vehicle_upgrade');
+  // Listed by type, and reordered within it
+  const equipmentGroups = (['weapon', 'vehicle_upgrade', 'wargear'] as const)
+    .map(type => ({ type, items: sortedParentEquipment.filter(item => item.equipment_type === type) }))
+    .filter(group => group.items.length > 0);
+
+  const { handleReorder, hasUnsavedItem } = useReorderEquipment({
+    fighterId,
+    gangId,
+    equipment,
+    onEquipmentReorder
+  });
 
   // Handle opening upgrade modal and fetching effect types
   const handleOpenUpgradeModal = async (item: Equipment) => {
@@ -675,7 +682,7 @@ export function WeaponList({
     setActiveLoadoutMutation.mutate(loadoutId);
   };
 
-  const renderRow = (item: Equipment, isChild: boolean = false) => {
+  const renderRow = (item: Equipment, isChild: boolean = false, dragProps?: React.ComponentPropsWithRef<'tr'>) => {
     // Check if this equipment is in the active loadout (or if no loadout is active)
     const isInActiveLoadout = isEquipmentInActiveLoadout(item.fighter_equipment_id, loadouts, activeLoadoutId);
     // Apply muted styling if a loadout is active and this equipment is not in it
@@ -685,9 +692,10 @@ export function WeaponList({
     return (
       <tr
         key={item.fighter_equipment_id || `${item.equipment_id}-${item.equipment_name}`}
+        {...dragProps}
         className={isChild ? "border-b bg-muted/20" : "border-b"}
       >
-        <td className="px-1 py-1">
+        <td className="px-1 py-1 w-[75%]">
           <EquipmentTooltipTrigger item={item} className="block w-full" editionSlug={editionSlug}>
             <>
               {isChild && <span className="text-muted-foreground mr-1" style={{ position: 'relative', top: '-4px' }}><TbCornerLeftUp className="inline" /></span>}
@@ -859,18 +867,6 @@ export function WeaponList({
     });
   };
 
-  // Helper to render a parent item, its effects (if any), and its children
-  const renderItemWithChildren = (item: Equipment) => {
-    const children = equipmentTree.get(item.fighter_equipment_id) || [];
-    return (
-      <React.Fragment key={item.fighter_equipment_id}>
-        {renderRow(item, false)}
-        {renderEffectRows(item)}
-        {children.map(child => renderRow(child, true))}
-      </React.Fragment>
-    );
-  };
-
   return (
     <>
       <div className="mt-4">
@@ -933,31 +929,45 @@ export function WeaponList({
                 </tr>
               </thead>
             )}
-            <tbody>
-              {!equipment?.length ? (
+            {!equipment?.length && (
+              <tbody>
                 <tr>
                   <td colSpan={3} className="text-muted-foreground italic text-center py-4">
                     No equipment yet.
                   </td>
                 </tr>
-              ) : (
-                <>
-                  {weapons.map(renderItemWithChildren)}
-                  {vehicleUpgrades.length > 0 && weapons.length > 0 && (
+              </tbody>
+            )}
+            {equipmentGroups.map(({ type, items }, groupIndex) => (
+              <React.Fragment key={type}>
+                {groupIndex > 0 && (
+                  <tbody>
                     <tr>
                       <td colSpan={3} className="p-0 border-t-8 border-muted" />
                     </tr>
+                  </tbody>
+                )}
+                <SortableEquipmentRows
+                  items={items}
+                  canReorder={userPermissions.canEdit && !hasUnsavedItem}
+                  // An attached weapon is placed too, as the fighter card lists it on its own
+                  onReorder={(ids) => handleReorder(ids.flatMap(id => [
+                    id,
+                    ...(equipmentTree.get(id) ?? [])
+                      .filter(child => child.equipment_type === type)
+                      .map(child => child.fighter_equipment_id)
+                  ]))}
+                >
+                  {(item, _index, dragProps) => (
+                    <>
+                      {renderRow(item, false, dragProps)}
+                      {renderEffectRows(item)}
+                      {equipmentTree.get(item.fighter_equipment_id)?.map(child => renderRow(child, true))}
+                    </>
                   )}
-                  {vehicleUpgrades.map(renderItemWithChildren)}
-                  {wargear.length > 0 && (weapons.length > 0 || vehicleUpgrades.length > 0) && (
-                    <tr>
-                      <td colSpan={3} className="p-0 border-t-8 border-muted" />
-                    </tr>
-                  )}
-                  {wargear.map(renderItemWithChildren)}
-                </>
-              )}
-            </tbody>
+                </SortableEquipmentRows>
+              </React.Fragment>
+            ))}
           </table>
         </div>
       </div>

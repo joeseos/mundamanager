@@ -12,6 +12,7 @@ import { LuTrash2, LuPencil, LuCheck, LuX } from 'react-icons/lu';
 import { TbCornerLeftUp } from 'react-icons/tb';
 import { useMutation } from '@tanstack/react-query';
 import { Badge } from '@/components/ui/badge';
+import { byEquipmentOrder } from '@/utils/equipment-order';
 
 type ConfirmationType = 'delete' | 'discard' | null;
 
@@ -69,12 +70,7 @@ export default function FighterLoadoutsModal({
     const parentEquipment = filteredEquipment.filter(item => !parentIdOf(item));
     const childEquipment = filteredEquipment.filter(item => parentIdOf(item));
     
-    // Sort parent equipment: core equipment first, then by name
-    const sortedParentEquipment = [...parentEquipment].sort((a, b) => {
-      if (a.core_equipment && !b.core_equipment) return -1;
-      if (!a.core_equipment && b.core_equipment) return 1;
-      return a.equipment_name.localeCompare(b.equipment_name);
-    });
+    const sortedParentEquipment = [...parentEquipment].sort(byEquipmentOrder(item => item.equipment_name));
     
     // Build a tree structure: map parent equipment IDs to their child equipment
     const equipmentTree = new Map<string, Equipment[]>();

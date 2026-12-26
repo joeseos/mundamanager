@@ -398,6 +398,7 @@ export const fighterEquipment = pgTable('fighter_equipment', {
   granted_by_equipment_id: uuid('granted_by_equipment_id'),
   cost_resource: json('cost_resource').$type<{ name: string; amount: number }>(),
   fighter_skill_id: uuid('fighter_skill_id'),
+  sort_order: integer('sort_order'),
 });
 
 export const equipment = pgTable('equipment', {

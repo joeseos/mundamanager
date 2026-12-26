@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Weapon, WeaponProfile } from '@/types/equipment';
 import { GangViewMode } from '@/components/gang/ViewModeDropdown';
 import { hasLethalityStatline } from '@/types/edition';
+import { byEquipmentOrder } from '@/utils/equipment-order';
 
 interface WeaponTableProps {
   weapons: Weapon[];
@@ -111,8 +112,13 @@ const WeaponTable: React.FC<WeaponTableProps> = ({ weapons, entity, viewMode, ed
     weaponMasterCraftedStatus.set(weapon.fighter_weapon_id, isMasterCrafted || false);
   });
 
+  // Named as on the fighter page, so a master-crafted weapon follows its plain twin
+  const orderName = (weapon: Weapon) =>
+    `${weapon.weapon_name}${weaponMasterCraftedStatus.get(weapon.fighter_weapon_id) ? ' (Master-crafted)' : ''}`;
+
+  // Blocks come out in the order their first weapon goes in
   const variantMap: Record<VariantKey, VariantBlock> = {};
-  weapons.forEach((weapon) => {
+  [...weapons].sort(byEquipmentOrder(orderName)).forEach((weapon) => {
     // Get all base profiles for this weapon (non-special profiles)
     const baseProfilesForWeapon = weapon.weapon_profiles?.filter(p => !p.profile_name?.startsWith('-')) || [];
     
@@ -164,13 +170,8 @@ const WeaponTable: React.FC<WeaponTableProps> = ({ weapons, entity, viewMode, ed
     });
   });
 
-  // Convert to array, discard orphan specials, sort
-  const variantBlocks = Object.values(variantMap)
-    .filter((b) => b.baseProfiles.length)
-    .sort((a, b) => {
-      const cmp = a.weaponName.localeCompare(b.weaponName, undefined, { sensitivity: 'base' });
-      return cmp !== 0 ? cmp : Number(a.isMasterCrafted) - Number(b.isMasterCrafted);
-    });
+  // Convert to array, discard orphan specials
+  const variantBlocks = Object.values(variantMap).filter((b) => b.baseProfiles.length);
 
   return (
     <div className="overflow-x-auto w-full">

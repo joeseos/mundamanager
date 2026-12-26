@@ -23,6 +23,7 @@ import { dragSurfaceProps } from '@/hooks/use-dnd-sensors';
 import { GangViewMode, isCompactGangViewMode } from './ViewModeDropdown';
 import { CgMoreVerticalO } from "react-icons/cg";
 import { formatOwnerDisplay, isCardInactive, ownerStatusCollapsesCard } from '@/utils/fighter-status';
+import { byEquipmentOrder } from '@/utils/equipment-order';
 
 const COMPACT_SCALE_PERCENT = {
   '4-card': 32,
@@ -250,6 +251,7 @@ const FighterCard = memo(function FighterCard({
             is_master_crafted: (profile as any).is_master_crafted || !!weapon.master_crafted || !!weapon.is_master_crafted
           })) || [],
           cost: weapon.cost,
+          sort_order: weapon.sort_order,
           ...(hpData && {
             hardpoint_location: (hpData.location && String(hpData.location).trim()) || 'Loc. unknown',
             hardpoint_arcs: Array.isArray(hpData.arcs) ? hpData.arcs as string[] : undefined,
@@ -705,7 +707,7 @@ const FighterCard = memo(function FighterCard({
                       {Object.entries(
                         vehicleUpgrades
                           .slice()
-                          .sort((a, b) => (a.equipment_name || '').localeCompare(b.equipment_name || ''))
+                          .sort(byEquipmentOrder(item => item.equipment_name || ''))
                           .reduce<Record<string, number>>((acc, item) => {
                             const name = item.equipment_name || '';
                             acc[name] = (acc[name] || 0) + 1;
@@ -771,7 +773,7 @@ const FighterCard = memo(function FighterCard({
                   {Object.entries(
                     wargear
                       .slice() // avoid mutating original array
-                      .sort((a, b) => a.wargear_name.localeCompare(b.wargear_name))
+                      .sort(byEquipmentOrder(item => item.wargear_name))
                       .reduce<Record<string, number>>((acc, item) => {
                         acc[item.wargear_name] = (acc[item.wargear_name] || 0) + 1;
                         return acc;
