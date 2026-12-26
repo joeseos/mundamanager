@@ -3,7 +3,9 @@ import { unstable_cache } from 'next/cache';
 import { cache } from 'react';
 
 import { assembleGangFighters } from '@/utils/gang-assembly';
+import { eq, sql } from 'drizzle-orm';
 import { getAppDb, type AppDb } from '@/utils/db/client';
+import { profiles, userRoles } from '@/utils/db/schema';
 import {
   gangPortraitPublicUrl,
   type GangFighter,
@@ -951,14 +953,19 @@ export const getUserProfile = cache(async (userId: string): Promise<{
 
   return unstable_cache(
     async () => {
-      const profile = await getAppDb().query.profiles.findFirst({
-        columns: { username: true, avatar_url: true, patreon_tier_id: true, patreon_tier_title: true, patron_status: true },
-        extras: (profile, { sql }) => ({
-          created_at: sql<string | null>`to_json(${profile.created_at})`.as('created_at'),
-          user_role: sql<string | null>`(select role from user_roles where user_id = ${profile.id})`.as('user_role'),
-        }),
-        where: (profile, { eq }) => eq(profile.id, userId),
-      });
+      const [profile] = await getAppDb()
+        .select({
+          username: profiles.username,
+          avatar_url: profiles.avatar_url,
+          patreon_tier_id: profiles.patreon_tier_id,
+          patreon_tier_title: profiles.patreon_tier_title,
+          patron_status: profiles.patron_status,
+          user_role: userRoles.role,
+          created_at: sql<string | null>`to_json(${profiles.created_at})`,
+        })
+        .from(profiles)
+        .leftJoin(userRoles, eq(userRoles.user_id, profiles.id))
+        .where(eq(profiles.id, userId));
       return profile ?? null;
     },
     [`user-profile-v3-${userId}`],
