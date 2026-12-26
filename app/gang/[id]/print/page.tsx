@@ -7,7 +7,6 @@ import { getAuthenticatedUser, signInPath } from "@/utils/auth";
 import { initializePositioningIfNeeded } from "@/utils/fighter-positioning";
 import { sanitizeNoteHtml } from "@/utils/sanitize-notification-html";
 import PrintGang from "@/components/gang/print-gang";
-import type { FighterProps } from "@/types/fighter";
 
 export default async function PrintGangPage(props: {
   params: Promise<{ id: string }>;
@@ -88,8 +87,7 @@ export default async function PrintGangPage(props: {
     );
 
     // Pre-filter to active loadout only (computed on server - avoids client serialization issues)
-    const fightersActiveLoadoutOnly = (fighters as { id: string; active_loadout_id?: string; isActiveLoadoutForPrint?: boolean }[])
-      .filter((f) => f.isActiveLoadoutForPrint === true);
+    const fightersActiveLoadoutOnly = fighters.filter((f) => f.isActiveLoadoutForPrint === true);
 
     const gangTypeConfig = getGangTypeConfig(gangBasic);
 
@@ -117,9 +115,8 @@ export default async function PrintGangPage(props: {
       gang_type_has_origin: !!gangTypeConfig?.gang_origin_category_id,
       created_at: gangBasic.created_at,
       last_updated: gangBasic.last_updated,
-      // Cast fighters so they satisfy the FighterProps-based shape expected by PrintGang/calculateAdjustedStats
-      fighters: fighters as unknown as FighterProps[],
-      fightersActiveLoadoutOnly: fightersActiveLoadoutOnly as unknown as FighterProps[],
+      fighters,
+      fightersActiveLoadoutOnly,
       stash,
       campaigns,
       gang_subtypes: gangSubtypes,

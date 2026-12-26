@@ -3,7 +3,7 @@
 import React, { useRef, useState, useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import { Button } from '../ui/button';
-import { FighterProps } from '@/types/fighter';
+import type { GangFighter } from '@/types/gang';
 import { toast } from 'sonner';
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
@@ -110,7 +110,7 @@ interface GangProps {
   gang_type_has_origin?: boolean;
   created_at: string | Date | null;
   last_updated: string | Date | null;
-  initialFighters: FighterProps[];
+  initialFighters: GangFighter[];
   additionalButtons?: React.ReactNode;
   campaigns?: {
     campaign_id: string;
@@ -140,10 +140,10 @@ interface GangProps {
   note?: string;
   stash: StashItem[];
   onVehicleAdd?: (newVehicle: VehicleProps) => void;
-  onFighterAdd?: (newFighter: FighterProps, cost: number) => void;
+  onFighterAdd?: (newFighter: GangFighter, cost: number) => void;
   onFighterRollback?: (tempFighterId: string, cost: number, ratingCost: number) => void;
-  onFighterReconcile?: (tempFighterId: string, realFighter: FighterProps) => void;
-  onFighterUpdate?: (updatedFighter: FighterProps) => void;
+  onFighterReconcile?: (tempFighterId: string, realFighter: GangFighter) => void;
+  onFighterUpdate?: (updatedFighter: GangFighter) => void;
   onGangCreditsUpdate?: (newCredits: number) => void;
   onGangWealthUpdate?: (newWealth: number) => void;
   onGangRatingUpdate?: (newRating: number) => void;
@@ -235,7 +235,7 @@ export default function Gang({
   const [wealth, setWealth] = useState<number>(initialWealth ?? 0)
   const [lastUpdated, setLastUpdated] = useState(initialLastUpdated)
   const [gangColour, setGangColour] = useState<string>(initialGangColour ?? '')
-  const [fighters, setFighters] = useState<FighterProps[]>(initialFighters);
+  const [fighters, setFighters] = useState<GangFighter[]>(initialFighters);
   const [alignment, setAlignment] = useState(initialAlignment);
   const [allianceId, setAllianceId] = useState<string | null>(initialAllianceId);
   const [allianceName, setAllianceName] = useState(initialAllianceName);
@@ -465,7 +465,7 @@ export default function Gang({
   // unlinked row and is left out too.
   // Exotic Beasts and Pets are left out of both "other" counts.
   const compositionRules = useMemo(() => {
-    const hasSubtype = (fighter: FighterProps, names: Set<string>) =>
+    const hasSubtype = (fighter: GangFighter, names: Set<string>) =>
       (fighter.fighter_subtypes ?? []).some((subtype) => names.has(subtype.toLowerCase()));
     const leaderCount = activeFighters.filter((fighter) => hasSubtype(fighter, new Set(['leader']))).length;
     const excludedLabel = `(Excl. ${beastSubtypeName(edition_slug)}s)`;
@@ -487,7 +487,7 @@ export default function Gang({
         ];
       }
       if (edition_slug === EDITION_N23) {
-        const specialRules = (fighter: FighterProps) => {
+        const specialRules = (fighter: GangFighter) => {
           const effects = fighter.effects ? Object.values(fighter.effects).flat() : [];
           return applySpecialRulesModifiers(fighter.special_rules ?? [], effects).map((rule) =>
             String(rule).trim().replace(/^"|"$/g, '')
@@ -910,7 +910,7 @@ export default function Gang({
   };
 
   // Add the handler for when a fighter is added
-  const handleFighterAdded = (newFighter: FighterProps, cost: number) => {
+  const handleFighterAdded = (newFighter: GangFighter, cost: number) => {
     if (onFighterAdd) {
       // Use the parent callback - this will handle all state updates
       onFighterAdd(newFighter, cost);
@@ -985,7 +985,7 @@ export default function Gang({
       if (fighters.length > 0) {
         const orderedFighters = Object.values(newPositions).map(
           fighterId => fighters.find(f => f.id === fighterId)
-        ).filter(Boolean) as FighterProps[];
+        ).filter(Boolean) as GangFighter[];
         
         // Update any fighters not included in positions
         const unpositionedFighters = fighters.filter(
@@ -1001,7 +1001,7 @@ export default function Gang({
   };
 
   // Add function to handle fighters reordering
-  const handleFightersReorder = (newFighters: FighterProps[]) => {
+  const handleFightersReorder = (newFighters: GangFighter[]) => {
     setFighters(newFighters);
   };
 

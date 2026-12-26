@@ -1,12 +1,12 @@
 import { useMemo } from 'react';
-import { FighterProps } from '@/types/fighter';
+import type { GangFighter } from '@/types/gang';
 import { SortableFighter } from './sortable-fighter';
 import { sortFightersByPositioning } from '@/utils/fighter-positioning';
 import { GangPageViewMode } from './ViewModeDropdown';
 import { UserPermissions } from '@/types/user-permissions';
 
 interface MyFightersProps {
-  fighters: FighterProps[];
+  fighters: GangFighter[];
   isLoading?: boolean;
   error?: string;
   positions: Record<number, string>;

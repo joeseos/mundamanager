@@ -4,7 +4,8 @@ import React, { useState, useRef, useMemo } from 'react';
 import { Input } from '@/components/ui/input';
 import Modal from '@/components/ui/modal';
 import { FighterType, EquipmentOption, NormalizedEquipmentSelection } from '@/types/fighter-type';
-import { FighterProps, Archetype } from '@/types/fighter';
+import { Archetype } from '@/types/fighter';
+import type { GangFighter } from '@/types/gang';
 import { toast } from 'sonner';
 import { getFighterSubtypeSortRank } from '@/utils/fighterSubtypeRank';
 import { getGangAdditionRank, getGangAdditionSortRank } from '@/utils/gangAdditionRank';
@@ -27,14 +28,6 @@ import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { addFighterToGang } from '@/app/actions/add-fighter';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { getArchetypeCatalogSubtype, isArchetypeEligible } from '@/utils/archetypeEligibility';
-import {
-  buildFighterFromServerData,
-  buildFamiliarFromServerData,
-  createEmptyEffects,
-  createStats,
-  type AddFighterServerData,
-  type FamiliarServerData,
-} from '@/utils/fighter-builder';
 import {
   SelectedEquipmentItem,
   normalizeEquipmentSelection,
@@ -68,10 +61,10 @@ interface FighterAddModalProps {
   initialCredits: number;
   onFighterAdded: (newFighter: any, cost: number) => void;
   onFighterRollback?: (tempFighterId: string, cost: number, ratingCost: number) => void;
-  onFighterReconcile?: (tempFighterId: string, realFighter: FighterProps) => void;
+  onFighterReconcile?: (tempFighterId: string, realFighter: GangFighter) => void;
   gangSubtypes?: Array<{ id: string; subtype: string }>;
   /** Gang roster used to show how many of each fighter type are already hired. */
-  fighters?: FighterProps[];
+  fighters?: GangFighter[];
 }
 
 /** Map a raw API fighter-type row into the FighterType shape (superset of fields). */
@@ -376,7 +369,7 @@ export default function FighterAddModal({
     applyDefaultEquipmentAndCost(specialisationId || selectedFighterTypeId, useDelegationCost);
   };
 
-  const buildOptimisticFighter = (tempId: string): FighterProps => {
+  const buildOptimisticFighter = (tempId: string): GangFighter => {
     const fighterTypeIdToUse = selectedSpecialisationId || selectedFighterTypeId;
     const selectedType = fighterTypes.find(t => t.id === fighterTypeIdToUse);
     const enteredCost = parseInt(fighterCost);
@@ -405,21 +398,6 @@ export default function FighterAddModal({
         cost: item.cost || 0,
       }));
 
-    const stats = createStats({
-      movement: selectedType?.movement || 0,
-      weapon_skill: selectedType?.weapon_skill || 0,
-      ballistic_skill: selectedType?.ballistic_skill || 0,
-      strength: selectedType?.strength || 0,
-      toughness: selectedType?.toughness || 0,
-      wounds: selectedType?.wounds || 0,
-      initiative: selectedType?.initiative || 0,
-      attacks: selectedType?.attacks || 0,
-      leadership: selectedType?.leadership || 0,
-      cool: selectedType?.cool || 0,
-      willpower: selectedType?.willpower || 0,
-      intelligence: selectedType?.intelligence || 0,
-      save: selectedType?.save ?? null,
-    });
 
     return {
       id: tempId,
@@ -434,7 +412,19 @@ export default function FighterAddModal({
       } : undefined,
       fighter_variant: selectedType?.fighter_variant ?? null,
       credits: displayCost,
-      ...stats,
+      movement: selectedType?.movement || 0,
+      weapon_skill: selectedType?.weapon_skill || 0,
+      ballistic_skill: selectedType?.ballistic_skill || 0,
+      strength: selectedType?.strength || 0,
+      toughness: selectedType?.toughness || 0,
+      wounds: selectedType?.wounds || 0,
+      initiative: selectedType?.initiative || 0,
+      attacks: selectedType?.attacks || 0,
+      leadership: selectedType?.leadership || 0,
+      cool: selectedType?.cool || 0,
+      willpower: selectedType?.willpower || 0,
+      intelligence: selectedType?.intelligence || 0,
+      save: selectedType?.save ?? null,
       edition_slug: selectedType?.edition_slug ?? null,
       is_vehicle: selectedType?.is_vehicle ?? false,
       xp: selectedType?.starting_xp ?? 0,
@@ -448,12 +438,16 @@ export default function FighterAddModal({
       fighter_gang_type_id: selectedType?.gang_type_id ?? null,
       fighter_custom_gang_type_id: selectedType?.custom_gang_type_id ?? null,
       skills: {},
-      advancements: { characteristics: {}, skills: {} },
       free_skill: selectedType?.free_skill || false,
-      effects: createEmptyEffects(),
-      base_stats: stats,
-      current_stats: stats,
-    } as FighterProps;
+      effects: {},
+      vehicles: [],
+      killed: false,
+      starved: false,
+      retired: false,
+      enslaved: false,
+      recovery: false,
+      captured: false,
+    };
   };
 
   const addFighterMutation = useMutation({
@@ -506,40 +500,22 @@ export default function FighterAddModal({
     },
     onSuccess: (result, variables, context) => {
       if (!context || !result.data) return;
-      const data = result.data;
-
-      const selectedType = fighterTypes.find(t => t.id === variables.fighter_type_id);
-      const realFighter = {
-        ...buildFighterFromServerData(
-          data as AddFighterServerData,
-          variables.fighter_type_id,
-          selectedType?.specialisation?.specialisation_name
-        ),
-        edition_slug: selectedType?.edition_slug ?? null,
-        is_vehicle: selectedType?.is_vehicle ?? false,
-        ...countLimitsFromType(selectedType),
-        fighter_gang_type_id: selectedType?.gang_type_id ?? null,
-        fighter_custom_gang_type_id: selectedType?.custom_gang_type_id ?? null,
-      };
+      const { fighter, created_familiars } = result.data;
 
       if (context.tempFighterId && onFighterReconcile) {
-        onFighterReconcile(context.tempFighterId, realFighter);
+        onFighterReconcile(context.tempFighterId, fighter);
       } else if (!context.tempFighterId) {
-        onFighterAdded(realFighter, variables.cost);
+        onFighterAdded(fighter, variables.cost);
       }
 
-      if (data.created_familiars && data.created_familiars.length > 0) {
-        data.created_familiars.forEach((familiar: FamiliarServerData) => {
-          onFighterAdded(buildFamiliarFromServerData(familiar), 0);
-        });
-      }
+      created_familiars.forEach(familiar => onFighterAdded(familiar, 0));
 
       if (result.warning) {
         toast.error(result.warning);
         return;
       }
 
-      toast.success(`${data.fighter_name} added successfully${data.created_familiars?.length ? ` with ${data.created_familiars.length} ${beastSubtypeName(editionSlug).toLowerCase()}(s)` : ''}`);
+      toast.success(`${fighter.fighter_name} added successfully${created_familiars.length ? ` with ${created_familiars.length} ${beastSubtypeName(editionSlug).toLowerCase()}(s)` : ''}`);
     },
   });
 

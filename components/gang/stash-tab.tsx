@@ -6,7 +6,8 @@ import { useMutation } from '@tanstack/react-query';
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from 'sonner';
-import { FighterProps, Vehicle } from '@/types/fighter';
+import { Vehicle } from '@/types/fighter';
+import type { GangFighter } from '@/types/gang';
 import { StashItem } from '@/types/gang';
 import { VehicleProps } from '@/types/vehicle';
 import { vehicleExclusiveCategories, vehicleCompatibleCategories } from '@/utils/vehicleEquipmentCategories';
@@ -33,7 +34,6 @@ import { UserPermissions } from '@/types/user-permissions';
 import FighterEffectSelection from '@/components/fighter-effect-selection';
 import { applyWeaponModifiers } from '@/utils/effect-modifiers';
 import { sortFightersByPositioning } from '@/utils/fighter-positioning';
-import { buildSkillsFromServerData } from '@/utils/fighter-builder';
 
 // Loads its code on first open, not with the page. ssr: false also gives it
 // its own Suspense boundary, so the page keeps updating while the code loads.
@@ -41,11 +41,11 @@ const ItemModal = dynamic(() => import('@/components/equipment/equipment'), { ss
 
 interface GangInventoryProps {
   stash: StashItem[];
-  fighters: FighterProps[];
+  fighters: GangFighter[];
   title?: string;
   onStashUpdate?: (newStash: StashItem[]) => void;
-  onFighterUpdate?: (updatedFighter: FighterProps, skipRatingUpdate?: boolean) => void;
-  onFighterAdd?: (newFighter: FighterProps, cost: number) => void;
+  onFighterUpdate?: (updatedFighter: GangFighter, skipRatingUpdate?: boolean) => void;
+  onFighterAdd?: (newFighter: GangFighter, cost: number) => void;
   onFighterRemove?: (fighterId: string) => void;
   onVehicleUpdate?: (updatedVehicles: VehicleProps[]) => void;
   vehicles?: VehicleProps[];
@@ -67,6 +67,18 @@ interface GangInventoryProps {
   gangTradePoints?: number;
   onGangTradePointsUpdate?: (newTradePoints: number) => void;
   positioning?: Record<number, string>;
+}
+
+/** Skills an item granted, keyed by name as the fighter's skills are */
+function grantedSkillsByName(skills: Array<{ skill_id: string; skill_name: string }> | undefined): GangFighter['skills'] {
+  return Object.fromEntries((skills ?? []).map(skill => [skill.skill_name, {
+    id: skill.skill_id,
+    credits_increase: 0,
+    xp_cost: 0,
+    is_advance: false,
+    acquired_at: new Date().toISOString(),
+    fighter_injury_id: null
+  }]));
 }
 
 export default function GangInventory({
@@ -102,7 +114,7 @@ export default function GangInventory({
   const [selectedFighter, setSelectedFighter] = useState<string>('');
   const [isLoading, setIsLoading] = useState(false);
   const [stash, setStash] = useState<StashItem[]>(initialStash);
-  const [fighters, setFighters] = useState<FighterProps[]>(initialFighters);
+  const [fighters, setFighters] = useState<GangFighter[]>(initialFighters);
   const [showChemAlchemy, setShowChemAlchemy] = useState(false);
   const [showTradingPost, setShowTradingPost] = useState(false);
   const [sellModalItemIdx, setSellModalItemIdx] = useState<number | null>(null);
@@ -247,7 +259,7 @@ export default function GangInventory({
 
   // A moved item's cost goes where the fighter counts it: stash value for a card kept
   // in the stash (the Trazior Pattern Sentry Gun), otherwise the fighter's cost
-  const withItemCost = (fighter: FighterProps, cost: number): FighterProps =>
+  const withItemCost = (fighter: GangFighter, cost: number): GangFighter =>
     fighter.stash_value === undefined
       ? { ...fighter, credits: fighter.credits + cost }
       : { ...fighter, stash_value: fighter.stash_value + cost };
@@ -261,10 +273,10 @@ export default function GangInventory({
   const isVehicle = (item: StashItem): boolean => item.type === 'vehicle';
   
   // Update isCrew to handle undefined
-  const isCrew = (fighter: FighterProps | undefined): boolean =>
+  const isCrew = (fighter: GangFighter | undefined): boolean =>
     fighter?.fighter_subtypes?.includes('Crew') || false;
 
-  const findFighter = (id: string): FighterProps | undefined => 
+  const findFighter = (id: string): GangFighter | undefined => 
     fighters.find(f => f.id === id);
 
   // Prompt user to select effects; returns selected IDs or null on cancel
@@ -316,7 +328,7 @@ export default function GangInventory({
 
     setIsLoading(true);
     let rollbackStash: StashItem[] | null = null;
-    let rollbackFighters: FighterProps[] | null = null;
+    let rollbackFighters: GangFighter[] | null = null;
     let rollbackVehicles: VehicleProps[] | null = null;
     let rollbackTargetId: string | null = null;
     try {
@@ -491,7 +503,7 @@ export default function GangInventory({
 
           const crewFighter = fighters.find(f => f.vehicles?.some(v => v.id === targetId));
           if (crewFighter) {
-            const optimisticCrewFighter: FighterProps = {
+            const optimisticCrewFighter: GangFighter = {
               ...crewFighter,
               vehicles: crewFighter.vehicles?.map(v =>
                 v.id === targetId ? { ...v, equipment: optimisticEquipment } as Vehicle : v
@@ -622,7 +634,7 @@ export default function GangInventory({
           finalFighter = {
             ...finalFighter,
             fighter_subtypes: result.fighter_subtypes ?? finalFighter.fighter_subtypes,
-            skills: { ...buildSkillsFromServerData(result.granted_skills), ...finalFighter.skills }
+            skills: { ...grantedSkillsByName(result.granted_skills), ...finalFighter.skills }
           };
 
           setFighters(prev => prev.map(f => f.id === targetId ? finalFighter : f));
@@ -667,7 +679,7 @@ export default function GangInventory({
             );
 
             if (crewFighter) {
-              const updatedCrewFighter: FighterProps = {
+              const updatedCrewFighter: GangFighter = {
                 ...crewFighter,
                 vehicles: crewFighter.vehicles?.map(v => {
                   if (v.id === targetId) {
@@ -708,7 +720,7 @@ export default function GangInventory({
 
       // Handle beast visibility updates
       if (result.affected_beast_ids && result.affected_beast_ids.length > 0) {
-        const updatedBeasts: FighterProps[] = [];
+        const updatedBeasts: GangFighter[] = [];
         setFighters(prev => prev.map(f => {
           if (result.affected_beast_ids!.includes(f.id) && f.fighter_subtypes?.some(c => c.toLowerCase().startsWith('exotic beast') || c.toLowerCase() === 'pet')) {
             const updatedBeast = { ...f, beast_equipment_stashed: false };

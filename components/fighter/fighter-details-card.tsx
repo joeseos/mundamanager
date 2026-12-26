@@ -13,7 +13,8 @@ import { formatFighterSubtypeDisplay } from '@/utils/fighterSubtypeDisplay';
 import { memo } from 'react';
 import { tracksXp, xpTowardNextTier } from '@/utils/advancementRanks';
 import { calculateAdjustedStats } from '@/utils/effect-modifiers';
-import { FighterProps, FighterEffect, Vehicle } from '@/types/fighter';
+import { FighterEffect, Vehicle } from '@/types/fighter';
+import type { GangFighter } from '@/types/gang';
 import { TbMeatOff } from "react-icons/tb";
 import { GiHandcuffs, GiImprisoned } from "react-icons/gi";
 import { IoSkull } from "react-icons/io5";
@@ -70,16 +71,6 @@ interface FighterDetailsCardProps {
   /** null means N/A: this fighter's type cannot gain XP. */
   starting_xp?: number | null;
   total_xp?: number;
-  advancements?: {
-    characteristics: Record<string, any>;
-    skills: Record<string, any>;
-  };
-  /**
-   * The fighter's actual skill rows. Distinct from `advancements.skills`, which
-   * is a parallel shape the server does not populate on first load — counting
-   * advancements from it silently misses every skill the fighter already has.
-   */
-  skills?: Record<string, { is_advance?: boolean }>;
   onNameUpdate?: (name: string) => void;
   onAddXp?: () => void;
   onEdit?: () => void;
@@ -94,19 +85,7 @@ interface FighterDetailsCardProps {
   kill_count?: number;
   is_spyrer?: boolean;
   is_vehicle?: boolean;
-  effects?: {
-    injuries: FighterEffect[];
-    advancements: FighterEffect[];
-    bionics: FighterEffect[];
-    cyberteknika: FighterEffect[];
-    'gene-smithing': FighterEffect[];
-    'rig-glitches': FighterEffect[];
-    'power-boosts': FighterEffect[];
-    augmentations: FighterEffect[];
-    equipment: FighterEffect[];
-    user: FighterEffect[];
-    skills: FighterEffect[];
-  };
+  effects?: GangFighter['effects'];
   vehicles?: Vehicle[];
   vehicleEquipment?: VehicleEquipment[];
   gangId?: string;
@@ -270,8 +249,6 @@ export const FighterDetailsCard = memo(function FighterDetailsCard({
   edition_slug,
   xp,
   starting_xp = null,
-  advancements,
-  skills,
   onAddXp,
   onEdit,
   killed,
@@ -303,83 +280,6 @@ export const FighterDetailsCard = memo(function FighterDetailsCard({
   const [isLogsModalOpen, setIsLogsModalOpen] = useState(false);
   const [isOoaHistoryModalOpen, setIsOoaHistoryModalOpen] = useState(false);
 
-  // Create fighter data object for stat calculation
-  const fighterData = useMemo<FighterProps>(() => ({
-    id,
-    fighter_name: name,
-    fighter_type: type,
-    fighter_specialisation: specialisation,
-    credits,
-    movement,
-    weapon_skill,
-    ballistic_skill,
-    strength,
-    toughness,
-    wounds,
-    initiative,
-    attacks,
-    leadership,
-    cool,
-    willpower,
-    intelligence,
-    save,
-    xp: xp ?? 0,
-    kills,
-    advancements: {
-      characteristics: advancements?.characteristics || {},
-      skills: advancements?.skills || {}
-    },
-    weapons: [],
-    wargear: [],
-    special_rules: [],
-    effects: {
-      injuries: effects?.injuries || [],
-      advancements: effects?.advancements || [],
-      bionics: effects?.bionics || [],
-      cyberteknika: effects?.cyberteknika || [],
-      'gene-smithing': effects?.['gene-smithing'] || [],
-      'rig-glitches': effects?.['rig-glitches'] || [],
-      'power-boosts': effects?.['power-boosts'] || [],
-      augmentations: effects?.augmentations || [],
-      equipment: effects?.equipment || [],
-      user: effects?.user || [],
-      skills: effects?.skills || []
-    },
-    fighter_subtypes,
-    base_stats: {
-      movement,
-      weapon_skill,
-      ballistic_skill,
-      strength,
-      toughness,
-      wounds,
-      initiative,
-      attacks,
-      leadership,
-      cool,
-      willpower,
-      intelligence
-    },
-    current_stats: {
-      movement,
-      weapon_skill,
-      ballistic_skill,
-      strength,
-      toughness,
-      wounds,
-      initiative,
-      attacks,
-      leadership,
-      cool,
-      willpower,
-      intelligence
-    }
-  }), [
-    id, name, type, specialisation, credits, movement, weapon_skill, ballistic_skill,
-    strength, toughness, wounds, initiative, attacks, leadership,
-    cool, willpower, intelligence, save, xp, kills, advancements, effects,
-    fighter_subtypes
-  ]);
   const canShowEditButtons = userPermissions.canEdit;
   const isCrew = fighter_subtypes.includes('Crew');
   const isVehicle = is_vehicle ?? false;
@@ -399,10 +299,13 @@ export const FighterDetailsCard = memo(function FighterDetailsCard({
   };
 
   // Calculate modified stats including effects (injuries/advancements)
-  const modifiedStats = useMemo(() =>
-    calculateAdjustedStats(fighterData),
-    [fighterData]
-  );
+  const modifiedStats = useMemo(() => calculateAdjustedStats({
+    movement, weapon_skill, ballistic_skill, strength, toughness, wounds, initiative,
+    attacks, leadership, cool, willpower, intelligence, save, effects
+  }), [
+    movement, weapon_skill, ballistic_skill, strength, toughness, wounds, initiative,
+    attacks, leadership, cool, willpower, intelligence, save, effects
+  ]);
 
   // Calculate vehicle stats once
   const vehicleStats = useMemo(() =>

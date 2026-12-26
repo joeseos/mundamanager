@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from 'react';
 import { Button } from "@/components/ui/button";
-import { FighterProps } from '@/types/fighter';
+import type { GangFighter } from '@/types/gang';
 import { VehicleProps } from '@/types/vehicle';
 import { toast } from 'sonner';
 import Modal from "@/components/ui/modal";
@@ -22,12 +22,12 @@ import { useCrewFighterOptions } from '@/utils/crew-fighter-combobox-options';
 
 interface GangVehiclesProps {
   vehicles: VehicleProps[];
-  fighters: FighterProps[];
+  fighters: GangFighter[];
   gangId: string;
   gangTypeId?: string | null;
   title?: string;
   onVehicleUpdate?: (updatedVehicles: VehicleProps[]) => void;
-  onFighterUpdate?: (updatedFighter: FighterProps, skipRatingUpdate?: boolean) => void;
+  onFighterUpdate?: (updatedFighter: GangFighter, skipRatingUpdate?: boolean) => void;
   userPermissions?: UserPermissions;
   onGangCreditsUpdate?: (newCredits: number) => void;
   onGangRatingUpdate?: (newRating: number) => void;
