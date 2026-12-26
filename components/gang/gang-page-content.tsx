@@ -376,16 +376,12 @@ export default function GangPageContent({
   }, []);
 
   // Reconcile handler for optimistic updates - replaces temp fighter with real one
-  const handleFighterReconcile = useCallback((tempFighterId: string, realFighter: GangFighter) => {
+  const handleFighterReconcile = useCallback((tempFighterId: string, realFighter: GangFighter, gang: { credits: number; rating: number; wealth: number }) => {
     setGangData((prev: GangDataState) => {
       // Replace the temp fighter with the real one
       const updatedFighters = prev.processedData.fighters.map(f =>
         f.id === tempFighterId ? realFighter : f
       );
-      // The real fighter's cost includes what the temp one could not know, e.g. the
-      // beasts its default gear came with
-      const tempCredits = prev.processedData.fighters.find(f => f.id === tempFighterId)?.credits ?? realFighter.credits;
-      const ratingDelta = realFighter.credits - tempCredits;
 
       // Update positioning - replace temp ID with real ID
       const updatedPositioning = { ...prev.processedData.positioning };
@@ -401,8 +397,11 @@ export default function GangPageContent({
         processedData: {
           ...prev.processedData,
           fighters: updatedFighters,
-          rating: prev.processedData.rating + ratingDelta,
-          wealth: prev.processedData.wealth + ratingDelta,
+          // The saved values, which also count what the optimistic fighter could not
+          // know, e.g. the beasts its default gear came with
+          credits: gang.credits,
+          rating: gang.rating,
+          wealth: gang.wealth,
           positioning: updatedPositioning
         }
       };

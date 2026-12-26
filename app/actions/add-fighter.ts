@@ -64,6 +64,8 @@ interface AddFighterResult {
     fighter: GangFighter;
     /** Exotic beasts or pets its default gear came with */
     created_familiars: GangFighter[];
+    /** The gang's saved credits, rating and wealth after the add */
+    gang: { credits: number; rating: number; wealth: number };
   };
   error?: string;
   /** Set when the fighter was created but archetype skill-access overrides failed */
@@ -450,7 +452,6 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
         equipmentId: item.equipment_id,
         customEquipmentId: item.custom_equipment_id,
         ownerFighterId: fighterId,
-        ownerFighterName: insertedFighter.fighter_name ?? '',
         gangId: params.gang_id,
         userId: gangOwnerId,
         fighterEquipmentId: item.id
@@ -483,7 +484,8 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
       creditsDelta: -fighterCost // Negative because credits were spent
     });
 
-    if (!financialResult.success) {
+    const newFinancials = financialResult.newValues;
+    if (!financialResult.success || !newFinancials) {
       throw new Error(financialResult.error || 'Failed to update gang financials');
     }
 
@@ -545,6 +547,7 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
       data: {
         fighter,
         created_familiars: addedFighters.filter(added => familiarIds.includes(added.id)),
+        gang: { credits: newFinancials.credits, rating: newFinancials.rating, wealth: newFinancials.wealth },
       }
     };
 

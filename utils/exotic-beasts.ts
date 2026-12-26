@@ -78,7 +78,6 @@ export interface ExoticBeastCreationParams {
   equipmentId?: string | null;
   customEquipmentId?: string | null;
   ownerFighterId: string | null;  // null for items that keep their fighter in the stash
-  ownerFighterName: string | null;
   gangId: string;
   userId: string;
   fighterEquipmentId: string; // The equipment that grants the beast
