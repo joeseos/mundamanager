@@ -31,6 +31,14 @@ grant select (
   note_private_updated_at, hidden, is_favourite, favourite_order
 ) on table public.gangs to anon, authenticated;
 
+-- live_battle_participants: rows can't be moved to another live battle, user or gang.
+-- Same as supabase/migrations/20261226100000_drop_battle_session_leftovers.sql.
+revoke update on table public.live_battle_participants from anon, authenticated;
+grant update (
+  ready, role, side_job_id, side_job_name, side_job_completed,
+  is_winner, claimed_territory, credits_earned, reputation_change, resource_changes
+) on table public.live_battle_participants to authenticated;
+
 alter default privileges in schema public grant all on tables    to anon, authenticated, service_role;
 alter default privileges in schema public grant all on routines  to anon, authenticated, service_role;
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
