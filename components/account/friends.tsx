@@ -16,7 +16,6 @@ interface Friend {
     id: string;
     username: string;
     updated_at: string;
-    user_role?: string;
   };
   status: string;
   direction: string;

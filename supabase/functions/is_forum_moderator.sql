@@ -7,8 +7,8 @@ STABLE
 AS $$
   SELECT EXISTS (
     SELECT 1
-    FROM profiles p
-    WHERE p.id = auth.uid()
-    AND p.user_role IN ('admin', 'moderator')
+    FROM user_roles r
+    WHERE r.user_id = auth.uid()
+    AND r.role IN ('admin', 'moderator')
   );
 $$;

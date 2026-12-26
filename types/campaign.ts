@@ -399,7 +399,6 @@ export interface Member {
     id: string;
     username: string;
     updated_at: string;
-    user_role: string;
   };
   gangs: {
     // Relationship metadata (from campaign_gangs junction table)

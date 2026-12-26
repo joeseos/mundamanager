@@ -70,7 +70,6 @@ interface Member {
     id: string;
     username: string;
     updated_at: string;
-    user_role: string;
   };
   gangs: {
     campaign_gang_id: string;

@@ -43,13 +43,13 @@ export async function checkAdmin(supabase: SupabaseClient, user?: { id: string }
   try {
     const authUser = user || await getAuthenticatedUser(supabase);
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('user_role')
-      .eq('id', authUser.id)
-      .single();
+    const { data } = await supabase
+      .from('user_roles')
+      .select('role')
+      .eq('user_id', authUser.id)
+      .maybeSingle();
 
-    return profile?.user_role === 'admin';
+    return data?.role === 'admin';
   } catch {
     return false;
   }

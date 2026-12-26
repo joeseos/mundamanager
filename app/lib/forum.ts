@@ -17,6 +17,7 @@ import {
   forumThreads,
   forumThreadTags,
   profiles,
+  userRoles,
 } from '@/utils/db/schema';
 import { TAGS } from '@/utils/cache-tags';
 import { sanitizeArticleHtml } from '@/utils/sanitize-notification-html';
@@ -295,7 +296,7 @@ export function getForumPosts(thread: Pick<ForumThread, 'id' | 'number'>, page: 
           author_avatar_url: author.avatar_url,
           author_patreon_tier_id: author.patreon_tier_id,
           author_patreon_tier_title: author.patreon_tier_title,
-          author_role: author.user_role,
+          author_role: userRoles.role,
           content: forumPosts.content,
           deleted_at: forumPosts.deleted_at,
           like_count: forumPosts.like_count,
@@ -305,6 +306,7 @@ export function getForumPosts(thread: Pick<ForumThread, 'id' | 'number'>, page: 
         })
         .from(forumPosts)
         .leftJoin(author, eq(author.id, forumPosts.author_id))
+        .leftJoin(userRoles, eq(userRoles.user_id, forumPosts.author_id))
         .leftJoin(importedAuthor, eq(importedAuthor.id, forumPosts.imported_author_id))
         .where(
           and(

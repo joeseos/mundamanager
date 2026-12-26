@@ -20,7 +20,6 @@ interface Member {
     id: string;
     username: string;
     updated_at: string;
-    user_role: string;
   };
   gangs: {
     id: string;
@@ -70,8 +69,7 @@ export default function MemberSearchBar({
         profile: {
           id: user.id,
           username: user.username,
-          updated_at: new Date().toISOString(),
-          user_role: 'user'
+          updated_at: new Date().toISOString()
         },
         gangs: []  // Start with an empty gangs array for the new instance
       };

@@ -83,7 +83,7 @@ async function _getCampaignMembers(campaignId: string) {
         joined_at: sql<string | null>`to_json(${member.joined_at})`.as('joined_at'),
       }),
       where: (member, { eq }) => eq(member.campaign_id, campaignId),
-      with: { profile: { columns: { id: true, username: true, updated_at: true, user_role: true } } },
+      with: { profile: { columns: { id: true, username: true, updated_at: true } } },
     }),
     // ACCEPTED and PENDING gangs; pending ones are shown with a label
     db.query.campaignGangs.findMany({
@@ -137,8 +137,7 @@ async function _getCampaignMembers(campaignId: string) {
     profile: {
       id: member.profile?.id || '',
       username: member.profile?.username || '',
-      updated_at: member.profile?.updated_at || '',
-      user_role: member.profile?.user_role || ''
+      updated_at: member.profile?.updated_at || ''
     },
     gangs: (gangsByMember[member.id] ?? []).map((cg) => {
       const allegiance = cg.campaign_type_allegiance ?? cg.campaign_allegiance;

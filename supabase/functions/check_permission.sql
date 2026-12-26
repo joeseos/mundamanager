@@ -16,11 +16,9 @@ DECLARE
   v_is_admin BOOLEAN := FALSE;
   v_campaign_role TEXT := NULL;
 BEGIN
-  SELECT (user_role = 'admin') INTO v_is_admin
-  FROM profiles
-  WHERE id = p_user_id;
-
-  v_is_admin := COALESCE(v_is_admin, FALSE);
+  v_is_admin := EXISTS (
+    SELECT 1 FROM user_roles r WHERE r.user_id = p_user_id AND r.role = 'admin'
+  );
 
   IF p_campaign_id IS NOT NULL THEN
     SELECT
