@@ -669,11 +669,9 @@ DECLARE
   v_is_admin BOOLEAN := FALSE;
   v_campaign_role TEXT := NULL;
 BEGIN
-  SELECT (user_role = 'admin') INTO v_is_admin
-  FROM profiles
-  WHERE id = p_user_id;
-
-  v_is_admin := COALESCE(v_is_admin, FALSE);
+  v_is_admin := EXISTS (
+    SELECT 1 FROM user_roles r WHERE r.user_id = p_user_id AND r.role = 'admin'
+  );
 
   IF p_campaign_id IS NOT NULL THEN
     SELECT
@@ -1321,14 +1319,15 @@ BEGIN
   claims := event->'claims';
 
   SELECT
-    user_role,
-    username,
-    patreon_tier_id,
-    patreon_tier_title,
-    patron_status
+    r.role AS user_role,
+    p.username,
+    p.patreon_tier_id,
+    p.patreon_tier_title,
+    p.patron_status
   INTO profile_row
-  FROM public.profiles
-  WHERE id = (event->>'user_id')::uuid;
+  FROM public.profiles p
+  LEFT JOIN public.user_roles r ON r.user_id = p.id
+  WHERE p.id = (event->>'user_id')::uuid;
 
   IF NOT FOUND THEN
     RETURN event;
@@ -1641,7 +1640,7 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  IF EXISTS (SELECT 1 FROM profiles p WHERE p.id = NEW.user_id AND p.user_role IN ('admin', 'moderator')) THEN
+  IF EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = NEW.user_id AND r.role IN ('admin', 'moderator')) THEN
     RAISE EXCEPTION 'Moderators and admins can''t be banned' USING ERRCODE = 'MM002';
   END IF;
 
@@ -4070,82 +4069,6 @@ $$;
 
 
 --
--- Name: get_gang_permissions(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.get_gang_permissions(p_user_id uuid, p_gang_id uuid) RETURNS json
-    LANGUAGE plpgsql STABLE SECURITY DEFINER
-    SET search_path TO 'public'
-    AS $$
-DECLARE
-  v_is_admin BOOLEAN := FALSE;
-  v_is_owner BOOLEAN := FALSE;
-  v_campaign_role TEXT := NULL;
-  v_is_campaign_owner BOOLEAN := FALSE;
-  v_is_campaign_arbitrator BOOLEAN := FALSE;
-  v_can_edit BOOLEAN := FALSE;
-  v_can_delete BOOLEAN := FALSE;
-BEGIN
-  -- Check if user is admin (profiles.user_role = 'admin')
-  SELECT (user_role = 'admin') INTO v_is_admin
-  FROM profiles
-  WHERE id = p_user_id;
-
-  -- Default to false if user not found
-  v_is_admin := COALESCE(v_is_admin, FALSE);
-
-  -- Check if user owns the gang (gangs.user_id = p_user_id)
-  SELECT (user_id = p_user_id) INTO v_is_owner
-  FROM gangs
-  WHERE id = p_gang_id;
-
-  -- Default to false if gang not found
-  v_is_owner := COALESCE(v_is_owner, FALSE);
-
-  -- Get highest campaign role for this user across all campaigns containing this gang
-  -- Role hierarchy: OWNER > ARBITRATOR > MEMBER
-  -- Only consider ACCEPTED gang assignments (security fix for PR 1)
-  SELECT
-    CASE
-      WHEN bool_or(cm.role = 'OWNER') THEN 'OWNER'
-      WHEN bool_or(cm.role = 'ARBITRATOR') THEN 'ARBITRATOR'
-      WHEN bool_or(cm.role = 'MEMBER') THEN 'MEMBER'
-      ELSE NULL
-    END INTO v_campaign_role
-  FROM campaign_gangs cg
-  INNER JOIN campaign_members cm ON cm.campaign_id = cg.campaign_id AND cm.user_id = p_user_id
-  WHERE cg.gang_id = p_gang_id
-    AND cg.status = 'ACCEPTED';
-
-  -- Determine campaign permission flags
-  v_is_campaign_owner := (v_campaign_role = 'OWNER');
-  v_is_campaign_arbitrator := (v_campaign_role = 'ARBITRATOR');
-
-  -- Calculate composite permissions
-  v_can_edit := v_is_owner OR v_is_admin OR v_is_campaign_owner OR v_is_campaign_arbitrator;
-  v_can_delete := v_is_owner OR v_is_admin OR v_is_campaign_owner OR v_is_campaign_arbitrator;
-
-  -- Return JSON matching UserPermissions interface
-  RETURN json_build_object(
-    'isOwner', v_is_owner,
-    'isAdmin', v_is_admin,
-    'canEdit', v_can_edit,
-    'canDelete', v_can_delete,
-    'canView', TRUE,
-    'userId', p_user_id
-  );
-END;
-$$;
-
-
---
--- Name: FUNCTION get_gang_permissions(p_user_id uuid, p_gang_id uuid); Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON FUNCTION public.get_gang_permissions(p_user_id uuid, p_gang_id uuid) IS 'Returns gang permissions for a user. Consolidates 3 queries (profiles, gangs, campaign_members) into 1 RPC call. Used for both gang and fighter permissions.';
-
-
---
 -- Name: handle_new_user(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -5463,10 +5386,8 @@ CREATE TABLE public.custom_equipment (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone,
     equipment_name text,
-    "OLDtrading_post_category" text,
     availability text,
     cost numeric,
-    "OLDfaction" text,
     variant text,
     equipment_category text,
     equipment_category_id uuid,
@@ -5755,7 +5676,7 @@ CREATE TABLE public.custom_weapon_profiles (
     traits text,
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     weapon_group_id uuid,
-    sort_order numeric,
+    sort_order integer,
     user_id uuid,
     lethality text
 );
@@ -5999,7 +5920,7 @@ CREATE TABLE public.fighter_effect_types (
     updated_at timestamp with time zone,
     fighter_effect_category_id uuid,
     type_specific_data jsonb,
-    sort_order numeric,
+    sort_order integer,
     edition_id uuid NOT NULL
 );
 
@@ -6021,7 +5942,7 @@ CREATE TABLE public.fighter_effects (
     fighter_equipment_id uuid,
     target_equipment_id uuid,
     fighter_skill_id uuid,
-    sort_order numeric
+    sort_order integer
 );
 
 
@@ -6425,8 +6346,7 @@ CREATE TABLE public.fighter_type_gang_legacies (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone,
     fighter_type_id uuid,
-    fighter_gang_legacy_id uuid,
-    "OLDgang_affiliation_id" uuid
+    fighter_gang_legacy_id uuid
 );
 
 
@@ -7336,7 +7256,6 @@ CREATE TABLE public.profiles (
     id uuid NOT NULL,
     username text NOT NULL,
     updated_at timestamp with time zone DEFAULT timezone('utc'::text, now()) NOT NULL,
-    user_role text DEFAULT 'user'::text,
     patreon_user_id text,
     patron_status text,
     patreon_tier_title text,
@@ -7659,6 +7578,26 @@ CREATE TABLE public.user_notification_preferences (
 
 
 --
+-- Name: user_roles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.user_roles (
+    user_id uuid NOT NULL,
+    role text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone,
+    CONSTRAINT user_roles_role_check CHECK ((role = ANY (ARRAY['admin'::text, 'moderator'::text])))
+);
+
+
+--
+-- Name: TABLE user_roles; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.user_roles IS 'Admins and moderators. A user with no row is a normal user. Only admins write it.';
+
+
+--
 -- Name: vehicle_types; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -7738,7 +7677,7 @@ CREATE TABLE public.weapon_profiles (
     traits text,
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     weapon_group_id uuid,
-    sort_order numeric,
+    sort_order integer,
     lethality text
 );
 
@@ -8971,6 +8910,14 @@ ALTER TABLE ONLY public.user_guides
 
 ALTER TABLE ONLY public.user_notification_preferences
     ADD CONSTRAINT user_notification_preferences_pkey PRIMARY KEY (user_id, notification_type);
+
+
+--
+-- Name: user_roles user_roles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_roles
+    ADD CONSTRAINT user_roles_pkey PRIMARY KEY (user_id);
 
 
 --
@@ -13914,6 +13861,14 @@ ALTER TABLE ONLY public.user_notification_preferences
 
 
 --
+-- Name: user_roles user_roles_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_roles
+    ADD CONSTRAINT user_roles_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
+
+
+--
 -- Name: vehicle_types vehicle_types_edition_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -13960,6 +13915,13 @@ CREATE POLICY "Admins can delete campaign trades" ON public.campaign_trades FOR 
 
 
 --
+-- Name: user_roles Admins can delete user roles; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Admins can delete user roles" ON public.user_roles FOR DELETE TO authenticated USING (( SELECT private.is_admin() AS is_admin));
+
+
+--
 -- Name: campaign_trade_items Admins can insert campaign trade items; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -13974,6 +13936,13 @@ CREATE POLICY "Admins can insert campaign trades" ON public.campaign_trades FOR 
 
 
 --
+-- Name: user_roles Admins can insert user roles; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Admins can insert user roles" ON public.user_roles FOR INSERT TO authenticated WITH CHECK (( SELECT private.is_admin() AS is_admin));
+
+
+--
 -- Name: campaign_trade_items Admins can update campaign trade items; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -13985,6 +13954,13 @@ CREATE POLICY "Admins can update campaign trade items" ON public.campaign_trade_
 --
 
 CREATE POLICY "Admins can update campaign trades" ON public.campaign_trades FOR UPDATE TO authenticated USING (( SELECT private.is_admin() AS is_admin)) WITH CHECK (( SELECT private.is_admin() AS is_admin));
+
+
+--
+-- Name: user_roles Admins can update user roles; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Admins can update user roles" ON public.user_roles FOR UPDATE TO authenticated USING (( SELECT private.is_admin() AS is_admin)) WITH CHECK (( SELECT private.is_admin() AS is_admin));
 
 
 --
@@ -16334,6 +16310,13 @@ CREATE POLICY "Requester, arbitrators or admin can view join requests" ON public
 
 
 --
+-- Name: user_roles Signed-in users can view user roles; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Signed-in users can view user roles" ON public.user_roles FOR SELECT TO authenticated USING (true);
+
+
+--
 -- Name: user_guides User guides are viewable by everyone; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -17966,6 +17949,12 @@ ALTER TABLE public.user_guides ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.user_notification_preferences ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: user_roles; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.user_roles ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: vehicle_types; Type: ROW SECURITY; Schema: public; Owner: -
