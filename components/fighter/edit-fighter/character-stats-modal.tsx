@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
-import { FighterEffect, FighterProps as Fighter } from '@/types/fighter';
+import { FighterEffect } from '@/types/fighter';
+import type { GangFighter as Fighter } from '@/types/gang';
 import {
   hasSaveCharacteristic,
   initiativeAndMentalCharacteristicSuffix,

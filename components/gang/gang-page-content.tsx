@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useState, useCallback, useMemo } from 'react';
-import { FighterProps } from "@/types/fighter";
+import type { GangFighter } from "@/types/gang";
 import { FighterType } from "@/types/fighter-type";
 import Gang from "@/components/gang/gang";
 import Tabs from "@/components/tabs";
@@ -77,7 +77,7 @@ interface GangDataState {
     created_at: string;
     last_updated: string;
     user_id: string;
-    fighters: FighterProps[];
+    fighters: GangFighter[];
     fighterTypes: FighterType[];
     stash: StashItem[];
     vehicles: VehicleProps[];
@@ -201,7 +201,7 @@ export default function GangPageContent({
     }));
   }, []);
 
-  const handleFighterUpdate = useCallback((updatedFighter: FighterProps, skipRatingUpdate?: boolean) => {
+  const handleFighterUpdate = useCallback((updatedFighter: GangFighter, skipRatingUpdate?: boolean) => {
     setGangData((prev: GangDataState) => {
       // If server provided updated rating, use that instead of calculating
       if (skipRatingUpdate) {
@@ -238,7 +238,7 @@ export default function GangPageContent({
       
       // Calculate rating change from vehicle updates
       let ratingChange = 0;
-      let nextFighter: FighterProps = { ...updatedFighter };
+      let nextFighter: GangFighter = { ...updatedFighter };
       let vehicleChanged = false;
       
       // If fighter now has a vehicle that it didn't have before
@@ -297,7 +297,7 @@ export default function GangPageContent({
     });
   }, []);
 
-  const handleFighterAdd = useCallback((newFighter: FighterProps, cost: number) => {
+  const handleFighterAdd = useCallback((newFighter: GangFighter, cost: number) => {
     setGangData((prev: GangDataState) => {
       // Add the new fighter to the fighters array
       const updatedFighters = [...prev.processedData.fighters, newFighter];
@@ -376,12 +376,16 @@ export default function GangPageContent({
   }, []);
 
   // Reconcile handler for optimistic updates - replaces temp fighter with real one
-  const handleFighterReconcile = useCallback((tempFighterId: string, realFighter: FighterProps) => {
+  const handleFighterReconcile = useCallback((tempFighterId: string, realFighter: GangFighter) => {
     setGangData((prev: GangDataState) => {
       // Replace the temp fighter with the real one
       const updatedFighters = prev.processedData.fighters.map(f =>
         f.id === tempFighterId ? realFighter : f
       );
+      // The real fighter's cost includes what the temp one could not know, e.g. the
+      // beasts its default gear came with
+      const tempCredits = prev.processedData.fighters.find(f => f.id === tempFighterId)?.credits ?? realFighter.credits;
+      const ratingDelta = realFighter.credits - tempCredits;
 
       // Update positioning - replace temp ID with real ID
       const updatedPositioning = { ...prev.processedData.positioning };
@@ -397,6 +401,8 @@ export default function GangPageContent({
         processedData: {
           ...prev.processedData,
           fighters: updatedFighters,
+          rating: prev.processedData.rating + ratingDelta,
+          wealth: prev.processedData.wealth + ratingDelta,
           positioning: updatedPositioning
         }
       };
@@ -473,13 +479,13 @@ export default function GangPageContent({
     }));
   }, []);
 
-  const [xpModalFighter, setXpModalFighter] = useState<FighterProps | null>(null);
-  const [injuryModalFighter, setInjuryModalFighter] = useState<FighterProps | null>(null);
+  const [xpModalFighter, setXpModalFighter] = useState<GangFighter | null>(null);
+  const [injuryModalFighter, setInjuryModalFighter] = useState<GangFighter | null>(null);
   const [injuryModalOpenAddOnMount, setInjuryModalOpenAddOnMount] = useState(false);
-  const [vehicleModalFighter, setVehicleModalFighter] = useState<FighterProps | null>(null);
+  const [vehicleModalFighter, setVehicleModalFighter] = useState<GangFighter | null>(null);
   const [vehicleModalOpenAddOnMount, setVehicleModalOpenAddOnMount] = useState(false);
-  const [rescueModalFighter, setRescueModalFighter] = useState<FighterProps | null>(null);
-  const [resurrectModalFighter, setResurrectModalFighter] = useState<FighterProps | null>(null);
+  const [rescueModalFighter, setRescueModalFighter] = useState<GangFighter | null>(null);
+  const [resurrectModalFighter, setResurrectModalFighter] = useState<GangFighter | null>(null);
   const [isResurrectSubmitting, setIsResurrectSubmitting] = useState(false);
   const [openActionMenuFighterId, setOpenActionMenuFighterId] = useState<string | null>(null);
 
@@ -957,7 +963,7 @@ export default function GangPageContent({
         const injuryModalTitle = injuryModalOpenAddOnMount
           ? (currentFighter.is_spyrer ? "Add Rig Glitches" : "Add Lasting Injuries")
           : (currentFighter.is_spyrer ? "Rig Glitches" : "Lasting Injuries");
-        const fighterCampaigns = (currentFighter.campaigns ?? gangData.processedData.campaigns ?? [])
+        const fighterCampaigns = (gangData.processedData.campaigns ?? [])
           .map((campaign: { campaign_id?: string; id?: string }) => ({
             campaign_id: campaign.campaign_id ?? campaign.id,
           }))
@@ -1157,7 +1163,7 @@ export default function GangPageContent({
               onGangCreditsUpdate={handleGangCreditsUpdate}
               userPermissions={userPermissions}
               editionSlug={gangData.processedData.edition_slug ?? null}
-              fighterCampaigns={currentFighter.campaigns ?? gangData.processedData.campaigns}
+              fighterCampaigns={gangData.processedData.campaigns}
               fighterRecovery={currentFighter.recovery}
             />
           </Modal>

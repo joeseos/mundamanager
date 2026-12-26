@@ -7,7 +7,7 @@ import { clientErrorMessage, getAppDb, withUserWrite } from '@/utils/db/client';
 import { customTradingPostEquipment, fighterEffects, fighterEffectTypes, fighterEquipment } from '@/utils/db/schema';
 import { equipmentHasEffect, insertEffectsFromTypes, readEffectTypes, type InsertedEffect } from '@/utils/fighter-effect-inserts';
 import type { TypeSpecificData } from '@/types/fighter-effect';
-import { WEAPON_PROFILE_COLUMNS } from '@/app/lib/shared/gang-data';
+import { getGangFightersByIds, WEAPON_PROFILE_COLUMNS } from '@/app/lib/shared/gang-data';
 
 import { updateGangFinancials } from '@/utils/gang-rating-and-wealth';
 import { logEquipmentAction } from './logs/equipment-logs';
@@ -15,7 +15,7 @@ import { getFighterTotalCost } from '@/app/lib/shared/fighter-data';
 import { getAuthenticatedUser } from '@/utils/auth';
 import { BEAST_OWNER_STATUS, fighterRowCostTarget, STATUS_COLUMNS, vehicleCostTarget } from '@/utils/fighter-status';
 import { EquipmentGrants, ResourceCost, CostResourcePayload, isBeastWargear } from '@/types/equipment';
-import { createExoticBeastsForEquipment, invalidateBeastOwnerCache, stashItemFighters } from '@/utils/exotic-beasts';
+import { createExoticBeastsForEquipment, invalidateBeastOwnerCache, stashItemFighters, type CreatedFamiliar } from '@/utils/exotic-beasts';
 import { syncSubtypeGrants } from '@/utils/fighter-subtype-grants';
 import { grantedSkillsFromEffect } from '@/utils/effect-modifiers';
 import { clearHardpointReference } from './vehicle-hardpoints';
@@ -461,7 +461,7 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
 
     // Handle familiar creation. A beast needs an owner, so beast wargear creates its fighter
     // when bought for a fighter; any other item (the Trazior Pattern Sentry Gun) in the stash.
-    let createdFamiliars: any[] = [];
+    let createdFamiliars: CreatedFamiliar[] = [];
     let createdFamiliarsRatingDelta = 0;
     const createsFamiliars = isBeastWargear(equipmentDetails.equipment_category)
       ? !!params.fighter_id && !params.buy_for_gang_stash
@@ -714,14 +714,13 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
       }
     }
 
-    // Add familiar info if created (custom addition beyond RPC)
+    // The created fighters as the gang page shows them; their owner is read too, for
+    // its name and status
     if (createdFamiliars.length > 0) {
-      responseData.created_familiars = createdFamiliars;
-      responseData.created_familiars_info = {
-        count: createdFamiliars.length,
-        owner_fighter_id: params.fighter_id,
-        familiars: createdFamiliars
-      };
+      const familiarIds = createdFamiliars.map(familiar => familiar.id);
+      const fighterIds = params.fighter_id ? [params.fighter_id, ...familiarIds] : familiarIds;
+      const fighters = await getGangFightersByIds(params.gang_id, fighterIds, editionSlug);
+      responseData.created_familiars = fighters.filter(fighter => familiarIds.includes(fighter.id));
     }
 
     return {

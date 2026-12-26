@@ -1,12 +1,12 @@
 import { useSortable } from '@dnd-kit/react/sortable';
 import { directionBiased } from '@dnd-kit/collision';
 import FighterCard from './fighter-card';
-import { FighterProps } from '@/types/fighter';
+import type { GangFighter } from '@/types/gang';
 import { GangPageViewMode } from './ViewModeDropdown';
 import { UserPermissions } from '@/types/user-permissions';
 
 interface SortableFighterProps {
-  fighter: FighterProps;
+  fighter: GangFighter;
   index: number;
   viewMode?: GangPageViewMode;
   userPermissions?: UserPermissions;

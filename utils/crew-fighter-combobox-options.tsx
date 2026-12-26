@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { FighterProps } from '@/types/fighter';
+import type { GangFighter } from '@/types/gang';
 import { sortFightersByPositioning } from '@/utils/fighter-positioning';
 import { IoSkull } from 'react-icons/io5';
 import { MdChair } from 'react-icons/md';
@@ -23,7 +23,7 @@ export interface CrewFighterOption {
  * stable at [fighters, positioning].
  */
 export function useCrewFighterOptions(
-  fighters: FighterProps[],
+  fighters: GangFighter[],
   positioning: Record<number, string> | undefined
 ): CrewFighterOption[] {
   return useMemo(() => {

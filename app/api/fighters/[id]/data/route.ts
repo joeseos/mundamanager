@@ -1,7 +1,6 @@
 import { getFighterBasic } from "@/app/lib/shared/fighter-data";
 import { getGangCore, getGangFightersList } from "@/app/lib/shared/gang-data";
 import type { GangFighter } from "@/types/gang";
-import type { FighterProps } from "@/types/fighter";
 import { applySpecialRulesModifiers, calculateAdjustedStats, calculateVehicleStats } from "@/utils/effect-modifiers";
 import { publicDataOptions, publicDataResponse, transformFighterSummaryForData } from "@/utils/public-data-response";
 
@@ -77,7 +76,7 @@ function transformVehicleForData(vehicle: any) {
  */
 function transformFighterForData(fighter: GangFighter, gang: { id: string; name: string }) {
   // The fighter card shows stats and special rules with every effect applied
-  const stats = calculateAdjustedStats(fighter as unknown as FighterProps);
+  const stats = calculateAdjustedStats(fighter);
   const allEffects = Object.values(fighter.effects ?? {}).flat();
 
   const { id, ...summary } = transformFighterSummaryForData(fighter);

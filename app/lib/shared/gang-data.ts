@@ -554,7 +554,7 @@ export const getGangFightersBundle = async (gangId: string): Promise<GangFighter
   // The rules are cached globally, so editing one takes effect without busting
   // every roster; the gang's own scope columns come with the roster, whose tag
   // invalidateGang busts when the gang's origin or subtypes change
-  const [{ gangScope, ...roster }, rules] = await Promise.all([
+  const [roster, rules] = await Promise.all([
     unstable_cache(
       async () => flattenRoster(gangId, await rosterQuery(getAppDb(), gangId)),
       [`gang-fighters-bundle-v8-${gangId}`],
@@ -565,12 +565,43 @@ export const getGangFightersBundle = async (gangId: string): Promise<GangFighter
     )(),
     getGangRules()
   ]);
+  return withGangRules(roster, rules);
+};
+
+/**
+ * Some of a gang's fighters as the gang page shows them, read uncached: for a
+ * server action that returns the fighters it has just written. A beast's owner
+ * must be among the ids for the beast to carry its owner's name and status.
+ */
+export const getGangFightersByIds = async (
+  gangId: string,
+  fighterIds: string[],
+  gangEditionSlug: string | null
+): Promise<GangFighter[]> => {
+  if (fighterIds.length === 0) return [];
+  const [roster, rules] = await Promise.all([
+    rosterQuery(getAppDb(), gangId, fighterIds).then((gang) => flattenRoster(gangId, gang)),
+    getGangRules()
+  ]);
+  const { gangScope } = roster;
+  return assembleGangFighters(withGangRules(roster, rules), {
+    gangEditionSlug,
+    gangTypeId: gangScope?.gang_type_id ?? null,
+    gangOriginId: gangScope?.gang_origin_id ?? null,
+    gangSubtypeIds: gangScope?.gang_subtypes ?? [],
+  });
+};
+
+function withGangRules(
+  { gangScope, ...roster }: ReturnType<typeof flattenRoster>,
+  rules: GangRuleRow[]
+): GangFightersBundle {
   return {
     ...roster,
     gangTypeId: gangScope?.gang_type_id ?? null,
     gangRules: gangScope ? resolveGangRules(rules, gangScope) : []
   };
-};
+}
 
 /**
  * Every gang rule row with its effect type and modifiers. A handful of
@@ -754,13 +785,15 @@ const VEHICLE_COLUMNS = {
 } as const;
 
 /** The whole roster in one query, nested under the gang row. */
-function rosterQuery(db: AppDb, gangId: string) {
+/** The gang's roster, or only the given fighters and the vehicles they hold. */
+function rosterQuery(db: AppDb, gangId: string, fighterIds?: string[]) {
   return db.query.gangs.findFirst({
     columns: { id: true, gang_type_id: true, gang_origin_id: true, gang_subtypes: true },
     where: (gang, { eq }) => eq(gang.id, gangId),
     with: {
       fighters: {
         columns: FIGHTER_COLUMNS,
+        where: fighterIds ? (fighter, { inArray }) => inArray(fighter.id, fighterIds) : undefined,
         with: {
           fighter_gang_legacy: { columns: { id: true, fighter_type_id: true, name: true } },
           fighter_types: {
@@ -847,6 +880,7 @@ function rosterQuery(db: AppDb, gangId: string) {
       },
       vehicles: {
         columns: VEHICLE_COLUMNS,
+        where: fighterIds ? (vehicle, { inArray }) => inArray(vehicle.fighter_id, fighterIds) : undefined,
         with: {
           fighter_equipment: EQUIPMENT_QUERY,
           fighter_effects: EFFECTS_QUERY,

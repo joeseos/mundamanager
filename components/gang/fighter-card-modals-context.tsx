@@ -1,7 +1,6 @@
 'use client';
 
 import React, { createContext, useContext } from 'react';
-import type { FighterProps, Vehicle } from '@/types/fighter';
 
 export interface OpenInjuryModalOptions {
   /** When true, open the Add Lasting Injuries / Add Rig Glitches modal instead of the list view */

@@ -4,7 +4,8 @@
  * Uses the same database tables: fighter_effects + fighter_effect_modifiers
  */
 
-import { FighterProps, FighterEffect, EffectCategory, Vehicle } from '@/types/fighter';
+import { FighterEffect, EffectCategory, Vehicle } from '@/types/fighter';
+import type { GangFighter } from '@/types/gang';
 import { WeaponProfile } from '@/types/equipment';
 import { TraitModificationData } from '@/types/fighter-effect';
 
@@ -120,12 +121,17 @@ function applyNumericModifiers(
 // FIGHTER STAT EFFECTS
 // =============================================================================
 
+type FighterStatName = 'movement' | 'weapon_skill' | 'ballistic_skill' | 'strength' | 'toughness' | 'wounds'
+  | 'initiative' | 'attacks' | 'leadership' | 'cool' | 'willpower' | 'intelligence';
+
 /**
  * Calculate fighter stats with all effects applied
  * Processes all effect categories: injuries, equipment, advancements, etc.
  * SAFE: Defaults to 'add' operation for backward compatibility
  */
-export function calculateAdjustedStats(fighter: FighterProps) {
+export function calculateAdjustedStats(
+  fighter: Pick<GangFighter, FighterStatName | 'save'> & { effects?: Record<string, FighterEffect[] | undefined> }
+) {
   // Start with base stats
   const adjustedStats = {
     movement: fighter.movement,
@@ -143,7 +149,8 @@ export function calculateAdjustedStats(fighter: FighterProps) {
     save: fighter.save  // N26 only; null for pre-N26 fighters
   };
 
-  if (fighter.effects) {
+  const fighterEffects = fighter.effects;
+  if (fighterEffects) {
     const processEffects = (effects: FighterEffect[]) => {
       effects?.forEach(effect => {
         if (effect.fighter_effect_modifiers?.length > 0) {
@@ -186,33 +193,8 @@ export function calculateAdjustedStats(fighter: FighterProps) {
     const effectCategories: FighterEffectCategory[] = ['injuries', 'advancements', 'bionics', 'cyberteknika', 'gene-smithing', 'rig-glitches', 'power-boosts', 'augmentations', 'equipment', 'user', 'skills'];
 
     effectCategories.forEach(category => {
-      if (Array.isArray(fighter.effects[category])) {
-        processEffects(fighter.effects[category] || []);
-      }
-    });
-  }
-
-  // Apply old-style advancements if present (for backward compatibility)
-  if (fighter.advancements?.characteristics) {
-    const statNameMapping: { [key: string]: keyof typeof adjustedStats } = {
-      'Ballistic Skill': 'ballistic_skill',
-      'Weapon Skill': 'weapon_skill',
-      'Strength': 'strength',
-      'Toughness': 'toughness',
-      'Wounds': 'wounds',
-      'Initiative': 'initiative',
-      'Attacks': 'attacks',
-      'Leadership': 'leadership',
-      'Cool': 'cool',
-      'Willpower': 'willpower',
-      'Intelligence': 'intelligence',
-      'Movement': 'movement'
-    };
-
-    Object.entries(fighter.advancements.characteristics).forEach(([statName, advancement]) => {
-      const statProperty = statNameMapping[statName];
-      if (statProperty) {
-        adjustedStats[statProperty] += advancement.characteristic_value;
+      if (Array.isArray(fighterEffects[category])) {
+        processEffects(fighterEffects[category] || []);
       }
     });
   }

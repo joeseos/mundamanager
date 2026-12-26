@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { FighterProps as Fighter } from '@/types/fighter';
+import type { GangFighter as Fighter } from '@/types/gang';
 import {
   hasSaveCharacteristic,
   initiativeAndMentalCharacteristicSuffix,

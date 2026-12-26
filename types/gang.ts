@@ -1,4 +1,5 @@
 import type { WeaponProps, WargearItem } from '@/types/fighter';
+import type { FighterEffect } from '@/types/fighter-effect';
 import type { GangRuleEffect } from '@/utils/gang-rules';
 import { portraitPublicUrl, PORTRAIT_CATALOGUES } from '@/utils/portrait-catalogue';
 
@@ -149,7 +150,7 @@ export interface GangFighter {
   fighter_specialisation?: {
     fighter_specialisation: string;
     fighter_specialisation_id: string;
-  };
+  } | null;
   fighter_variant?: string | null;
   alliance_crew_name?: string;
   is_spyrer?: boolean;
@@ -178,7 +179,8 @@ export interface GangFighter {
   starting_xp: number | null;
   weapons: WeaponProps[];
   wargear: WargearItem[];
-  effects: Record<string, any[]>;
+  /** By category name; a category with no effects is absent */
+  effects: Record<string, FighterEffect[]>;
   skills: Record<string, any>;
   vehicles: any[];
   cost_adjustment?: number;
@@ -205,6 +207,8 @@ export interface GangFighter {
   active_loadout_name?: string;
   /** When true, this entry represents the fighter's in-game active loadout (used for print filtering) */
   isActiveLoadoutForPrint?: boolean;
+  /** The fighter page's Underhive Outcasts archetype; the gang page does not read it */
+  selected_archetype_id?: string | null;
 }
 
 /** Assembly options for assembleGangFighters / getGangFightersList. */

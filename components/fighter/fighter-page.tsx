@@ -1,6 +1,6 @@
 'use client';
 
-import type { GangFighterIndexEntry } from '@/types/gang';
+import type { GangFighter, GangFighterIndexEntry } from '@/types/gang';
 import { FighterSkills, FighterEffect } from "@/types/fighter";
 import { FighterDetailsCard } from "@/components/fighter/fighter-details-card";
 import { WeaponList } from "@/components/fighter/fighter-equipment-list";
@@ -111,19 +111,7 @@ interface Fighter {
   cost_adjustment?: number;
   injury_advances?: number;
   skills?: FighterSkills;
-  effects: {
-    injuries: FighterEffect[];
-    advancements: FighterEffect[];
-    bionics: FighterEffect[];
-    cyberteknika: FighterEffect[];
-    'gene-smithing': FighterEffect[];
-    'rig-glitches': FighterEffect[];
-    'power-boosts': FighterEffect[];
-    augmentations: FighterEffect[];
-    equipment: FighterEffect[];
-    user: FighterEffect[];
-    skills: FighterEffect[];
-  };
+  effects: GangFighter['effects'];
   vehicles?: Vehicle[];
   gang_id?: string;
   gang_type_id?: string;
@@ -426,47 +414,13 @@ export default function FighterPage({
   // Add conditional rendering based on permissions
   const canShowEditButtons = userPermissions.canEdit;
 
-  // Helper function to convert Fighter to FighterProps for EditFighterModal
-  const convertToFighterProps = (fighter: Fighter): any => {
-    return {
-      ...fighter,
-      base_stats: {
-        movement: fighter.movement,
-        weapon_skill: fighter.weapon_skill,
-        ballistic_skill: fighter.ballistic_skill,
-        strength: fighter.strength,
-        toughness: fighter.toughness,
-        wounds: fighter.wounds,
-        initiative: fighter.initiative,
-        attacks: fighter.attacks,
-        leadership: fighter.leadership,
-        cool: fighter.cool,
-        willpower: fighter.willpower,
-        intelligence: fighter.intelligence,
-      },
-      current_stats: {
-        movement: fighter.movement,
-        weapon_skill: fighter.weapon_skill,
-        ballistic_skill: fighter.ballistic_skill,
-        strength: fighter.strength,
-        toughness: fighter.toughness,
-        wounds: fighter.wounds,
-        initiative: fighter.initiative,
-        attacks: fighter.attacks,
-        leadership: fighter.leadership,
-        cool: fighter.cool,
-        willpower: fighter.willpower,
-        intelligence: fighter.intelligence,
-      },
-      total_xp: fighter.total_xp,
-      weapons: [],
-      wargear: [],
-      advancements: {
-        characteristics: {},
-        skills: {}
-      }
-    };
-  };
+  // The page's fighter in the shape EditFighterModal takes
+  const toEditModalFighter = (fighter: Fighter): any => ({
+    ...fighter,
+    total_xp: fighter.total_xp,
+    weapons: [],
+    wargear: [],
+  });
 
   const handleEquipmentUpdate = useCallback((updatedEquipment: Equipment[], newFighterCredits: number, newGangCredits: number, deletedEffects: any[] = []) => {
     setFighterData(prev => {
@@ -743,8 +697,6 @@ export default function FighterPage({
             xp={fighterData.fighter?.xp || 0}
             starting_xp={fighterData.fighter?.starting_xp ?? null}
             total_xp={fighterData.fighter?.total_xp || 0}
-            advancements={fighterData.fighter?.advancements || { characteristics: {}, skills: {} }}
-            skills={fighterData.fighter?.skills || {}}
             onNameUpdate={handleNameUpdate}
             onAddXp={() => handleModalToggle('addXp', true)}
             onEdit={canShowEditButtons ? () => handleModalToggle('editFighter', true) : undefined}
@@ -759,18 +711,7 @@ export default function FighterPage({
             kill_count={fighterData.fighter?.kill_count}
             is_spyrer={fighterData.fighter?.is_spyrer}
             is_vehicle={fighterData.fighter?.is_vehicle}
-            effects={fighterData.fighter.effects || {
-              injuries: [],
-              advancements: [],
-              bionics: [],
-              cyberteknika: [],
-              'gene-smithing': [],
-              'rig-glitches': [],
-              augmentations: [],
-              equipment: [],
-              user: [],
-              skills: []
-            }}
+            effects={fighterData.fighter.effects}
             vehicles={fighterData.fighter?.vehicles}
             gangId={fighterData.gang?.id}
             campaignId={fighterData.fighter?.campaigns?.[0]?.campaign_id}
@@ -1445,7 +1386,7 @@ export default function FighterPage({
 
           {uiState.modals.editFighter && fighterData.fighter && (
             <EditFighterModal
-              fighter={convertToFighterProps({ ...fighterData.fighter, edition_slug: editionSlug })}
+              fighter={toEditModalFighter({ ...fighterData.fighter, edition_slug: editionSlug })}
               initialValues={{
                 name: fighterData.fighter.fighter_name,
                 label: fighterData.fighter.label || '',

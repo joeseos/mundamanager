@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
-import { FighterProps, Vehicle, FighterEffect } from "@/types/fighter";
+import { Vehicle, FighterEffect } from "@/types/fighter";
+import type { GangFighter } from "@/types/gang";
 import { Equipment } from "@/types/equipment";
 import { VehicleEquipment } from "@/types/fighter";
 import { calculateAdjustedStats, applySpecialRulesModifiers, calculateVehicleStats } from "@/utils/effect-modifiers";
@@ -118,7 +119,7 @@ interface PrintGangProps {
     gang_type_has_origin?: boolean;
     created_at: string | Date | null;
     last_updated: string | Date | null;
-    fighters: FighterProps[];
+    fighters: GangFighter[];
     stash: any[];
     campaigns: any[];
     gang_subtypes: Array<{ id: string; subtype: string }>;
@@ -129,7 +130,7 @@ interface PrintGangProps {
     positioning: Record<number, string>;
     note?: string;
     /** Pre-filtered list with only active loadout per fighter (computed on server) */
-    fightersActiveLoadoutOnly?: FighterProps[];
+    fightersActiveLoadoutOnly?: GangFighter[];
   };
 }
 
@@ -554,13 +555,7 @@ export default function PrintGang({ gang }: PrintGangProps) {
                         .join(", ")
                     : "";
 
-                const skillNames: string[] = [];
-                if (fighter.advancements?.skills) {
-                  skillNames.push(...Object.keys(fighter.advancements.skills));
-                }
-                if (fighter.skills) {
-                  skillNames.push(...Object.keys(fighter.skills));
-                }
+                const skillNames = Object.keys(fighter.skills ?? {});
                 const skillsText =
                   skillNames.length > 0
                     ? Array.from(new Set(skillNames))

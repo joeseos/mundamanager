@@ -3,7 +3,7 @@ import { Input } from '../ui/input';
 import Modal from '@/components/ui/modal';
 import { toast } from 'sonner';
 import { VehicleProps } from '@/types/vehicle';
-import { FighterProps } from '@/types/fighter';
+import type { GangFighter } from '@/types/gang';
 import { Checkbox } from "@/components/ui/checkbox";
 import { Combobox } from "@/components/ui/combobox";
 import { InfoTooltip } from '@/components/ui/info-tooltip';
@@ -41,9 +41,9 @@ interface AddVehicleProps {
   onVehicleAdd: (newVehicle: VehicleProps) => void;
   onGangCreditsUpdate?: (newCredits: number) => void;
   onGangWealthUpdate?: (newWealth: number) => void;
-  fighters?: FighterProps[];
+  fighters?: GangFighter[];
   positioning?: Record<number, string>;
-  onFighterUpdate?: (updatedFighter: FighterProps) => void;
+  onFighterUpdate?: (updatedFighter: GangFighter) => void;
   userPermissions?: UserPermissions;
 }
 
