@@ -784,8 +784,7 @@ const VEHICLE_COLUMNS = {
   cost: true,
 } as const;
 
-/** The whole roster in one query, nested under the gang row. */
-/** The gang's roster, or only the given fighters and the vehicles they hold. */
+/** The gang's roster in one query, nested under the gang row, or only the given fighters and the vehicles they hold. */
 function rosterQuery(db: AppDb, gangId: string, fighterIds?: string[]) {
   return db.query.gangs.findFirst({
     columns: { id: true, gang_type_id: true, gang_origin_id: true, gang_subtypes: true },

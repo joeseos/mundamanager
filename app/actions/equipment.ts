@@ -714,13 +714,14 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
       }
     }
 
-    // The created fighters as the gang page shows them; their owner is read too, for
-    // its name and status
-    if (createdFamiliars.length > 0) {
-      const familiarIds = createdFamiliars.map(familiar => familiar.id);
-      const fighterIds = params.fighter_id ? [params.fighter_id, ...familiarIds] : familiarIds;
-      const fighters = await getGangFightersByIds(params.gang_id, fighterIds, editionSlug);
-      responseData.created_familiars = fighters.filter(fighter => familiarIds.includes(fighter.id));
+    // The fighters a stash purchase created (the card an item keeps in the stash), as the
+    // gang page shows them. Only the stash tab adds them; a fighter's purchase has no reader.
+    if (params.buy_for_gang_stash && createdFamiliars.length > 0) {
+      responseData.created_familiars = await getGangFightersByIds(
+        params.gang_id,
+        createdFamiliars.map(familiar => familiar.id),
+        editionSlug
+      );
     }
 
     return {
