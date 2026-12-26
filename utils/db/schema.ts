@@ -951,7 +951,6 @@ export const profiles = pgTable('profiles', {
   username: text('username').notNull(),
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }).default(sql`timezone('utc'::text, now())`).notNull(),
   avatar_url: text('avatar_url'),
-  user_role: text('user_role').default(sql`'user'::text`),
   patreon_user_id: text('patreon_user_id'),
   patron_status: text('patron_status'),
   patreon_tier_title: text('patreon_tier_title'),
@@ -960,6 +959,13 @@ export const profiles = pgTable('profiles', {
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).default(sql`timezone('utc'::text, now())`),
   welcome_notified_at: timestamp('welcome_notified_at', { withTimezone: true, mode: 'string' }),
   inactive_nudge_notified_at: timestamp('inactive_nudge_notified_at', { withTimezone: true, mode: 'string' }),
+});
+
+export const userRoles = pgTable('user_roles', {
+  user_id: uuid('user_id').primaryKey(),
+  role: text('role').$type<'admin' | 'moderator'>().notNull(),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
 });
 
 export const friends = pgTable('friends', {

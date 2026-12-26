@@ -952,9 +952,10 @@ export const getUserProfile = cache(async (userId: string): Promise<{
   return unstable_cache(
     async () => {
       const profile = await getAppDb().query.profiles.findFirst({
-        columns: { username: true, avatar_url: true, patreon_tier_id: true, patreon_tier_title: true, patron_status: true, user_role: true },
+        columns: { username: true, avatar_url: true, patreon_tier_id: true, patreon_tier_title: true, patron_status: true },
         extras: (profile, { sql }) => ({
           created_at: sql<string | null>`to_json(${profile.created_at})`.as('created_at'),
+          user_role: sql<string | null>`(select role from user_roles where user_id = ${profile.id})`.as('user_role'),
         }),
         where: (profile, { eq }) => eq(profile.id, userId),
       });

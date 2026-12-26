@@ -2,7 +2,7 @@ import { TAGS } from '@/utils/cache-tags';
 import { unstable_cache } from 'next/cache';
 import { withUserClaims } from '@/utils/db/client';
 
-const profileColumns = { id: true, username: true, updated_at: true, user_role: true } as const;
+const profileColumns = { id: true, username: true, updated_at: true } as const;
 
 export const getFriendsAndRequests = async (userId: string) => {
   return unstable_cache(
@@ -30,7 +30,6 @@ export const getFriendsAndRequests = async (userId: string) => {
             id: friendProfile.id,
             username: friendProfile.username,
             updated_at: friendProfile.updated_at,
-            user_role: friendProfile.user_role ?? 'user',
           },
           status: row.status,
           direction: outgoing ? 'outgoing' : 'incoming',

@@ -1,6 +1,6 @@
 import { createClient } from '@/utils/supabase/server'
 import { NextRequest } from 'next/server'
-import { getUserIdFromClaims } from "@/utils/auth"
+import { checkAdmin, getUserIdFromClaims } from "@/utils/auth"
 import { DISCORD_CHANNEL_TYPES } from '@/utils/discord'
 
 export async function GET(request: NextRequest) {
@@ -21,19 +21,14 @@ export async function GET(request: NextRequest) {
 
     // Verify user has access: must be owner/arbitrator of a campaign linked to this guild, or an app admin.
     // A guild can hold several campaigns, so check them all.
-    const [campaignsResult, profileResult] = await Promise.all([
+    const [campaignsResult, isAppAdmin] = await Promise.all([
       supabase
         .from('campaigns')
         .select('id')
         .eq('discord_guild_id', guildId),
-      supabase
-        .from('profiles')
-        .select('user_role')
-        .eq('id', userId)
-        .single()
+      checkAdmin(supabase, { id: userId })
     ])
 
-    const isAppAdmin = profileResult.data?.user_role === 'admin'
     const campaignIds = campaignsResult.data?.map(c => c.id) ?? []
 
     if (!isAppAdmin) {

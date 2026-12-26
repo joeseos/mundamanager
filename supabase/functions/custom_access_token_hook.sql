@@ -12,14 +12,15 @@ BEGIN
   claims := event->'claims';
 
   SELECT
-    user_role,
-    username,
-    patreon_tier_id,
-    patreon_tier_title,
-    patron_status
+    r.role AS user_role,
+    p.username,
+    p.patreon_tier_id,
+    p.patreon_tier_title,
+    p.patron_status
   INTO profile_row
-  FROM public.profiles
-  WHERE id = (event->>'user_id')::uuid;
+  FROM public.profiles p
+  LEFT JOIN public.user_roles r ON r.user_id = p.id
+  WHERE p.id = (event->>'user_id')::uuid;
 
   IF NOT FOUND THEN
     RETURN event;

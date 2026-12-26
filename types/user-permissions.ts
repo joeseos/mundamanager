@@ -28,11 +28,6 @@ export interface CampaignPermissions extends UserPermissions {
 export const USER_ROLES = ['user', 'moderator', 'admin'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
-export interface UserProfile {
-  id: string;
-  user_role: UserRole;
-}
-
 export interface CampaignMember {
   user_id: string;
   role: CampaignRole;

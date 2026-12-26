@@ -1,8 +1,11 @@
 import { NextResponse } from 'next/server';
-import { createClient, createServiceRoleClient } from '@/utils/supabase/server';
+import { asc, eq } from 'drizzle-orm';
+import { createClient } from '@/utils/supabase/server';
+import { getAppDb } from '@/utils/db/client';
+import { profiles, userRoles } from '@/utils/db/schema';
 import { checkAdmin, getAuthenticatedUser } from '@/utils/auth';
 import { invalidateUser, invalidateUserPermissions } from '@/utils/cache-tags';
-import { USER_ROLES, type UserRole } from '@/types/user-permissions';
+import { USER_ROLES } from '@/types/user-permissions';
 
 /** Everyone on the Admin and Moderator teams. */
 export async function GET() {
@@ -14,15 +17,13 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('id, username, user_role')
-      .in('user_role', ['admin', 'moderator'])
-      .order('username');
+    const holders = await getAppDb()
+      .select({ id: profiles.id, username: profiles.username, user_role: userRoles.role })
+      .from(userRoles)
+      .innerJoin(profiles, eq(profiles.id, userRoles.user_id))
+      .orderBy(asc(profiles.username));
 
-    if (error) throw error;
-
-    return NextResponse.json(data);
+    return NextResponse.json(holders);
   } catch (error) {
     console.error('Error fetching user roles:', error);
     return NextResponse.json({ error: 'Failed to fetch user roles' }, { status: 500 });
@@ -52,17 +53,17 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: 'You cannot change your own role' }, { status: 400 });
     }
 
-    // Signed-in users have no UPDATE grant on user_role, so the service role writes it
-    const { data, error } = await createServiceRoleClient()
-      .from('profiles')
-      .update({ user_role: role as UserRole })
-      .eq('id', userId)
-      .select('id');
+    // A normal user has no row
+    const { error } = role === 'user'
+      ? await supabase.from('user_roles').delete().eq('user_id', userId)
+      : await supabase
+          .from('user_roles')
+          .upsert({ user_id: userId, role, updated_at: new Date().toISOString() });
 
-    if (error) throw error;
-    if (!data.length) {
+    if (error?.code === '23503') {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
+    if (error) throw error;
 
     invalidateUser(userId);
     invalidateUserPermissions(userId);
