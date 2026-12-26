@@ -15,6 +15,7 @@ import { tracksXp, xpTowardNextTier } from '@/utils/advancementRanks';
 import { calculateAdjustedStats } from '@/utils/effect-modifiers';
 import { FighterEffect, Vehicle } from '@/types/fighter';
 import type { GangFighter } from '@/types/gang';
+import type { FighterPageFighter } from '@/app/lib/shared/fighter-data';
 import { TbMeatOff } from "react-icons/tb";
 import { GiHandcuffs, GiImprisoned } from "react-icons/gi";
 import { IoSkull } from "react-icons/io5";
@@ -45,10 +46,7 @@ interface FighterDetailsCardProps {
   id: string;
   name: string;
   type: string;
-  specialisation?: {
-    fighter_specialisation: string;
-    fighter_specialisation_id: string;
-  };
+  specialisation?: GangFighter['fighter_specialisation'];
   fighter_variant?: string | null;
   alliance_crew_name?: string;
   label?: string;
@@ -97,11 +95,7 @@ interface FighterDetailsCardProps {
   captured_by_gang_name?: string;
   captured_by_gang_id?: string | null;
   image_url?: string;
-  fighter_gang_legacy?: {
-    id: string;
-    fighter_type_id: string;
-    name?: string;
-  } | null;
+  fighter_gang_legacy?: FighterPageFighter['fighter_gang_legacy'];
   selected_archetype?: {
     id: string;
     name: string;

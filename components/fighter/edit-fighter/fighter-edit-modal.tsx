@@ -4,7 +4,7 @@ import { updateFighterDetails } from '@/app/actions/edit-fighter';
 import { Input } from "@/components/ui/input";
 import Modal from "@/components/ui/modal";
 import { Archetype } from '@/types/fighter';
-import type { GangFighter as Fighter } from '@/types/gang';
+import type { FighterPageFighter as Fighter } from '@/app/lib/shared/fighter-data';
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { HiX } from "react-icons/hi";
@@ -131,6 +131,7 @@ export function EditFighterModal({
   onEditSuccess,
   is_spyrer = false
 }: EditFighterModalProps) {
+  const fighterTypeId = fighter.fighter_type_id || fighter.custom_fighter_type_id || '';
   // Update form state to include fighter type fields
   const [formValues, setFormValues] = useState({
     name: initialValues.name,
@@ -138,8 +139,8 @@ export function EditFighterModal({
     kills: initialValues.kills,
     kill_count: initialValues.kill_count || 0,
     costAdjustment: initialValues.costAdjustment,
-    fighter_type: (fighter.fighter_type as any)?.fighter_type || fighter.fighter_type || '',
-    fighter_type_id: (fighter.fighter_type as any)?.fighter_type_id || '',
+    fighter_type: fighter.fighter_type,
+    fighter_type_id: fighterTypeId,
     special_rules: Array.isArray(fighter.special_rules) ? fighter.special_rules : [], 
     stats: {} as Record<string, number>
   });
@@ -221,10 +222,10 @@ export function EditFighterModal({
   const [showStatsModal, setShowStatsModal] = useState(false);
 
   // Add state for temporary selected fighter type - pre-select current type
-  const [selectedFighterTypeId, setSelectedFighterTypeId] = useState<string>((fighter.fighter_type as any)?.fighter_type_id || (fighter as any).fighter_type_id || '');
+  const [selectedFighterTypeId, setSelectedFighterTypeId] = useState<string>(fighterTypeId);
   
   // Add state for selected specialisation
-  const [selectedVariantTypeId, setSelectedVariantTypeId] = useState<string>((fighter.fighter_type as any)?.fighter_type_id || (fighter as any).fighter_type_id || '');
+  const [selectedVariantTypeId, setSelectedVariantTypeId] = useState<string>(fighterTypeId);
   
   // Add state for available specialisations
   const [availableVariants, setAvailableVariants] = useState<Array<{ value: string; label: string; cost: number }>>([]);
@@ -236,7 +237,7 @@ export function EditFighterModal({
   );
 
   // Add state for gang legacy
-  const [selectedGangLegacyId, setSelectedGangLegacyId] = useState<string>((fighter as any).fighter_gang_legacy_id || '');
+  const [selectedGangLegacyId, setSelectedGangLegacyId] = useState<string>(fighter.fighter_gang_legacy_id || '');
   const [availableLegacies, setAvailableLegacies] = useState<Array<{ id: string; name: string }>>([]);
   
   // Track if fighter type has been explicitly selected in this session
@@ -592,7 +593,9 @@ export function EditFighterModal({
           : {}),
         ...(submit.fighter_type && (submit.fighter_type_id || submit.custom_fighter_type_id)
           ? {
-              fighter_type: { fighter_type: submit.fighter_type, fighter_type_id: submit.fighter_type_id ?? null, gang_type_id: (submit as any).gang_type_id ?? null, custom_gang_type_id: (submit as any).custom_gang_type_id ?? null } as any,
+              fighter_type: submit.fighter_type,
+              fighter_gang_type_id: (submit as any).gang_type_id ?? null,
+              fighter_custom_gang_type_id: (submit as any).custom_gang_type_id ?? null,
               custom_fighter_type_id: submit.custom_fighter_type_id ?? null,
               fighter_type_id: submit.fighter_type_id ?? null,
               fighter_variant:
@@ -611,7 +614,7 @@ export function EditFighterModal({
           : {}),
         ...(submit.fighter_gang_legacy_id !== undefined
           ? {
-              fighter_gang_legacy_id: submit.fighter_gang_legacy_id as any,
+              fighter_gang_legacy_id: submit.fighter_gang_legacy_id,
               // Consumers read the embedded row, not the id.
               fighter_gang_legacy:
                 (availableLegacies.find(l => l.id === submit.fighter_gang_legacy_id) ?? null) as any,
@@ -666,13 +669,13 @@ export function EditFighterModal({
     setCurrentFighter(fighter);
     // Both hold a fighter_type id: the family entry and the row picked within it.
     const initialFighterTypeId =
-      (fighter.fighter_type as any)?.fighter_type_id || (fighter as any).fighter_type_id || '';
+      fighterTypeId;
     setSelectedFighterTypeId(initialFighterTypeId);
     setSelectedVariantTypeId(initialFighterTypeId);
     setSelectedFighterSpecialisationId(
       fighter.fighter_specialisation?.fighter_specialisation_id || ''
     );
-    setSelectedGangLegacyId((fighter as any).fighter_gang_legacy_id || '');
+    setSelectedGangLegacyId(fighter.fighter_gang_legacy_id || '');
     setSelectedArchetypeId(fighter.selected_archetype_id || '');
     setHasExplicitlySelectedType(false);
     const initialSubtypes = fighter.fighter_subtypes ?? [];
@@ -687,7 +690,7 @@ export function EditFighterModal({
   const fighterTypeInitData = useMemo(() => {
     if (fighterTypes.length === 0 || hasExplicitlySelectedType) return null;
 
-    const currentFighterTypeId = (fighter.fighter_type as any)?.fighter_type_id || (fighter as any).fighter_type_id;
+    const currentFighterTypeId = fighterTypeId;
     if (!currentFighterTypeId) return null;
 
     const currentType = fighterTypes.find(ft => ft.id === currentFighterTypeId);
@@ -718,7 +721,7 @@ export function EditFighterModal({
       variantOptions,
       resolvedVariantTypeId,
     };
-  }, [fighterTypes, fighter, hasExplicitlySelectedType]);
+  }, [fighterTypes, fighterTypeId, hasExplicitlySelectedType]);
 
   // Keyed on the fighter and the loaded catalog, not the memo's identity: seeding from
   // the memo skipped this whenever the query answered from cache on the first render.
@@ -956,7 +959,7 @@ export function EditFighterModal({
       // Sending an unchanged type would let the server re-derive the specialisation and
       // clear a promotion pick, so only submit it when the user actually moved.
       const currentFighterTypeId =
-        (fighter.fighter_type as any)?.fighter_type_id || (fighter as any).fighter_type_id || '';
+        fighterTypeId;
       const shouldUpdateFighterType =
         Boolean(fighterTypeToUse) &&
         (hasExplicitlySelectedType || fighterTypeToUse!.id !== currentFighterTypeId);
@@ -973,7 +976,7 @@ export function EditFighterModal({
       };
 
       // Sent unchanged, a save aimed at something else would clear the legacy.
-      const currentLegacyId = (fighter as any).fighter_gang_legacy_id || '';
+      const currentLegacyId = fighter.fighter_gang_legacy_id || '';
       if (selectedGangLegacyId !== currentLegacyId) {
         submitData.fighter_gang_legacy_id = selectedGangLegacyId || null;
       }
@@ -1153,9 +1156,7 @@ export function EditFighterModal({
               />
               {fighter.fighter_type && (
                 <div className="mt-1 text-sm text-muted-foreground">
-                  Current: {typeof (fighter as any).fighter_type === 'object' 
-                    ? (fighter as any).fighter_type.fighter_type 
-                    : fighter.fighter_type}
+                  Current: {fighter.fighter_type}
                   {!omitsNamedTypeSubtypeSuffix(fighter.edition_slug) && (
                     <>
                       {` `}
@@ -1323,11 +1324,9 @@ export function EditFighterModal({
                     </option>
                   ))}
                 </select>
-                {(fighter as any).fighter_gang_legacy ? (
+                {fighter.fighter_gang_legacy ? (
                   <div className="mt-1 text-sm text-muted-foreground">
-                    Current: {typeof (fighter as any).fighter_gang_legacy === 'object' 
-                      ? (fighter as any).fighter_gang_legacy.name
-                      : (fighter as any).fighter_gang_legacy}
+                    Current: {fighter.fighter_gang_legacy.name}
                   </div>
                 ) : (
                   <div className="mt-1 text-sm text-muted-foreground">
