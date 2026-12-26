@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { createClient } from '@/utils/supabase/server';
-import { getAppDb } from '@/utils/db/client';
+import { getAppDb, withUserWrite } from '@/utils/db/client';
 import { profiles, userRoles } from '@/utils/db/schema';
 import { checkAdmin, getAuthenticatedUser } from '@/utils/auth';
 import { invalidateUser, invalidateUserPermissions } from '@/utils/cache-tags';
@@ -53,17 +53,15 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: 'You cannot change your own role' }, { status: 400 });
     }
 
-    // A normal user has no row
-    const { error } = role === 'user'
-      ? await supabase.from('user_roles').delete().eq('user_id', userId)
-      : await supabase
-          .from('user_roles')
-          .upsert({ user_id: userId, role, updated_at: new Date().toISOString() });
-
-    if (error?.code === '23503') {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 });
-    }
-    if (error) throw error;
+    // A normal user has no row. RLS lets only admins write user_roles.
+    await withUserWrite(user.id, (tx) =>
+      role === 'user'
+        ? tx.delete(userRoles).where(eq(userRoles.user_id, userId))
+        : tx
+            .insert(userRoles)
+            .values({ user_id: userId, role })
+            .onConflictDoUpdate({ target: userRoles.user_id, set: { role, updated_at: sql`now()` } })
+    );
 
     invalidateUser(userId);
     invalidateUserPermissions(userId);
