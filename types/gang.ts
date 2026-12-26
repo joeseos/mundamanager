@@ -207,8 +207,6 @@ export interface GangFighter {
   active_loadout_name?: string;
   /** When true, this entry represents the fighter's in-game active loadout (used for print filtering) */
   isActiveLoadoutForPrint?: boolean;
-  /** The fighter page's Underhive Outcasts archetype; the gang page does not read it */
-  selected_archetype_id?: string | null;
 }
 
 /** Assembly options for assembleGangFighters / getGangFightersList. */

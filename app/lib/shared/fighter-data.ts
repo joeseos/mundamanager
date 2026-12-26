@@ -3,7 +3,9 @@ import { unstable_cache } from 'next/cache';
 import { cache } from 'react';
 
 import { getAppDb, type AppDb } from '@/utils/db/client';
+import type { GangFighter } from '@/types/gang';
 import {
+  type GangCampaign,
   getGangCampaigns,
   getGangCore,
   getGangFightersBundle,
@@ -15,6 +17,23 @@ import { isUuid } from '@/utils/uuid';
 import { sanitizeNoteHtml } from '@/utils/sanitize-notification-html';
 import { getCampaignTrades } from '@/app/lib/campaigns/[id]/get-campaign-data';
 import { tradeLockedFighterIds } from '@/types/campaign-trade';
+
+/**
+ * The fighter page's fighter: the gang page's fighter with its own edition and
+ * every skill (in or out of the active loadout), plus what only the fighter page shows.
+ */
+export interface FighterPageFighter extends Omit<GangFighter, 'min_count' | 'max_count'> {
+  /** The catalog type's subtypes, for undoing a keep-type promotion; empty for a custom type. */
+  fighter_type_subtypes: string[];
+  note_backstory: string | null;
+  selected_archetype_id: string | null;
+  selected_archetype: { id: string; name: string } | null;
+  fighter_gang_legacy_id: string | null;
+  fighter_gang_legacy: { id: string; fighter_type_id: string | null; name: string | null } | null;
+  campaigns: GangCampaign[];
+  locked_in_trade: boolean;
+  refund_credits: number;
+}
 
 // =============================================================================
 // BASE DATA FUNCTIONS - Drizzle reads over the direct connection (utils/db)
@@ -273,50 +292,29 @@ export async function getFighterPageData(fighterId: string) {
         + equipment.reduce((sum: number, eq: any) => sum + (eq.purchase_cost || 0), 0)
         + Object.values(beastCostsByEquipmentId).reduce((sum, b) => sum + b.equipment, 0);
 
+  const pageFighter: FighterPageFighter = {
+    ...fighter,
+    edition_slug: fighterEditionSlug,
+    is_vehicle: isVehicle,
+    // Prefer the fighter type's own gang; fall back to the owning gang's type so the
+    // promotion dropdown is never silently empty (e.g. when a custom gang type was deleted).
+    fighter_gang_type_id: fighter.fighter_gang_type_id || gangBasic.gang_type_id || null,
+    fighter_custom_gang_type_id: fighter.fighter_custom_gang_type_id || gangBasic.custom_gang_type_id || null,
+    fighter_type_subtypes: Array.isArray(fighterType?.fighter_subtypes) ? fighterType.fighter_subtypes : [],
+    skills,
+    note_backstory: sanitizeNoteHtml(fighterBasic.note_backstory),
+    selected_archetype_id: fighterBasic.selected_archetype_id,
+    selected_archetype: fighterBasic.selected_archetype,
+    fighter_gang_legacy_id: fighterBasic.fighter_gang_legacy_id,
+    fighter_gang_legacy: fighterBasic.fighter_gang_legacy,
+    campaigns,
+    locked_in_trade: lockedInTrade,
+    refund_credits: refundCredits,
+  };
+
   // Assemble the fighter data structure
   const fighterData = {
-    fighter: {
-      ...fighterBasic,
-      note: fighter.note,
-      note_backstory: sanitizeNoteHtml(fighterBasic.note_backstory),
-      credits: fighter.credits,
-      alliance_crew_name: fighter.alliance_crew_name,
-      is_spyrer: fighter.is_spyrer,
-      is_vehicle: isVehicle,
-      edition_slug: fighterEditionSlug,
-      locked_in_trade: lockedInTrade,
-      fighter_type: {
-        fighter_type_id: fighter.fighter_type_id || fighterBasic.custom_fighter_type_id || '',
-        fighter_type: fighter.fighter_type,
-        fighter_subtypes: Array.isArray(fighterType?.fighter_subtypes)
-          ? fighterType.fighter_subtypes
-          : [],
-        alliance_crew_name: fighter.alliance_crew_name,
-        // Prefer the fighter type's own gang association; fall back to the owning gang's type
-        // so the promotion dropdown is never silently empty (e.g. when a custom gang type was deleted).
-        gang_type_id: fighter.fighter_gang_type_id
-          || gangBasic.gang_type_id
-          || null,
-        custom_gang_type_id: fighter.fighter_custom_gang_type_id
-          || gangBasic.custom_gang_type_id
-          || null,
-      },
-      fighter_specialisation: fighter.fighter_specialisation ? {
-        id: fighter.fighter_specialisation.fighter_specialisation_id,
-        specialisation_name: fighter.fighter_specialisation.fighter_specialisation,
-        fighter_specialisation: fighter.fighter_specialisation.fighter_specialisation
-      } : undefined,
-      fighter_variant: fighterBasic.fighter_variant ?? null,
-      skills,
-      effects: fighter.effects,
-      vehicles: fighter.vehicles,
-      campaigns,
-      owner_name: fighter.owner_name,
-      stash_value: fighter.stash_value,
-      owner_status: fighter.owner_status,
-      captured_by_gang_name: fighter.captured_by_gang_name,
-      refund_credits: refundCredits,
-    },
+    fighter: pageFighter,
     gang: {
       id: gangBasic.id,
       user_id: gangBasic.user_id,
@@ -339,3 +337,5 @@ export async function getFighterPageData(fighterId: string) {
 
   return { fighterData, gangFighters, gangOwnerId: gangBasic.user_id };
 }
+
+export type FighterPageData = NonNullable<Awaited<ReturnType<typeof getFighterPageData>>>;
