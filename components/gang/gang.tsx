@@ -142,7 +142,7 @@ interface GangProps {
   onVehicleAdd?: (newVehicle: VehicleProps) => void;
   onFighterAdd?: (newFighter: GangFighter, cost: number) => void;
   onFighterRollback?: (tempFighterId: string, cost: number, ratingCost: number) => void;
-  onFighterReconcile?: (tempFighterId: string, realFighter: GangFighter) => void;
+  onFighterReconcile?: (tempFighterId: string, realFighter: GangFighter, gang: { credits: number; rating: number; wealth: number }) => void;
   onFighterUpdate?: (updatedFighter: GangFighter) => void;
   onGangCreditsUpdate?: (newCredits: number) => void;
   onGangWealthUpdate?: (newWealth: number) => void;

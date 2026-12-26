@@ -61,7 +61,7 @@ interface FighterAddModalProps {
   initialCredits: number;
   onFighterAdded: (newFighter: any, cost: number) => void;
   onFighterRollback?: (tempFighterId: string, cost: number, ratingCost: number) => void;
-  onFighterReconcile?: (tempFighterId: string, realFighter: GangFighter) => void;
+  onFighterReconcile?: (tempFighterId: string, realFighter: GangFighter, gang: { credits: number; rating: number; wealth: number }) => void;
   gangSubtypes?: Array<{ id: string; subtype: string }>;
   /** Gang roster used to show how many of each fighter type are already hired. */
   fighters?: GangFighter[];
@@ -500,10 +500,10 @@ export default function FighterAddModal({
     },
     onSuccess: (result, variables, context) => {
       if (!context || !result.data) return;
-      const { fighter, created_familiars } = result.data;
+      const { fighter, created_familiars, gang } = result.data;
 
       if (context.tempFighterId && onFighterReconcile) {
-        onFighterReconcile(context.tempFighterId, fighter);
+        onFighterReconcile(context.tempFighterId, fighter, gang);
       } else if (!context.tempFighterId) {
         onFighterAdded(fighter, variables.cost);
       }

@@ -187,13 +187,12 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
           })
         : undefined,
 
-      // Fighter row: fighter_name feeds beast creation, fighter_pet_id lets the
-      // owner-cache invalidation below skip its lookup for the 97% of fighters
-      // that are not pets, and its status (or an exotic beast's owner's) decides
-      // whether the purchase counts toward rating.
+      // Fighter row: fighter_pet_id lets the owner-cache invalidation below skip its
+      // lookup for the 97% of fighters that are not pets, and its status (or an exotic
+      // beast's owner's) decides whether the purchase counts toward rating.
       params.fighter_id && forFighterOrVehicle
         ? db.query.fighters.findFirst({
-            columns: { fighter_name: true, fighter_pet_id: true, ...STATUS_COLUMNS },
+            columns: { fighter_pet_id: true, ...STATUS_COLUMNS },
             where: (row, { eq }) => eq(row.id, params.fighter_id!),
             with: BEAST_OWNER_STATUS,
           })
@@ -456,9 +455,6 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
 
     await syncSubtypeGrants(supabase, params.fighter_id, { granted: appliedEffects });
 
-    // Name for beast creation — from the fighter row read in the opening batch.
-    const fighterName: string | null = fighterRow?.fighter_name ?? null;
-
     // Handle familiar creation. A beast needs an owner, so beast wargear creates its fighter
     // when bought for a fighter; any other item (the Trazior Pattern Sentry Gun) in the stash.
     let createdFamiliars: CreatedFamiliar[] = [];
@@ -473,7 +469,6 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
           equipmentId: params.equipment_id,
           customEquipmentId: params.custom_equipment_id,
           ownerFighterId: params.buy_for_gang_stash ? null : params.fighter_id!,
-          ownerFighterName: fighterName,
           gangId: params.gang_id,
           userId: gang.user_id,
           fighterEquipmentId: newEquipmentId
