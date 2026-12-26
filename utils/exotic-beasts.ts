@@ -84,57 +84,10 @@ export interface ExoticBeastCreationParams {
   fighterEquipmentId: string; // The equipment that grants the beast
 }
 
+/** A fighter created for an item, with what it adds to the gang's rating. */
 export interface CreatedFamiliar {
   id: string;
-  fighter_name: string;
-  fighter_type: string;
-  fighter_subtypes: string[];
-  fighter_type_id: string;
-  /** fighter_types.gang_type_id, so composition can see the beast before the roster reloads. */
-  fighter_gang_type_id: string | null;
-  /** custom_fighter_types.custom_gang_type_id; null for a catalog beast. */
-  fighter_custom_gang_type_id: string | null;
   credits: number;
-  equipment_source: string;
-  created_at: string;
-  // Owner information (null for stash purchases)
-  owner: {
-    id: string;
-    fighter_name: string;
-  } | null;
-  // Complete fighter stats
-  movement: number;
-  weapon_skill: number;
-  ballistic_skill: number;
-  strength: number;
-  toughness: number;
-  wounds: number;
-  initiative: number;
-  attacks: number;
-  leadership: number;
-  cool: number;
-  willpower: number;
-  intelligence: number;
-  save?: number | null;
-  xp: number;
-  /** null means N/A: this beast's type cannot gain XP. */
-  starting_xp: number | null;
-  kills: number;
-  special_rules: string[];
-  free_skill?: boolean | null;
-  // Equipment and skills
-  equipment: Array<{
-    fighter_equipment_id: string;
-    equipment_id: string;
-    equipment_name: string;
-    equipment_type: string;
-    cost: number;
-    weapon_profiles?: any[];
-  }>;
-  skills: Array<{
-    skill_id: string;
-    skill_name: string;
-  }>;
 }
 
 export interface ExoticBeastCreationResult {
@@ -148,7 +101,7 @@ export interface ExoticBeastCreationResult {
  * Used when equipment is purchased, moved from stash, or added as default equipment to a fighter
  * 
  * @param params - The parameters needed to create the exotic beast
- * @returns Promise containing success status and the created familiars with complete data
+ * @returns Promise containing success status and the created fighters' ids and rating
  */
 export async function createExoticBeastsForEquipment(
   params: ExoticBeastCreationParams
@@ -194,8 +147,7 @@ export async function createExoticBeastsForEquipment(
           intelligence,
           save,
           special_rules,
-          starting_xp,
-          gang_type_id
+          starting_xp
         ),
         custom_fighter_types (
           id,
@@ -216,9 +168,7 @@ export async function createExoticBeastsForEquipment(
           save,
           special_rules,
           starting_xp,
-          free_skill,
-          gang_type_id,
-          custom_gang_type_id
+          free_skill
         )
       `)
       .eq(equipmentColumn, equipmentId);
@@ -275,7 +225,7 @@ export async function createExoticBeastsForEquipment(
           xp: fighterType.starting_xp ?? 0,
           starting_xp: fighterType.starting_xp ?? null
         })
-        .select('id, fighter_name, fighter_type, fighter_subtypes, credits, created_at')
+        .select('id')
         .single();
 
       if (createError || !newFighter) {
@@ -283,11 +233,8 @@ export async function createExoticBeastsForEquipment(
         continue;
       }
 
-      // Add default equipment for the beast
-      const equipment = await addDefaultEquipmentToBeast(supabase, newFighter.id, typeColumn, fighterType.id, params.userId, params.gangId);
-
-      // Get default skills for the beast
-      const skills = await addDefaultSkillsToBeast(supabase, newFighter.id, typeColumn, fighterType.id, params.userId);
+      await addDefaultEquipmentToBeast(supabase, newFighter.id, typeColumn, fighterType.id, params.userId, params.gangId);
+      await addDefaultSkillsToBeast(supabase, newFighter.id, typeColumn, fighterType.id, params.userId);
 
       // Create ownership record
       const { data: ownershipRecord, error: ownershipError } = await supabase
@@ -319,49 +266,12 @@ export async function createExoticBeastsForEquipment(
         throw new Error(`Failed to link beast to ownership record: ${linkError.message}`);
       }
 
-      // Use the equipment and skills data we just created (no need to fetch again)
-      const familiarData = {
+      createdFamiliars.push({
         id: newFighter.id,
-        fighter_name: newFighter.fighter_name,
-        fighter_type: newFighter.fighter_type,
-        fighter_subtypes: newFighter.fighter_subtypes || [],
-        fighter_type_id: fighterType.id,
-        fighter_gang_type_id: fighterType.gang_type_id ?? null,
-        fighter_custom_gang_type_id: fighterType.custom_gang_type_id ?? null,
         // A fighter kept in the stash costs nothing: its item's cost is stash value.
         // Nor does a custom beast: its owner pays the item's cost, not the type's own.
         credits: params.ownerFighterId ? fighterType.cost || 0 : 0,
-        equipment_source: 'Granted by equipment',
-        created_at: newFighter.created_at,
-        // Owner information (null for stash purchases)
-        owner: params.ownerFighterId ? {
-          id: params.ownerFighterId,
-          fighter_name: params.ownerFighterName || ''
-        } : null,
-        // Complete stats from the fighter type
-        movement: fighterType.movement,
-        weapon_skill: fighterType.weapon_skill,
-        ballistic_skill: fighterType.ballistic_skill,
-        strength: fighterType.strength,
-        toughness: fighterType.toughness,
-        wounds: fighterType.wounds,
-        initiative: fighterType.initiative,
-        attacks: fighterType.attacks,
-        leadership: fighterType.leadership,
-        cool: fighterType.cool,
-        willpower: fighterType.willpower,
-        intelligence: fighterType.intelligence,
-        save: fighterType.save ?? null,
-        xp: fighterType.starting_xp ?? 0,
-        starting_xp: fighterType.starting_xp ?? null,
-        kills: 0,
-        special_rules: fighterType.special_rules || [],
-        free_skill: fighterType.free_skill,
-        equipment: equipment,
-        skills: skills
-      };
-
-      createdFamiliars.push(familiarData);
+      });
     }
 
     return { success: true, createdFamiliars };
@@ -373,14 +283,13 @@ export async function createExoticBeastsForEquipment(
 
 /**
  * Adds default equipment to a newly created beast fighter
- * 
+ *
  * @param supabase - Supabase client instance
  * @param beastFighterId - ID of the beast fighter to add equipment to
  * @param typeColumn - Which fighter type column of fighter_defaults fighterTypeId belongs to
  * @param fighterTypeId - Fighter type ID to get default equipment for
  * @param userId - User ID for the equipment records
  * @param gangId - Gang ID for the equipment records
- * @returns Promise containing array of created equipment data
  */
 async function addDefaultEquipmentToBeast(
   supabase: any,
@@ -389,130 +298,48 @@ async function addDefaultEquipmentToBeast(
   fighterTypeId: string,
   userId: string,
   gangId: string
-): Promise<Array<{ 
-  fighter_equipment_id: string; 
-  equipment_id: string; 
-  equipment_name: string; 
-  equipment_type: string; 
-  cost: number; 
-  weapon_profiles?: Array<{
-    equipment_id: string;
-    profile_name: string;
-    range_short: string;
-    range_long: string;
-    acc_short: string;
-    acc_long: string;
-    strength: string;
-    ap: string;
-    damage: string;
-    ammo: string;
-    traits: string;
-  }>;
-}>> {
+): Promise<void> {
   try {
     // Get default equipment for the beast type
     const { data: defaultEquipmentData } = await supabase
       .from('fighter_defaults')
       .select(`
         equipment_id,
-        equipment:equipment_id (
-          id,
-          equipment_name,
-          equipment_type,
-          equipment_category,
-          cost
-        ),
+        equipment:equipment_id (cost),
         custom_equipment_id,
-        custom_equipment:custom_equipment_id (
-          id,
-          equipment_name,
-          equipment_type,
-          equipment_category,
-          cost
-        )
+        custom_equipment:custom_equipment_id (cost)
       `)
       .eq(typeColumn, fighterTypeId)
       .or('equipment_id.not.is.null,custom_equipment_id.not.is.null');
 
     // Add each default equipment item
-    if (defaultEquipmentData && defaultEquipmentData.length > 0) {
-      const equipmentIds: string[] = [];
-      
-      for (const defaultItem of defaultEquipmentData) {
-        const { data: insertedEquipment } = await supabase
-          .from('fighter_equipment')
-          .insert({
-            gang_id: gangId,
-            fighter_id: beastFighterId,
-            equipment_id: defaultItem.equipment_id,
-            custom_equipment_id: defaultItem.custom_equipment_id,
-            purchase_cost: 0,
-            original_cost: (defaultItem.equipment ?? defaultItem.custom_equipment)?.cost || 0,
-            user_id: userId
-          })
-          .select('id')
-          .single();
-          
-        if (insertedEquipment) {
-          equipmentIds.push(insertedEquipment.id);
-        }
-      }
-
-      // Get weapon profiles for weapons
-      const weaponIds = defaultEquipmentData
-        .filter((item: any) => (item.equipment as any)?.equipment_type === 'weapon')
-        .map((item: any) => item.equipment_id);
-
-      const customWeaponIds = defaultEquipmentData
-        .filter((item: any) => item.custom_equipment?.equipment_type === 'weapon')
-        .map((item: any) => item.custom_equipment_id);
-
-      let weaponProfiles: any[] = [];
-      if (weaponIds.length > 0) {
-        const { data: profilesData } = await supabase
-          .from('weapon_profiles')
-          .select('*')
-          .in('equipment_id', weaponIds);
-        weaponProfiles = profilesData || [];
-      }
-      if (customWeaponIds.length > 0) {
-        const { data: profilesData } = await supabase
-          .from('custom_weapon_profiles')
-          .select('*')
-          .in('custom_equipment_id', customWeaponIds);
-        weaponProfiles.push(...(profilesData || []));
-      }
-
-      // Return the equipment data we just created
-      return defaultEquipmentData.map((item: any, index: number) => ({
-        fighter_equipment_id: equipmentIds[index] || '',
-        equipment_id: item.equipment_id ?? item.custom_equipment_id,
-        equipment_name: (item.equipment ?? item.custom_equipment)?.equipment_name || '',
-        equipment_type: (item.equipment ?? item.custom_equipment)?.equipment_type || '',
-        cost: 0,
-        weapon_profiles: weaponProfiles.filter((wp: any) =>
-          item.equipment_id ? wp.equipment_id === item.equipment_id : wp.custom_equipment_id === item.custom_equipment_id
-        )
-      }));
+    for (const defaultItem of defaultEquipmentData ?? []) {
+      await supabase
+        .from('fighter_equipment')
+        .insert({
+          gang_id: gangId,
+          fighter_id: beastFighterId,
+          equipment_id: defaultItem.equipment_id,
+          custom_equipment_id: defaultItem.custom_equipment_id,
+          purchase_cost: 0,
+          original_cost: (defaultItem.equipment ?? defaultItem.custom_equipment)?.cost || 0,
+          user_id: userId
+        });
     }
-    
-    return [];
   } catch (error) {
     console.error('Error adding default equipment to beast:', error);
     // Don't throw - this is not critical enough to fail the entire beast creation
-    return [];
   }
 }
 
 /**
  * Adds default skills to a newly created beast fighter
- * 
+ *
  * @param supabase - Supabase client instance
  * @param beastFighterId - ID of the beast fighter to add skills to
  * @param typeColumn - Which fighter type column of fighter_defaults fighterTypeId belongs to
  * @param fighterTypeId - Fighter type ID to get default skills for
  * @param userId - User ID for the skill records
- * @returns Promise containing array of created skill data
  */
 async function addDefaultSkillsToBeast(
   supabase: any,
@@ -520,47 +347,26 @@ async function addDefaultSkillsToBeast(
   typeColumn: 'fighter_type_id' | 'custom_fighter_type_id',
   fighterTypeId: string,
   userId: string
-): Promise<Array<{ skill_id: string; skill_name: string }>> {
+): Promise<void> {
   try {
     // Get default skills for the beast type
     const { data: defaultSkillsData } = await supabase
       .from('fighter_defaults')
-      .select(`
-        skill_id,
-        skills!skill_id(
-          id,
-          name
-        )
-      `)
+      .select('skill_id')
       .eq(typeColumn, fighterTypeId)
       .not('skill_id', 'is', null);
 
-    // Add each default skill
     if (defaultSkillsData && defaultSkillsData.length > 0) {
-      
-      const skillInserts = defaultSkillsData.map((skill: { skill_id: string }) => ({
-        fighter_id: beastFighterId,
-        skill_id: skill.skill_id,
-        user_id: userId
-      }));
-
       await supabase
         .from('fighter_skills')
-        .insert(skillInserts);
-
-      // Return the skills data we just created
-      const skillsToReturn = defaultSkillsData.map((skill: { skill_id: string; skills?: { name?: string }; name?: string }) => ({
-        skill_id: skill.skill_id,
-        skill_name: skill.skills?.name || skill.name || 'Unknown Skill'
-      }));
-      
-      return skillsToReturn;
+        .insert(defaultSkillsData.map((skill: { skill_id: string }) => ({
+          fighter_id: beastFighterId,
+          skill_id: skill.skill_id,
+          user_id: userId
+        })));
     }
-    
-    return [];
   } catch (error) {
     console.error('Error adding default skills to beast:', error);
     // Don't throw - this is not critical enough to fail the entire beast creation
-    return [];
   }
 }

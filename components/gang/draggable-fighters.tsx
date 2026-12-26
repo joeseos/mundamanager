@@ -3,14 +3,14 @@ import { DragDropProvider, type DragEndEvent, type DragOverEvent, type DragStart
 import { arrayMove } from '@dnd-kit/helpers';
 import { dndSensors, useSuppressClickAfterDrag } from '@/hooks/use-dnd-sensors';
 import { MyFighters } from './my-fighters';
-import { FighterProps } from '@/types/fighter';
+import type { GangFighter } from '@/types/gang';
 import { GangPageViewMode } from './ViewModeDropdown';
 import { UserPermissions } from '@/types/user-permissions';
 
 interface DraggableFightersProps {
-  fighters: FighterProps[];
+  fighters: GangFighter[];
   onPositionsUpdate?: (positions: Record<number, string>) => void;
-  onFightersReorder?: (newFighters: FighterProps[]) => void;
+  onFightersReorder?: (newFighters: GangFighter[]) => void;
   initialPositions: Record<number, string>;
   viewMode?: GangPageViewMode;
   userPermissions?: UserPermissions;
@@ -18,7 +18,7 @@ interface DraggableFightersProps {
 
 const normalizeFighterPositions = (
   positions: Record<number, string>,
-  fighters: FighterProps[]
+  fighters: GangFighter[]
 ): Record<number, string> => {
   const fighterIds = new Set(fighters.map(fighter => fighter.id));
   const nextPositions = Object.entries(positions)
@@ -118,7 +118,7 @@ export function DraggableFighters({
   const sortedPositionedFighters = Object.entries(normalizedPositions)
     .sort(([a], [b]) => Number(a) - Number(b))
     .map(([_, id]) => fighters.find(f => f.id === id))
-    .filter(Boolean) as FighterProps[]; // Filter out undefined and null values
+    .filter(Boolean) as GangFighter[]; // Filter out undefined and null values
   const sortedPositionedIds = new Set(sortedPositionedFighters.map(fighter => fighter.id));
   const sortedFighters = [
     ...sortedPositionedFighters,
@@ -178,7 +178,7 @@ export function DraggableFighters({
     if (endIds.some((id, index) => id !== startIds[index])) {
       onFightersReorder?.(endIds
         .map(id => fighters.find(f => f.id === id))
-        .filter(Boolean) as FighterProps[]);
+        .filter(Boolean) as GangFighter[]);
     }
   };
 

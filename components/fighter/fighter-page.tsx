@@ -1,14 +1,14 @@
 'use client';
 
 import type { GangFighterIndexEntry } from '@/types/gang';
+import type { FighterPageData, FighterPageFighter } from '@/app/lib/shared/fighter-data';
 import { FighterSkills, FighterEffect } from "@/types/fighter";
 import { FighterDetailsCard } from "@/components/fighter/fighter-details-card";
 import { WeaponList } from "@/components/fighter/fighter-equipment-list";
 import { VehicleEquipmentList } from "@/components/fighter/vehicle-equipment-list";
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
-import { toast } from 'sonner';
 import { Equipment, FighterLoadout, isBeastWargear } from '@/types/equipment';
 import { AdvancementsList } from "@/components/fighter/fighter-advancement-list";
 import { PowerBoostsList } from "@/components/fighter/fighter-power-boosts";
@@ -17,7 +17,6 @@ import { InjuriesList } from "@/components/fighter/fighter-injury-list";
 import { FighterNotes } from "@/components/fighter/fighter-notes-list";
 import { VehicleEquipment } from '@/types/fighter';
 import { VEHICLE_EQUIPMENT_CATEGORIES } from '@/utils/vehicleEquipmentCategories';
-import { Vehicle } from '@/types/fighter';
 import { VehicleDamagesList } from "@/components/fighter/vehicle-lasting-damages";
 import { UserPermissions } from '@/types/user-permissions';
 import { FighterActions } from "@/components/fighter/fighter-actions";
@@ -47,105 +46,20 @@ const FighterXpModal = dynamic(
 );
 
 interface FighterPageProps {
-  initialFighterData: any;
+  initialFighterData: FighterPageData['fighterData'];
   initialGangFighters: GangFighterIndexEntry[];
   userPermissions: UserPermissions;
   fighterId: string;
 }
 
-interface Fighter {
-  id: string;
-  fighter_name: string;
-  fighter_type: {
-    fighter_type: string;
-    fighter_type_id: string;
-    /** Catalog subtypes for the fighter's type row (keep-type promotion undo). */
-    fighter_subtypes?: string[];
-    gang_type_id?: string | null;
-    custom_gang_type_id?: string | null;
-  };
-  fighter_specialisation?: {
-    fighter_specialisation: string;
-    fighter_specialisation_id: string;
-  };
-  fighter_variant?: string | null;
-  fighter_subtypes: string[];
-  promoted_from_prospect?: boolean;
-  alliance_crew_name?: string;
-  label?: string;
-  credits: number;
-  movement: number;
-  weapon_skill: number;
-  ballistic_skill: number;
-  strength: number;
-  toughness: number;
-  wounds: number;
-  initiative: number;
-  attacks: number;
-  leadership: number;
-  cool: number;
-  willpower: number;
-  intelligence: number;
-  save?: number | null;
-  edition_slug?: string | null;
-  xp: number;
-  /** null means N/A: this fighter's type cannot gain XP. */
-  starting_xp?: number | null;
-  total_xp: number;
-  killed?: boolean;
-  retired?: boolean;
-  enslaved?: boolean;
-  starved?: boolean;
-  recovery?: boolean;
-  captured?: boolean;
-  free_skill?: boolean;
-  kills: number;
-  kill_count?: number;
-  advancements?: {
-    characteristics: Record<string, any>;
-    skills: Record<string, any>;
-  };
-  note?: string;
-  note_backstory?: string;
-  special_rules?: string[];
-  cost_adjustment?: number;
-  injury_advances?: number;
-  skills?: FighterSkills;
-  effects: {
-    injuries: FighterEffect[];
-    advancements: FighterEffect[];
-    bionics: FighterEffect[];
-    cyberteknika: FighterEffect[];
-    'gene-smithing': FighterEffect[];
-    'rig-glitches': FighterEffect[];
-    'power-boosts': FighterEffect[];
-    augmentations: FighterEffect[];
-    equipment: FighterEffect[];
-    user: FighterEffect[];
-    skills: FighterEffect[];
-  };
-  vehicles?: Vehicle[];
-  gang_id?: string;
-  gang_type_id?: string;
-  campaigns?: any[];
-  weapons?: any[];
-  wargear?: any[];
-  owner_name?: string; // Name of the fighter who owns this fighter (for exotic beasts)
-  stash_value?: number; // Set for a card kept in the stash by its item: its gear and effects
-  owner_status?: string | null;
-  captured_by_gang_name?: string;
-  captured_by_gang_id?: string | null;
-  image_url?: string;
-  base_credits?: number;
-  base_copy_cost?: number;
-  is_spyrer?: boolean;
-  is_vehicle?: boolean;
-  selected_archetype_id?: string | null;
-  selected_archetype?: {
-    id: string;
-    name: string;
-  } | null;
-}
+/** The server's fighter plus what the page works out itself. */
+type Fighter = FighterPageFighter & {
+  skills: FighterSkills;
+  base_credits: number;
+  base_copy_cost: number;
+  /** Set only after an XP change on this page. */
+  total_xp?: number;
+};
 
 interface Gang {
   id: string;
@@ -155,7 +69,7 @@ interface Gang {
   reputation?: number;
   trade_points?: number;
   edition_slug?: string | null;
-  positioning?: Record<number, string>;
+  positioning: Record<string, any> | null;
   gang_type?: string | null;
   gang_type_id?: string | null;
   custom_gang_type_id?: string | null;
@@ -196,25 +110,8 @@ const cardCostsNothing = (fighter: Fighter | null | undefined): boolean =>
   !!fighter?.owner_name || fighter?.stash_value !== undefined;
 
 // Helper function to transform fighter data
-const transformFighterData = (fighterData: any, gangFighters: any[]): FighterPageState => {
-  // Transform skills
-  const transformedSkills: FighterSkills = {};
-  if (Array.isArray(fighterData.fighter.skills)) {
-    fighterData.fighter.skills.forEach((skill: any) => {
-      if (skill.name) {
-        transformedSkills[skill.name] = {
-          id: skill.id,
-          credits_increase: skill.credits_increase,
-          xp_cost: skill.xp_cost,
-          is_advance: skill.is_advance,
-          acquired_at: skill.acquired_at,
-          fighter_injury_id: skill.fighter_injury_id
-        };
-      }
-    });
-  } else if (typeof fighterData.fighter.skills === 'object' && fighterData.fighter.skills !== null) {
-    Object.assign(transformedSkills, fighterData.fighter.skills);
-  }
+const transformFighterData = (fighterData: FighterPageData['fighterData'], gangFighters: GangFighterIndexEntry[]): FighterPageState => {
+  const skills: FighterSkills = fighterData.fighter.skills;
 
   // Transform equipment
   const transformedEquipment = (fighterData.equipment || []).map((item: any) => {
@@ -314,7 +211,7 @@ const transformFighterData = (fighterData: any, gangFighters: any[]): FighterPag
     return sum + vehicleTotal;
   }, 0);
 
-  const skillsCost = Object.values(transformedSkills)
+  const skillsCost = Object.values(skills)
     .reduce((sum: number, skill: any) => sum + (skill.credits_increase || 0), 0);
 
   // Base cost is total cost minus all addons
@@ -341,25 +238,9 @@ const transformFighterData = (fighterData: any, gangFighters: any[]): FighterPag
   return {
     fighter: {
       ...fighterData.fighter,
-      fighter_subtypes: fighterData.fighter.fighter_subtypes || [],
-      fighter_type: {
-        fighter_type: fighterData.fighter.fighter_type.fighter_type,
-        fighter_type_id: fighterData.fighter.fighter_type.fighter_type_id,
-        fighter_subtypes: Array.isArray(fighterData.fighter.fighter_type.fighter_subtypes)
-          ? fighterData.fighter.fighter_type.fighter_subtypes
-          : [],
-        gang_type_id: fighterData.fighter.fighter_type.gang_type_id ?? null,
-        custom_gang_type_id: fighterData.fighter.fighter_type.custom_gang_type_id ?? null,
-      },
-      fighter_specialisation: fighterData.fighter.fighter_specialisation ? {
-        fighter_specialisation: fighterData.fighter.fighter_specialisation.fighter_specialisation,
-        fighter_specialisation_id: fighterData.fighter.fighter_specialisation.id
-      } : undefined,
       base_credits: baseCost,
       base_copy_cost: baseCopyCost,
-      gang_id: fighterData.gang.id,
-      gang_type_id: fighterData.gang.gang_type_id,
-      skills: transformedSkills,
+      skills,
       effects: effects
     },
     equipment: transformedEquipment,
@@ -426,48 +307,6 @@ export default function FighterPage({
   // Add conditional rendering based on permissions
   const canShowEditButtons = userPermissions.canEdit;
 
-  // Helper function to convert Fighter to FighterProps for EditFighterModal
-  const convertToFighterProps = (fighter: Fighter): any => {
-    return {
-      ...fighter,
-      base_stats: {
-        movement: fighter.movement,
-        weapon_skill: fighter.weapon_skill,
-        ballistic_skill: fighter.ballistic_skill,
-        strength: fighter.strength,
-        toughness: fighter.toughness,
-        wounds: fighter.wounds,
-        initiative: fighter.initiative,
-        attacks: fighter.attacks,
-        leadership: fighter.leadership,
-        cool: fighter.cool,
-        willpower: fighter.willpower,
-        intelligence: fighter.intelligence,
-      },
-      current_stats: {
-        movement: fighter.movement,
-        weapon_skill: fighter.weapon_skill,
-        ballistic_skill: fighter.ballistic_skill,
-        strength: fighter.strength,
-        toughness: fighter.toughness,
-        wounds: fighter.wounds,
-        initiative: fighter.initiative,
-        attacks: fighter.attacks,
-        leadership: fighter.leadership,
-        cool: fighter.cool,
-        willpower: fighter.willpower,
-        intelligence: fighter.intelligence,
-      },
-      total_xp: fighter.total_xp,
-      weapons: [],
-      wargear: [],
-      advancements: {
-        characteristics: {},
-        skills: {}
-      }
-    };
-  };
-
   const handleEquipmentUpdate = useCallback((updatedEquipment: Equipment[], newFighterCredits: number, newGangCredits: number, deletedEffects: any[] = []) => {
     setFighterData(prev => {
       let updatedEffects = prev.fighter?.effects;
@@ -507,58 +346,6 @@ export default function FighterPage({
       gang: prev.gang ? { ...prev.gang, trade_points: newTradePoints } : null
     }));
   }, []);
-
-  const handleEquipmentBought = useCallback((
-    newFighterCredits: number,
-    newGangCredits: number,
-    boughtEquipment: Equipment,
-    isVehicleEquipment = false
-  ) => {
-    setFighterData(prev => {
-      if (!prev.fighter) return prev;
-
-      let updatedVehicles = prev.fighter.vehicles;
-      if (isVehicleEquipment && updatedVehicles?.[0]) {
-        const vehicle = updatedVehicles[0];
-
-        updatedVehicles = [{
-          ...vehicle,
-          equipment: [...(vehicle.equipment || []), {
-            fighter_equipment_id: boughtEquipment.fighter_equipment_id || boughtEquipment.equipment_id,
-            equipment_id: boughtEquipment.equipment_id,
-            equipment_name: boughtEquipment.equipment_name,
-            equipment_type: boughtEquipment.equipment_type,
-            cost: boughtEquipment.cost,
-            base_cost: boughtEquipment.cost,
-            weapon_profiles: boughtEquipment.weapon_profiles || undefined
-          }]
-        }];
-      }
-
-      const costsNothing = cardCostsNothing(prev.fighter);
-      return {
-        ...prev,
-        fighter: {
-          ...prev.fighter,
-          credits: costsNothing ? prev.fighter.credits : newFighterCredits,
-          vehicles: updatedVehicles
-        },
-        gang: prev.gang ? { ...prev.gang, credits: newGangCredits } : null,
-        vehicleEquipment: isVehicleEquipment ? [
-          ...prev.vehicleEquipment,
-          {
-            ...boughtEquipment,
-            vehicle_id: prev.fighter.vehicles?.[0]?.id || '',
-            vehicle_equipment_id: boughtEquipment.fighter_equipment_id || ''
-          } as VehicleEquipment
-        ] : prev.vehicleEquipment,
-        equipment: !isVehicleEquipment ? [...prev.equipment, boughtEquipment] : prev.equipment
-      };
-    });
-    // Avoid page-wide refresh; keep optimistic update
-  }, []);
-
-  // Gang fighters are already provided in initialGangFighters, no need to fetch them again
 
   const handleNameUpdate = useCallback((newName: string) => {
     setFighterData(prev => ({
@@ -619,6 +406,7 @@ export default function FighterPage({
   const vehicle = fighterData.fighter?.vehicles?.[0];
   const isVehicle = fighterData.fighter.is_vehicle ?? false;
   const editionSlug = fighterData.gang.edition_slug ?? fighterData.fighter.edition_slug ?? null;
+  const fighterTypeId = fighterData.fighter.fighter_type_id || fighterData.fighter.custom_fighter_type_id || '';
 
   // Where this vehicle's lasting damage lives: an attached `vehicles` row (N23), else the
   // fighter itself (N26). A real row always wins — the two only coexist as bad data.
@@ -720,7 +508,7 @@ export default function FighterPage({
           <FighterDetailsCard
             id={fighterData.fighter?.id || ''}
             name={fighterData.fighter?.fighter_name || ''}
-            type={fighterData.fighter?.fighter_type?.fighter_type || ''}
+            type={fighterData.fighter?.fighter_type || ''}
             specialisation={fighterData.fighter?.fighter_specialisation}
             fighter_variant={fighterData.fighter?.fighter_variant}
             label={fighterData.fighter?.label}
@@ -743,8 +531,6 @@ export default function FighterPage({
             xp={fighterData.fighter?.xp || 0}
             starting_xp={fighterData.fighter?.starting_xp ?? null}
             total_xp={fighterData.fighter?.total_xp || 0}
-            advancements={fighterData.fighter?.advancements || { characteristics: {}, skills: {} }}
-            skills={fighterData.fighter?.skills || {}}
             onNameUpdate={handleNameUpdate}
             onAddXp={() => handleModalToggle('addXp', true)}
             onEdit={canShowEditButtons ? () => handleModalToggle('editFighter', true) : undefined}
@@ -759,18 +545,7 @@ export default function FighterPage({
             kill_count={fighterData.fighter?.kill_count}
             is_spyrer={fighterData.fighter?.is_spyrer}
             is_vehicle={fighterData.fighter?.is_vehicle}
-            effects={fighterData.fighter.effects || {
-              injuries: [],
-              advancements: [],
-              bionics: [],
-              cyberteknika: [],
-              'gene-smithing': [],
-              'rig-glitches': [],
-              augmentations: [],
-              equipment: [],
-              user: [],
-              skills: []
-            }}
+            effects={fighterData.fighter.effects}
             vehicles={fighterData.fighter?.vehicles}
             gangId={fighterData.gang?.id}
             campaignId={fighterData.fighter?.campaigns?.[0]?.campaign_id}
@@ -780,9 +555,9 @@ export default function FighterPage({
             owner_status={fighterData.fighter?.owner_status}
             captured_by_gang_name={fighterData.fighter?.captured_by_gang_name}
             captured_by_gang_id={fighterData.fighter?.captured_by_gang_id ?? null}
-            fighter_gang_legacy={(fighterData as any)?.fighter?.fighter_gang_legacy}
+            fighter_gang_legacy={fighterData.fighter?.fighter_gang_legacy}
             image_url={fighterData.fighter?.image_url}
-            selected_archetype={(fighterData as any)?.fighter?.selected_archetype}
+            selected_archetype={fighterData.fighter?.selected_archetype}
           />
 
           {/* N23 only: hardpoints and Body/Drive/Engine slots exist only on a `vehicles` row */}
@@ -886,7 +661,7 @@ export default function FighterPage({
             fighterSpecialisationId={fighterData.fighter?.fighter_specialisation?.fighter_specialisation_id || null}
             fighterSpecialisationName={fighterData.fighter?.fighter_specialisation?.fighter_specialisation || null}
             fighterSubtypes={fighterData.fighter?.fighter_subtypes || []}
-            fighterCatalogSubtypes={fighterData.fighter?.fighter_type?.fighter_subtypes || []}
+            fighterCatalogSubtypes={fighterData.fighter?.fighter_type_subtypes || []}
             loadouts={fighterData.loadouts}
             activeLoadoutId={fighterData.activeLoadoutId}
             onSkillsUpdate={(updatedSkills) => {
@@ -941,7 +716,7 @@ export default function FighterPage({
                                 fighter_specialisation: patch.fighter_specialisation ?? '',
                                 fighter_specialisation_id: patch.fighter_specialisation_id,
                               }
-                            : undefined
+                            : null
                           : prev.fighter.fighter_specialisation
                     }
                   : null
@@ -960,12 +735,12 @@ export default function FighterPage({
             userPermissions={userPermissions}
             gangId={fighterData.gang?.id || ''}
             venatorRanksIncomplete={fighterData.gang?.venator_ranks_incomplete}
-            gangTypeId={fighterData.fighter?.fighter_type?.gang_type_id || ''}
-            customGangTypeId={fighterData.fighter?.fighter_type?.custom_gang_type_id || ''}
+            gangTypeId={fighterData.fighter?.fighter_gang_type_id || ''}
+            customGangTypeId={fighterData.fighter?.fighter_custom_gang_type_id || ''}
             owningGangTypeId={fighterData.gang?.gang_type_id || ''}
             fighterSpecialRules={fighterData.fighter?.special_rules || []}
-            fighterTypeName={fighterData.fighter?.fighter_type?.fighter_type || ''}
-            fighterTypeId={fighterData.fighter?.fighter_type?.fighter_type_id || ''}
+            fighterTypeName={fighterData.fighter?.fighter_type || ''}
+            fighterTypeId={fighterTypeId}
             fighterSpecialisationId={fighterData.fighter?.fighter_specialisation?.fighter_specialisation_id || ''}
             fighterArchetypeName={fighterData.fighter?.selected_archetype?.name ?? null}
             promotedFromProspect={fighterData.fighter?.promoted_from_prospect ?? false}
@@ -980,17 +755,10 @@ export default function FighterPage({
                       promoted_from_prospect: patch.promoted_from_prospect ?? prev.fighter.promoted_from_prospect,
                       xp: patch.xp ?? prev.fighter.xp,
                       starting_xp: patch.starting_xp !== undefined ? patch.starting_xp : prev.fighter.starting_xp,
-                      fighter_type:
-                        patch.fighter_type !== undefined && patch.fighter_type_id !== undefined
-                          ? {
-                              fighter_type: patch.fighter_type,
-                              fighter_type_id: patch.fighter_type_id,
-                              // Keep catalog subtypes unless a future patch supplies new ones.
-                              fighter_subtypes: prev.fighter.fighter_type?.fighter_subtypes ?? [],
-                              gang_type_id: prev.fighter.fighter_type?.gang_type_id ?? null,
-                              custom_gang_type_id: prev.fighter.fighter_type?.custom_gang_type_id ?? null,
-                            }
-                          : prev.fighter.fighter_type,
+                      // Keeps the catalog subtypes and the type's gang
+                      ...(patch.fighter_type !== undefined && patch.fighter_type_id !== undefined
+                        ? { fighter_type: patch.fighter_type, fighter_type_id: patch.fighter_type_id }
+                        : {}),
                       fighter_specialisation:
                         patch.fighter_specialisation !== undefined || patch.fighter_specialisation_id !== undefined
                           ? patch.fighter_specialisation_id
@@ -998,7 +766,7 @@ export default function FighterPage({
                                 fighter_specialisation: patch.fighter_specialisation ?? '',
                                 fighter_specialisation_id: patch.fighter_specialisation_id,
                               }
-                            : undefined
+                            : null
                           : prev.fighter.fighter_specialisation
                     }
                   : null
@@ -1300,7 +1068,7 @@ export default function FighterPage({
               <FighterNotes
                 fighterId={fighterData.fighter.id}
                 initialNote={fighterData.fighter.note}
-                initialNoteBackstory={fighterData.fighter.note_backstory}
+                initialNoteBackstory={fighterData.fighter.note_backstory ?? undefined}
                 onNoteUpdate={(updatedNote) => {
                   setFighterData(prev => ({
                     ...prev,
@@ -1330,17 +1098,9 @@ export default function FighterPage({
               recovery: fighterData.fighter.recovery,
               captured: fighterData.fighter.captured,
               credits: fighterData.fighter.credits || 0,
-              // Refund is computed server-side in app/fighter/[id]/page.tsx so that Exotic Beast
-              // Advancements are excluded (only the beast's base cost + beast equipment count).
-              // Falls back to a client-side computation if the server value isn't available.
-              refund_credits: typeof (fighterData.fighter as any).refund_credits === 'number'
-                ? (fighterData.fighter as any).refund_credits
-                : (fighterData.fighter.base_credits || 0) + (fighterData.equipment || []).reduce((sum: number, item: Equipment) => {
-                    if (item.beast_cost_breakdown) {
-                      return sum + item.beast_cost_breakdown.base + item.beast_cost_breakdown.equipment;
-                    }
-                    return sum + (item.cost || 0);
-                  }, 0),
+              // Computed server-side in getFighterPageData so that Exotic Beast Advancements
+              // are excluded (only the beast's base cost + beast equipment count).
+              refund_credits: fighterData.fighter.refund_credits,
               cost_adjustment: fighterData.fighter.cost_adjustment || 0,
               base_credits: fighterData.fighter.base_credits || 0,
               base_copy_cost: fighterData.fighter.base_copy_cost || 0,
@@ -1354,7 +1114,7 @@ export default function FighterPage({
                 id: v.id,
                 vehicle_name: v.vehicle_name,
                 cost: v.cost || 0,
-                equipment: v.equipment?.map(e => ({
+                equipment: v.equipment?.map((e: { cost?: number }) => ({
                   purchase_cost: e.cost || 0
                 }))
               }))
@@ -1445,7 +1205,7 @@ export default function FighterPage({
 
           {uiState.modals.editFighter && fighterData.fighter && (
             <EditFighterModal
-              fighter={convertToFighterProps({ ...fighterData.fighter, edition_slug: editionSlug })}
+              fighter={{ ...fighterData.fighter, edition_slug: editionSlug }}
               initialValues={{
                 name: fighterData.fighter.fighter_name,
                 label: fighterData.fighter.label || '',
@@ -1454,8 +1214,8 @@ export default function FighterPage({
                 costAdjustment: String(fighterData.fighter.cost_adjustment || 0)
               }}
               gangId={fighterData.gang?.id || ''}
-              gangTypeId={fighterData.fighter?.fighter_type?.gang_type_id}
-              customGangTypeId={fighterData.fighter?.fighter_type?.custom_gang_type_id}
+              gangTypeId={fighterData.fighter?.fighter_gang_type_id ?? undefined}
+              customGangTypeId={fighterData.fighter?.fighter_custom_gang_type_id ?? undefined}
               owningGangTypeId={fighterData.gang?.gang_type_id}
               is_spyrer={fighterData.fighter.is_spyrer}
               onClose={() => handleModalToggle('editFighter', false)}
@@ -1466,11 +1226,6 @@ export default function FighterPage({
                   fighter: prev.fighter ? {
                     ...prev.fighter,
                     ...optimistic,
-                    // Ensure type shape matches `Fighter` interface
-                    fighter_type: optimistic?.fighter_type ? (optimistic.fighter_type as any) : prev.fighter.fighter_type,
-                    fighter_specialisation: optimistic && 'fighter_specialisation' in optimistic
-                      ? (optimistic.fighter_specialisation as any)
-                      : prev.fighter.fighter_specialisation,
                     // Optimistically adjust credits if cost_adjustment changes
                     credits: (() => {
                       const newAdj = (optimistic as any)?.cost_adjustment;
@@ -1509,11 +1264,11 @@ export default function FighterPage({
               gangId={fighterData.gang.id}
               gangTypeId={fighterData.gang.gang_type_id}
               fighterId={fighterData.fighter.id}
-              fighterTypeId={fighterData.fighter.fighter_type.fighter_type_id}
+              fighterTypeId={fighterTypeId}
               fighterCredits={fighterData.fighter.credits}
-              fighterHasLegacy={Boolean((fighterData as any)?.fighter?.fighter_gang_legacy_id)}
-              fighterLegacyName={(fighterData as any)?.fighter?.fighter_gang_legacy?.name}
-              isCustomFighter={Boolean((fighterData as any)?.fighter?.custom_fighter_type_id)}
+              fighterHasLegacy={Boolean(fighterData.fighter.fighter_gang_legacy_id)}
+              fighterLegacyName={fighterData.fighter.fighter_gang_legacy?.name ?? undefined}
+              isCustomFighter={Boolean(fighterData.fighter.custom_fighter_type_id)}
               fighterWeapons={(fighterData.equipment || []).filter(eq => eq.equipment_type === 'weapon').map(eq => ({ id: eq.fighter_equipment_id, name: eq.equipment_name, equipment_category: eq.equipment_category, effect_names: eq.effect_names }))}
               {...campaignProps}
               gangReputation={fighterData.gang?.reputation}
@@ -1532,7 +1287,7 @@ export default function FighterPage({
               gangId={fighterData.gang.id}
               gangTypeId={fighterData.gang.gang_type_id}
               fighterId={fighterData.fighter.id}
-              fighterTypeId={fighterData.fighter.fighter_type.fighter_type_id}
+              fighterTypeId={fighterTypeId}
               fighterCredits={fighterData.fighter.credits}
               vehicleId={vehicle?.id}
               vehicleTypeId={vehicle?.vehicle_type_id}

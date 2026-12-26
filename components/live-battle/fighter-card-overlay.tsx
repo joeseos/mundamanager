@@ -32,39 +32,10 @@ export default function FighterCardOverlay({ fighter, onClose }: FighterCardOver
             name={fighter.fighter_name}
             type={fighter.fighter_type}
             skills={fighter.skills}
-            effects={fighter.effects as any}
+            effects={fighter.effects}
             vehicle={fighter.vehicles?.[0]}
             // Prevent hover scale from creating modal scrollbars; gang-page cards do not pass this prop.
             disableHoverEffects
-            advancements={{ characteristics: {}, skills: {} }}
-            base_stats={{
-              movement: fighter.movement,
-              weapon_skill: fighter.weapon_skill,
-              ballistic_skill: fighter.ballistic_skill,
-              strength: fighter.strength,
-              toughness: fighter.toughness,
-              wounds: fighter.wounds,
-              initiative: fighter.initiative,
-              attacks: fighter.attacks,
-              leadership: fighter.leadership,
-              cool: fighter.cool,
-              willpower: fighter.willpower,
-              intelligence: fighter.intelligence,
-            }}
-            current_stats={{
-              movement: fighter.movement,
-              weapon_skill: fighter.weapon_skill,
-              ballistic_skill: fighter.ballistic_skill,
-              strength: fighter.strength,
-              toughness: fighter.toughness,
-              wounds: fighter.wounds,
-              initiative: fighter.initiative,
-              attacks: fighter.attacks,
-              leadership: fighter.leadership,
-              cool: fighter.cool,
-              willpower: fighter.willpower,
-              intelligence: fighter.intelligence,
-            }}
             disableLink
           />
         </div>

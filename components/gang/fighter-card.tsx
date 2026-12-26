@@ -3,7 +3,8 @@ import { useRouter } from 'next/navigation';
 import { StatsTable, StatsType, formatCharacteristic } from '../ui/fighter-card-stats-table';
 import WeaponTable from './fighter-card-weapon-table';
 import { Equipment } from '@/types/equipment';
-import { FighterProps, FighterEffect, Vehicle, VehicleEquipment, FighterSkills } from '@/types/fighter';
+import { FighterEffect, Vehicle, VehicleEquipment, FighterSkills } from '@/types/fighter';
+import type { GangFighter } from '@/types/gang';
 import { hasSaveCharacteristic } from '@/types/edition';
 import { formatFighterSubtypeDisplay } from '@/utils/fighterSubtypeDisplay';
 import { calculateAdjustedStats, calculateVehicleStats, applySpecialRulesModifiers } from '@/utils/effect-modifiers';
@@ -40,11 +41,14 @@ const COMPACT_DESIGN_WIDTH = 800;
 // 4px is a safety margin for sub-pixel rounding under `transform: scale(...)`.
 const COMPACT_CARD_VERTICAL_BORDER_PX = 8;
 
-interface FighterCardProps extends Omit<FighterProps, 'fighter_name' | 'fighter_type' | 'vehicles' | 'skills' | 'effects'> {
+// The card takes the gang page fighter, with its statuses optional for previews
+interface FighterCardProps extends Omit<GangFighter,
+  'fighter_name' | 'fighter_type' | 'vehicles' | 'skills' | 'effects'
+  | 'killed' | 'retired' | 'enslaved' | 'starved' | 'recovery' | 'captured' | 'free_skill'
+> {
   name: string;  // maps to fighter_name
   type: string;  // maps to fighter_type
   label?: string;
-  fighter_specialisation?: { fighter_specialisation: string; fighter_specialisation_id: string } | null;
   fighter_variant?: string | null;
   alliance_crew_name?: string;
   killed?: boolean;
@@ -57,19 +61,8 @@ interface FighterCardProps extends Omit<FighterProps, 'fighter_name' | 'fighter_
   kills: number;
   skills?: FighterSkills;
   special_rules?: string[];
-  effects?: {
-    injuries: FighterEffect[];
-    advancements: FighterEffect[];
-    bionics: FighterEffect[];
-    cyberteknika: FighterEffect[];
-    'gene-smithing': FighterEffect[];
-    'rig-glitches': FighterEffect[];
-    'power-boosts': FighterEffect[];
-    augmentations: FighterEffect[];
-    equipment: FighterEffect[];
-    user: FighterEffect[];
-    skills: FighterEffect[];
-  };
+  effects?: GangFighter['effects'];
+
   note?: string;
   vehicle?: Vehicle;
   disableLink?: boolean;
@@ -113,7 +106,6 @@ const FighterCard = memo(function FighterCard({
   edition_slug,
   xp,
   starting_xp = null,
-  advancements,
   weapons,
   wargear,
   special_rules,
@@ -124,7 +116,6 @@ const FighterCard = memo(function FighterCard({
   recovery,
   captured,
   free_skill,
-  kills = 0,  // Default value
   skills = {},  // Add default value
   effects,
   note,
@@ -287,89 +278,13 @@ const FighterCard = memo(function FighterCard({
     ) || [];
   }, [isCrew, vehicle]);
 
-  // Create fighter data object for stat calculation
-  const fighterData = useMemo(() => {
-    return {
-      id,
-      fighter_name: name,
-      fighter_type: type,
-      fighter_subtypes,
-      fighter_specialisation,
-      credits,
-      movement,
-      weapon_skill,
-      ballistic_skill,
-      strength,
-      toughness,
-      wounds,
-      initiative,
-      attacks,
-      leadership,
-      cool,
-      willpower,
-      intelligence,
-      save,
-      xp,
-      kills,
-      skills: skills, // Direct assignment since skills is already in the correct format
-      advancements: {
-        characteristics: advancements?.characteristics || {},
-        skills: advancements?.skills || {}
-      },
-      weapons,
-      wargear,
-      special_rules: special_rules || [],
-      effects: {
-        injuries: effects?.injuries || [],
-        advancements: effects?.advancements || [],
-        bionics: effects?.bionics || [],
-        cyberteknika: effects?.cyberteknika || [],
-        'gene-smithing': effects?.['gene-smithing'] || [],
-        'rig-glitches': effects?.['rig-glitches'] || [],
-        'power-boosts': effects?.['power-boosts'] || [],
-        augmentations: effects?.augmentations || [],
-        equipment: effects?.equipment || [],
-        user: effects?.user || [],
-        skills: effects?.skills || []
-      },
-      base_stats: {
-        movement,
-        weapon_skill,
-        ballistic_skill,
-        strength,
-        toughness,
-        wounds,
-        initiative,
-        attacks,
-        leadership,
-        cool,
-        willpower,
-        intelligence
-      },
-      current_stats: {
-        movement,
-        weapon_skill,
-        ballistic_skill,
-        strength,
-        toughness,
-        wounds,
-        initiative,
-        attacks,
-        leadership,
-        cool,
-        willpower,
-        intelligence
-      }
-    };
-  }, [
-    id, name, type, fighter_subtypes, fighter_specialisation, credits, movement, weapon_skill,
-    ballistic_skill, strength, toughness, wounds, initiative,
-    attacks, leadership, cool, willpower, intelligence, save, xp,
-    kills, advancements, weapons, wargear, special_rules, effects, skills
+  const adjustedStats = useMemo(() => calculateAdjustedStats({
+    movement, weapon_skill, ballistic_skill, strength, toughness, wounds, initiative,
+    attacks, leadership, cool, willpower, intelligence, save, effects
+  }), [
+    movement, weapon_skill, ballistic_skill, strength, toughness, wounds, initiative,
+    attacks, leadership, cool, willpower, intelligence, save, effects
   ]);
-
-  // Replace adjustedStats with modifiedStats
-  const adjustedStats = useMemo(() => calculateAdjustedStats(fighterData), [fighterData]);
 
   const adjustedSpecialRules = useMemo(() => {
     const allEffects = effects ? Object.values(effects).flat() : [];
@@ -754,7 +669,6 @@ const FighterCard = memo(function FighterCard({
               (
                 ((adjustedSpecialRules?.length ?? 0) > 0) ||
                 ((wargear?.length ?? 0) > 0) ||
-                (advancements?.skills && Object.keys(advancements.skills).length > 0) ||
                 free_skill
               ) && (
                 <>
@@ -782,18 +696,12 @@ const FighterCard = memo(function FighterCard({
               </>
             )}
 
-            {/* Display skills from both advancements and the new skills structure */}
-            {((advancements?.skills && Object.keys(advancements.skills).length > 0) ||
-              (skills && Object.keys(skills).length > 0) ||
-              free_skill) && (
+            {((skills && Object.keys(skills).length > 0) || free_skill) && (
               <>
                 <div className="min-w-[0px] font-bold text-sm pr-4 whitespace-nowrap">Skills</div>
                 <div className={detailValueClass}>
                   {(() => {
-                    const skillNames = [
-                      ...(advancements?.skills ? Object.keys(advancements.skills) : []),
-                      ...(skills ? Object.keys(skills) : [])
-                    ].filter(Boolean);
+                    const skillNames = (skills ? Object.keys(skills) : []).filter(Boolean);
                     const skillsText = skillNames.sort((a, b) => a.localeCompare(b)).join(', ');
                     return (
                       <>

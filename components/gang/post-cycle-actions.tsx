@@ -9,7 +9,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Combobox } from '@/components/ui/combobox';
 import Modal from '@/components/ui/modal';
 import DiceRoller from '@/components/dice-roller';
-import { FighterProps } from '@/types/fighter';
+import type { GangFighter } from '@/types/gang';
 import type { FighterEffect } from '@/types/fighter-effect';
 import type { GangTacticsCard, TacticsCard } from '@/types/tactics-card';
 import { UserPermissions } from '@/types/user-permissions';
@@ -63,7 +63,7 @@ const TacticsCardPicker = dynamic(() => import('@/components/gang/tactics-card-p
 interface PostCycleActionsProps {
   gangId: string;
   editionSlug?: string | null;
-  fighters: FighterProps[];
+  fighters: GangFighter[];
   gangCredits: number;
   /** gangs.reputation is nullable; NULL reads as 0, as on the gang card. */
   gangReputation: number | null;
@@ -84,7 +84,7 @@ interface PostCycleActionsProps {
   /** What the gang already holds, which Develop Tactics cannot pick again. */
   tacticsCards: GangTacticsCard[];
   userPermissions?: UserPermissions;
-  onFighterUpdate?: (fighter: FighterProps, skipRatingUpdate?: boolean) => void;
+  onFighterUpdate?: (fighter: GangFighter, skipRatingUpdate?: boolean) => void;
   onGangFinancialsUpdate?: (financials: { credits: number; rating: number; wealth: number; trade_points?: number }) => void;
   onTacticsCardAdded?: (card: GangTacticsCard) => void;
 }
@@ -137,7 +137,7 @@ const evolutionPick = (value: string): SuitEvolutionPick => {
 /** A fighter's own action is keyed by their id, an extra action by their id and the rule. */
 const rowKey = (fighterId: string, extra?: ExtraActionId) => (extra ? `${fighterId}:${extra}` : fighterId);
 
-const rowKeysOf = (fighter: FighterProps, availability: PostCycleAvailability) => [
+const rowKeysOf = (fighter: GangFighter, availability: PostCycleAvailability) => [
   fighter.id,
   ...extraActionsFor(fighter, availability).map((extra) => rowKey(fighter.id, extra)),
 ];
@@ -168,8 +168,8 @@ function toAssignment(row: RowState): PostCycleAssignment | null {
 }
 
 /** The gang page keeps fighters in state, so server changes are replayed onto them. */
-function applyChange(fighter: FighterProps, change: PostCycleFighterChange): FighterProps {
-  const next: FighterProps = { ...fighter };
+function applyChange(fighter: GangFighter, change: PostCycleFighterChange): GangFighter {
+  const next: GangFighter = { ...fighter };
 
   if (change.removedEffectIds?.length || change.addedInjury) {
     const removed = new Set(change.removedEffectIds ?? []);
@@ -448,7 +448,7 @@ export default function PostCycleActions({
    * Suit Evolution's choices for one pick: clearing the Rig Glitches, or an
    * upgrade an item has not got yet. What the Spyrer's other picks took is left out.
    */
-  const evolutionOptions = (fighter: FighterProps, index: number) => {
+  const evolutionOptions = (fighter: GangFighter, index: number) => {
     const taken = new Set([
       ...(rows[fighter.id]?.evolutions ?? []).filter((_, i) => i !== index),
       // Upgrades the item already has.
@@ -499,7 +499,7 @@ export default function PostCycleActions({
   };
 
   /** Enhance Weapon's pickers, for the fighter's own action or Master of the Forge. */
-  const enhanceWeaponPickers = (fighter: FighterProps, key: string) => (
+  const enhanceWeaponPickers = (fighter: GangFighter, key: string) => (
     <>
       <Combobox
         options={fighter.weapons.map((weapon) => ({
@@ -525,7 +525,7 @@ export default function PostCycleActions({
     </>
   );
 
-  const unavailableReason = (fighter: FighterProps, actionId: PostCycleActionId) => {
+  const unavailableReason = (fighter: GangFighter, actionId: PostCycleActionId) => {
     const { maxFighters } = POST_CYCLE_ACTIONS[actionId];
     if (
       maxFighters !== undefined &&
@@ -569,7 +569,7 @@ export default function PostCycleActions({
   const damagePickerVehicle = damagePickerFor ? fighterById.get(damagePickerFor) : undefined;
 
   // withInjuries (Fit Bionics) marks fighters in Recovery and lists their removable Lasting Injuries under the name.
-  const patientOptions = (performerId: string, candidates: FighterProps[], withInjuries = false) =>
+  const patientOptions = (performerId: string, candidates: GangFighter[], withInjuries = false) =>
     candidates
       .filter((f) => f.id !== performerId)
       .map((f) => {
@@ -705,7 +705,7 @@ export default function PostCycleActions({
         const current = fighterById.get(change.fighterId);
         if (current) onFighterUpdate?.(applyChange(current, change), true);
       }
-      if (result.outcome?.updatedFighter) onFighterUpdate?.(result.outcome.updatedFighter as FighterProps, true);
+      if (result.outcome?.updatedFighter) onFighterUpdate?.(result.outcome.updatedFighter as GangFighter, true);
       if (result.gang) onGangFinancialsUpdate?.(result.gang);
       if (result.outcome?.addedTacticsCard) onTacticsCardAdded?.(result.outcome.addedTacticsCard);
 

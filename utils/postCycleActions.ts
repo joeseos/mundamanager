@@ -309,7 +309,7 @@ export const POST_CYCLE_LOG_TYPE_LABELS: Record<string, string> = {
   [postCycleLogType('collect_income')]: 'Collect Income',
 };
 
-/** The fighter fields these rules read, shared by FighterProps and GangFighter. */
+/** The fighter fields these rules read. */
 export interface PostCycleFighter {
   id: string;
   fighter_name: string;

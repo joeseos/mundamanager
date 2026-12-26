@@ -21,7 +21,7 @@ import { MdLocalPolice, MdOutlineLocalPolice } from "react-icons/md";
 import { GiHandcuffs } from "react-icons/gi";
 import type { CampaignRole } from "@/types/campaign";
 import { Button } from "@/components/ui/button";
-import type { FighterProps } from "@/types/fighter";
+import type { GangFighter } from "@/types/gang";
 import { fighterLockedInTradeNote } from "@/types/campaign-trade";
 
 function getSubtypeRank(subtypes: string[] | null | undefined, editionSlug?: string | null) {
@@ -63,9 +63,9 @@ interface GangTerritoriesProps {
   campaigns: Campaign[];
   editionSlug?: string | null;
   /** This gang's fighters held by another gang */
-  capturedFighters?: FighterProps[];
+  capturedFighters?: GangFighter[];
   /** Set for users who can edit the gang */
-  onRequestReturn?: (fighter: FighterProps) => void;
+  onRequestReturn?: (fighter: GangFighter) => void;
   /** Captives in open campaign trades */
   lockedFighterIds?: Set<string>;
 }
