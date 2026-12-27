@@ -78,7 +78,10 @@ export interface NormalizedEquipmentSelection {
   [key: string]: EquipmentSelectionCategory;
 }
 
-/** A fighter type as the admin list (GET /api/admin/fighter-types) returns it. */
+/**
+ * A fighter type as the admin list (GET /api/admin/fighter-types) returns it: the columns the
+ * admin screens read, nullable where the column is.
+ */
 export interface FighterTypeRow {
   id: string;
   fighter_type: string;
@@ -88,25 +91,25 @@ export interface FighterTypeRow {
   /** The specialisation's name, flattened from fighter_specialisations by the route. */
   fighter_specialisation: string | null;
   fighter_specialisation_id: string | null;
-  fighter_variant?: string | null;
-  edition_id?: string | null;
+  fighter_variant: string | null;
+  edition_id: string;
   cost: number;
-  movement: number;
-  weapon_skill: number;
-  ballistic_skill: number;
-  strength: number;
-  toughness: number;
-  wounds: number;
-  initiative: number;
-  leadership: number;
-  cool: number;
-  willpower: number;
-  intelligence: number;
-  attacks: number;
-  special_rules?: string[];
-  free_skill: boolean;
-  is_spyrer?: boolean;
-  is_vehicle?: boolean;
+  movement: number | null;
+  weapon_skill: number | null;
+  ballistic_skill: number | null;
+  strength: number | null;
+  toughness: number | null;
+  wounds: number | null;
+  initiative: number | null;
+  leadership: number | null;
+  cool: number | null;
+  willpower: number | null;
+  intelligence: number | null;
+  attacks: number | null;
+  special_rules: string[] | null;
+  free_skill: boolean | null;
+  is_spyrer: boolean | null;
+  is_vehicle: boolean;
 }
 
 /** A fighter type in the Add Fighter picker, as /api/fighter-types returns it. */
@@ -114,7 +117,7 @@ export interface FighterTypeOption extends Pick<FighterTypeRow,
   | 'id' | 'fighter_type' | 'fighter_subtypes' | 'gang_type' | 'gang_type_id' | 'cost'
   | 'movement' | 'weapon_skill' | 'ballistic_skill' | 'strength' | 'toughness' | 'wounds'
   | 'initiative' | 'leadership' | 'cool' | 'willpower' | 'intelligence' | 'attacks'
-  | 'fighter_variant' | 'is_spyrer' | 'is_vehicle'
+  | 'fighter_variant' | 'is_vehicle'
 > {
   fighter_type_id: string;
   /** From specialisation, so undefined (not null) when the type has none. */
