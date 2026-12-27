@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useState, useCallback, useMemo } from 'react';
 import type { GangFighter } from "@/types/gang";
+import type { GangCampaign } from "@/app/lib/shared/gang-data";
 import { FighterType } from "@/types/fighter-type";
 import Gang from "@/components/gang/gang";
 import Tabs from "@/components/tabs";
@@ -86,7 +87,7 @@ interface GangDataState {
     note_private?: string;
     note_private_updated_at?: string;
     positioning: Record<number, string>;
-    campaigns: any[];
+    campaigns: GangCampaign[];
     gang_subtypes: Array<{id: string, subtype: string}>;
     username?: string;
     patreon_tier_id?: string;

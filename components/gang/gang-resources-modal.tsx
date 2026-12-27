@@ -5,6 +5,7 @@ import { Input } from '../ui/input';
 import Modal from '@/components/ui/modal';
 import { toast } from 'sonner';
 import { ResourceUpdate } from '@/types/gang';
+import type { GangCampaign } from '@/app/lib/shared/gang-data';
 import { hasTradePoints } from '@/types/edition';
 import {
   RESOURCE_REASON_MAX_LENGTH,
@@ -24,19 +25,6 @@ interface ResourceUpdates {
   resourceUpdates?: ResourceUpdate[];
 }
 
-interface CampaignResource {
-  resource_id: string;
-  resource_name: string;
-  quantity: number;
-  is_custom: boolean;
-}
-
-interface Campaign {
-  campaign_id: string;
-  campaign_gang_id: string;
-  resources?: CampaignResource[];
-}
-
 interface GangResourcesModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -44,7 +32,7 @@ interface GangResourcesModalProps {
   reputation: number;
   tradePoints: number;
   editionSlug?: string | null;
-  campaigns?: Campaign[];
+  campaigns?: Pick<GangCampaign, 'campaign_id' | 'campaign_gang_id' | 'resources'>[];
   onSave: (updates: ResourceUpdates) => Promise<boolean>;
 }
 

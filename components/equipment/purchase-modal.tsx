@@ -8,7 +8,7 @@ import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { Equipment, EquipmentGrants, ResourceCost } from '@/types/equipment';
 import FighterEffectSelection from '@/components/fighter-effect-selection';
 import { GrantOptionSelection } from '@/components/gang/fighter-add/EquipmentSelection';
-import type { GangCampaignResource } from '@/app/lib/shared/gang-data';
+import type { CampaignGangResource } from '@/types/campaign';
 import { hasMasterCraftedWeapons, hasTradePoints } from '@/types/edition';
 import { isValidTradePoints, parseTradePointsCost } from '@/utils/campaigns/resources';
 
@@ -33,7 +33,7 @@ interface PurchaseModalProps {
   fighterId?: string;
   fighterWeapons?: { id: string; name: string; equipment_category?: string; effect_names?: string[] }[];
   equipmentListType?: "fighters-list" | "fighters-tradingpost" | "unrestricted";
-  gangCampaignResources?: GangCampaignResource[];
+  gangCampaignResources?: CampaignGangResource[];
   gangReputation?: number;
   editionSlug?: string | null;
   gangTradePoints?: number;

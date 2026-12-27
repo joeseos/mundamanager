@@ -14,7 +14,7 @@ import { RangeSlider } from "@/components/ui/range-slider";
 import { EquipmentTooltipTrigger } from './equipment-tooltip';
 import { PurchaseModal } from './purchase-modal';
 import { usePurchaseEquipment, type EquipmentBoughtResult } from '@/hooks/use-purchase-equipment';
-import type { GangCampaignResource } from '@/app/lib/shared/gang-data';
+import type { CampaignGangResource } from '@/types/campaign';
 import { hasEquipmentSuperCategories, hasTradePoints } from '@/types/edition';
 import { isExclusiveTradePoints, parseTradePointsCost } from '@/utils/campaigns/resources';
 import { compareEquipmentCategories } from '@/utils/getEquipmentCategoryRank';
@@ -47,7 +47,7 @@ interface ItemModalProps {
   campaignCustomTradingPostIds?: string[];
   campaignCustomTradingPostNames?: string[];
   campaignGangId?: string;
-  gangCampaignResources?: GangCampaignResource[];
+  gangCampaignResources?: CampaignGangResource[];
   gangReputation?: number;
   editionSlug?: string | null;
   gangTradePoints?: number;
