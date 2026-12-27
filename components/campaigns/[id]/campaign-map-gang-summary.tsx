@@ -6,33 +6,19 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { renderDescriptionTooltip } from '@/components/ui/tooltip-renderers';
 import { getPlayingCardSortKey } from '@/utils/campaigns/territory-playing-card-options';
 import { compactGangTypeLabel } from '@/utils/gang-type-label';
+import type { CampaignTerritoryGang, Territory } from '@/types/campaign';
 
-interface Gang {
-  id: string;
-  name: string;
-  gang_type: string;
-  parent_gang_type_name?: string | null;
-  gang_colour: string;
-}
+type SummaryTerritory = Pick<
+  Territory,
+  'id' | 'territory_name' | 'playing_card' | 'description' | 'gang_id' | 'map_object_id' | 'map_hex_coords'
+>;
 
-interface Territory {
-  id: string;
-  territory_name: string;
-  playing_card?: string | null;
-  description?: string | null;
-  gang_id: string | null;
-  map_object_id?: string | null;
-  map_hex_coords?: { x: number; y: number; z: number } | null;
-  owning_gangs?: Gang[];
-}
-
-
-function getTerritoryTooltipTitle(t: Territory): string {
+function getTerritoryTooltipTitle(t: SummaryTerritory): string {
   const card = t.playing_card?.trim() ? `${t.playing_card.trim()} ` : '';
   return card + t.territory_name;
 }
 
-function getTerritoryTooltipDescription(t: Territory): string {
+function getTerritoryTooltipDescription(t: SummaryTerritory): string {
   const ref = t.map_hex_coords
     ? `Coords: ${t.map_hex_coords.x}, ${t.map_hex_coords.y}, ${t.map_hex_coords.z}`
     : t.map_object_id
@@ -43,11 +29,11 @@ function getTerritoryTooltipDescription(t: Territory): string {
 }
 
 interface CampaignMapGangSummaryProps {
-  territories: Territory[];
-  allGangs: Gang[];
+  territories: SummaryTerritory[];
+  allGangs: CampaignTerritoryGang[];
 }
 
-function compareTerritories(a: Territory, b: Territory): number {
+function compareTerritories(a: SummaryTerritory, b: SummaryTerritory): number {
   const cardCompare = getPlayingCardSortKey(a.playing_card).localeCompare(
     getPlayingCardSortKey(b.playing_card)
   );
@@ -55,13 +41,13 @@ function compareTerritories(a: Territory, b: Territory): number {
   return a.territory_name.localeCompare(b.territory_name);
 }
 
-function sortTerritories(territories: Territory[]): Territory[] {
+function sortTerritories(territories: SummaryTerritory[]): SummaryTerritory[] {
   return [...territories].sort(compareTerritories);
 }
 
 export default function CampaignMapGangSummary({ territories, allGangs }: CampaignMapGangSummaryProps) {
   const gangTerritories = React.useMemo(() => {
-    const map = new Map<string, Territory[]>();
+    const map = new Map<string, SummaryTerritory[]>();
 
     allGangs.forEach(g => map.set(g.id, []));
 

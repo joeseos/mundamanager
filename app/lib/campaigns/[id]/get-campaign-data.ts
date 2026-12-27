@@ -16,7 +16,7 @@ import { groupBy } from '@/utils/gang-assembly';
 import { joinedParentGangTypeName } from '@/utils/gang-type-label';
 import { isUuid } from '@/utils/uuid';
 import { campaignPortraitPublicUrl } from '@/utils/campaign-image';
-import { isPlayedBattle, scenarioLabel, type Battle, type BattleParticipant, type CampaignMapBundle } from '@/types/campaign';
+import { isPlayedBattle, scenarioLabel, type Battle, type BattleParticipant, type CampaignMapBundle, type CampaignRole, type Member, type Territory } from '@/types/campaign';
 import type { CampaignTrade, CampaignTradeItem, CampaignTradeItemKind, CampaignTradeStatus } from '@/types/campaign-trade';
 import { getUserGangs, type Gang } from '@/app/lib/get-user-gangs';
 import { sameEditionForDisplay } from '@/types/edition';
@@ -73,7 +73,7 @@ async function _getCampaignBasic(campaignId: string) {
   };
 }
 
-async function _getCampaignMembers(campaignId: string) {
+async function _getCampaignMembers(campaignId: string): Promise<Member[]> {
   const db = getAppDb();
   const [members, memberGangs, territoryCounts] = await Promise.all([
     db.query.campaignMembers.findMany({
@@ -130,7 +130,7 @@ async function _getCampaignMembers(campaignId: string) {
     id: member.id,
     user_id: member.user_id,
     username: member.profile?.username || '',
-    role: member.role,
+    role: member.role as CampaignRole,
     invited_at: member.invited_at,
     joined_at: member.joined_at,
     invited_by: member.invited_by,
@@ -144,11 +144,11 @@ async function _getCampaignMembers(campaignId: string) {
       return {
         // Relationship metadata
         campaign_gang_id: cg.id,
-        campaign_member_id: cg.campaign_member_id,
+        campaign_member_id: member.id,
         status: cg.status,
 
         // Gang data (clean names for id/name, database names for gang_type/gang_colour)
-        id: cg.gang_id,
+        id: cg.gang_id!,
         name: cg.gang?.name || '',
         gang_type: cg.gang?.gang_type || '',
         gang_type_id: cg.gang?.gang_type_id ?? null,
@@ -182,7 +182,7 @@ async function _getCampaignMembers(campaignId: string) {
   }));
 }
 
-async function _getCampaignTerritories(campaignId: string) {
+async function _getCampaignTerritories(campaignId: string): Promise<Territory[]> {
   const territories = await getAppDb().query.campaignTerritories.findMany({
     columns: CAMPAIGN_TERRITORY_FIELDS,
     extras: (territory, { sql }) => ({
@@ -844,7 +844,7 @@ export async function getCampaignSharedTradingPosts(campaignId: string) {
 /** A gang in the campaign Add Gang picker. */
 export type PickerGang = Pick<
   Gang,
-  'id' | 'name' | 'gang_type' | 'parent_gang_type_name' | 'gang_colour' | 'rating' | 'wealth' | 'reputation'
+  'id' | 'name' | 'gang_type' | 'gang_type_id' | 'parent_gang_type_name' | 'gang_colour' | 'credits' | 'rating' | 'wealth' | 'reputation'
 > & { isInCampaign: boolean };
 
 /**
@@ -856,8 +856,8 @@ export async function getCampaignMemberGangs(campaignId: string, userId: string)
   const editionSlug = campaign?.campaign_types?.edition_slug ?? null;
   return gangs
     .filter((gang) => sameEditionForDisplay(gang.edition_slug, editionSlug))
-    .map(({ id, name, gang_type, parent_gang_type_name, gang_colour, rating, wealth, reputation, campaigns }) => ({
-      id, name, gang_type, parent_gang_type_name, gang_colour, rating, wealth, reputation,
+    .map(({ id, name, gang_type, gang_type_id, parent_gang_type_name, gang_colour, credits, rating, wealth, reputation, campaigns }) => ({
+      id, name, gang_type, gang_type_id, parent_gang_type_name, gang_colour, credits, rating, wealth, reputation,
       isInCampaign: campaigns.length > 0,
     }));
 }

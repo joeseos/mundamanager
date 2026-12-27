@@ -156,19 +156,6 @@ export interface CampaignGang {
   status?: string | null;
 }
 
-/**
- * Territory data structure
- */
-export interface Territory {
-  id: string;
-  name?: string;
-  territory_name?: string;
-  controlled_by?: string; // gang_id of controlling gang
-  gang_id?: string | null;
-  is_custom?: boolean;
-  territory_id?: string | null;
-}
-
 /** A `campaign_maps` row. */
 export interface CampaignMapRow {
   id: string;
@@ -197,41 +184,52 @@ export interface CampaignMapBundle {
 }
 
 /**
- * A `campaign_territories` row as the cached reader and the add/create mutations
- * return it, before any client-side view shaping.
+ * A campaign territory as the cached reader and the add/create mutations return
+ * it (shapeCampaignTerritory), with the gang that controls it.
  */
-export interface CampaignTerritoryRow {
+export interface Territory {
   id: string;
   territory_id: string | null;
   territory_name: string;
+  /** Catalog name when linked via territory_id; null for custom territories. */
+  original_territory_name: string | null;
+  is_custom: boolean;
   gang_id: string | null;
-  created_at: string;
-  ruined?: boolean;
-  default_gang_territory?: boolean;
-  playing_card?: string | null;
-  description?: string | null;
-  credits?: number | null;
-  map_object_id?: string | null;
-  map_hex_coords?: { x: number; y: number; z: number } | null;
-  show_name_on_map?: boolean;
-  /** The territory reader always populates every gang field, unlike other references. */
-  owning_gangs?: Required<GangReference>[];
-}
-
-/**
- * Campaign territory with clean structure
- */
-export interface CampaignTerritory {
-  id: string;                    // campaign_territory ID (unique instance)
-  template_id: string | null;    // territory_id (null for custom territories)
-  name: string;                  // territory_name
-  gang_id?: string | null;
   created_at: string;
   ruined: boolean;
   default_gang_territory: boolean;
-  playing_card?: string | null;
-  is_custom: boolean;
-  owning_gangs: GangReference[];
+  playing_card: string | null;
+  description: string | null;
+  credits: number | null;
+  map_object_id: string | null;
+  map_hex_coords: { x: number; y: number; z: number } | null;
+  show_name_on_map: boolean;
+  owning_gangs: CampaignTerritoryGang[];
+}
+
+/** An optimistic change to one campaign territory, which the campaign page applies to its state. */
+export interface TerritoryUpdate {
+  action: 'assign' | 'remove' | 'update' | 'delete' | 'restore';
+  territoryId: string;
+  /** For 'restore': the row as it was before a mutation that then failed. */
+  territory?: Territory;
+  /** For 'restore' after a delete: where the row used to sit. */
+  index?: number;
+  gangId?: string;
+  /** For 'assign': the gang, when the caller already holds it. */
+  gangData?: CampaignTerritoryGang;
+  updates?: Partial<Pick<
+    Territory,
+    | 'ruined'
+    | 'default_gang_territory'
+    | 'playing_card'
+    | 'description'
+    | 'territory_name'
+    | 'credits'
+    | 'map_object_id'
+    | 'map_hex_coords'
+    | 'show_name_on_map'
+  >>;
 }
 
 /**
@@ -384,46 +382,68 @@ export function compareScenarioTableEntries(
 
 export type CampaignRole = 'OWNER' | 'ARBITRATOR' | 'MEMBER';
 
+export interface CampaignGangResource {
+  resource_id: string;
+  resource_name: string;
+  quantity: number;
+  is_custom: boolean;
+}
+
 /**
- * Campaign member data
+ * A member's gang: its campaign_gangs row (ACCEPTED or PENDING) and the gang,
+ * as the campaign members loader returns it.
+ */
+export interface CampaignMemberGang {
+  // Relationship metadata (from the campaign_gangs junction table)
+  campaign_gang_id: string;
+  campaign_member_id: string;
+  status: string | null;
+
+  // Gang data (clean names for id/name, database names for the rest)
+  id: string;
+  name: string;
+  gang_type: string;
+  gang_type_id: string | null;
+  parent_gang_type_name: string | null;
+  gang_colour: string;
+  rating: number;
+  wealth: number;
+  credits: number;
+  trade_points: number;
+  reputation: number;
+  territory_count: number;
+  resources: CampaignGangResource[];
+  allegiance: {
+    id: string;
+    name: string;
+    is_custom: boolean;
+  } | null;
+}
+
+/** The gang that controls a territory, as the territory loader reads it. */
+export type CampaignTerritoryGang = Pick<
+  CampaignMemberGang,
+  'id' | 'name' | 'gang_type' | 'parent_gang_type_name' | 'gang_colour'
+>;
+
+/**
+ * A campaign_members row, as the campaign members loader returns it. A user
+ * can hold several rows in one campaign, one per gang slot.
  */
 export interface Member {
-  id?: string;
+  id: string;
   user_id: string;
   username: string;
   role: CampaignRole;
-  invited_at: string;
+  invited_at: string | null;
   joined_at: string | null;
-  invited_by: string;
+  invited_by: string | null;
   profile: {
     id: string;
     username: string;
     updated_at: string;
   };
-  gangs: {
-    // Relationship metadata (from campaign_gangs junction table)
-    campaign_gang_id: string;
-    campaign_member_id?: string;
-    status: string | null;
-
-    // Gang data (clean names for id/name, database names for gang_type/gang_colour)
-    id: string;              // gang's actual UUID
-    name: string;
-    gang_type: string;
-    gang_type_id?: string | null;
-    gang_colour: string;
-    rating?: number;
-    wealth?: number;
-    reputation?: number;
-    territory_count?: number;
-
-    // Allegiance information
-    allegiance?: {
-      id: string;
-      name: string;
-      is_custom: boolean;
-    } | null;
-  }[];
+  gangs: CampaignMemberGang[];
 }
 
 /**

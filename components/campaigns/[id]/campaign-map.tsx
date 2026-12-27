@@ -9,7 +9,14 @@ import { buildGangComboboxOption } from '@/utils/gang-combobox-option';
 import { assignGangToTerritory, removeGangFromTerritory } from '@/app/actions/campaigns/[id]/campaign-territories';
 import { toast } from 'sonner';
 import { useMutation } from '@tanstack/react-query';
-import type { CampaignMapRow as MapData, CampaignMapObjectRow as MapObject } from '@/types/campaign';
+import type {
+  CampaignMapRow as MapData,
+  CampaignMapObjectRow as MapObject,
+  CampaignMemberGang,
+  Member,
+  Territory,
+  TerritoryUpdate,
+} from '@/types/campaign';
 
 const CampaignMapCanvas = dynamic(() => import('@/components/campaigns/[id]/campaign-map-canvas'), {
   ssr: false,
@@ -24,63 +31,17 @@ const CampaignMapEditorModal = dynamic(() => import('@/components/campaigns/[id]
   ssr: false,
 });
 
-interface Gang {
-  id: string;
-  name: string;
-  gang_type: string;
-  parent_gang_type_name?: string | null;
-  gang_colour: string;
-  owner_username?: string;
-  allegiance?: {
-    id: string;
-    name: string;
-    is_custom: boolean;
-  } | null;
-  status?: string | null;
-}
-
-interface Territory {
-  id: string;
-  territory_id: string | null;
-  territory_name: string;
-  playing_card?: string | null;
-  description?: string | null;
-  gang_id: string | null;
-  ruined?: boolean;
-  default_gang_territory?: boolean;
-  is_custom?: boolean;
-  map_object_id?: string | null;
-  map_hex_coords?: { x: number; y: number; z: number } | null;
-  show_name_on_map?: boolean;
-  owning_gangs?: Gang[];
-}
 
 interface CampaignMapProps {
   campaignId: string;
   mapData: MapData | null;
   mapObjects: MapObject[];
   territories: Territory[];
-  members: Array<{
-    username?: string;
-    profile?: {
-      username?: string;
-    };
-    gangs: Gang[];
-  }>;
+  members: Pick<Member, 'username' | 'profile' | 'gangs'>[];
   canEdit: boolean;
   canClaimTerritories: boolean;
   onMapUpdate: (next: { map: MapData | null; objects: MapObject[] }) => void;
-  onTerritoryUpdate: (update: {
-    action: 'assign' | 'remove' | 'update';
-    territoryId: string;
-    gangId?: string;
-    gangData?: Gang;
-    updates?: {
-      map_object_id?: string | null;
-      map_hex_coords?: { x: number; y: number; z: number } | null;
-      show_name_on_map?: boolean;
-    };
-  }) => void;
+  onTerritoryUpdate: (update: TerritoryUpdate) => void;
 }
 
 export default function CampaignMap({
@@ -98,21 +59,12 @@ export default function CampaignMap({
   const [selectedTerritoryId, setSelectedTerritoryId] = useState<string | null>(null);
 
   const allGangs = React.useMemo(() => {
-    const gangMap = new Map<string, Gang>();
+    const gangMap = new Map<string, CampaignMemberGang & { owner_username: string }>();
     members.forEach(m => {
       const ownerUsername = m.profile?.username || m.username || 'Unknown';
       m.gangs?.forEach(g => {
         if (!gangMap.has(g.id)) {
-          gangMap.set(g.id, {
-            id: g.id,
-            name: g.name,
-            gang_type: g.gang_type,
-            parent_gang_type_name: g.parent_gang_type_name ?? null,
-            gang_colour: g.gang_colour,
-            owner_username: ownerUsername,
-            allegiance: g.allegiance ?? null,
-            status: g.status,
-          });
+          gangMap.set(g.id, { ...g, owner_username: ownerUsername });
         }
       });
     });
@@ -245,7 +197,6 @@ export default function CampaignMap({
           mapData={mapData}
           mapObjects={mapObjects}
           territories={territories}
-          allGangs={allGangs}
           onClose={() => setShowEditorModal(false)}
           onSaved={({ map, objects, associations }) => {
             setShowEditorModal(false);

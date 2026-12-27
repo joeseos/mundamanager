@@ -8,15 +8,11 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { getCampaignRank } from '@/utils/campaigns/campaignRank';
 import { addTerritoryToCampaign, createCustomCampaignTerritory } from "@/app/actions/campaigns/[id]/campaign-territories";
 import { InfoTooltip } from '@/components/ui/info-tooltip';
-import type { CampaignType, CampaignTerritoryRow } from '@/types/campaign';
+import type { CampaignType, Territory } from '@/types/campaign';
 import type { CatalogTerritory } from '@/app/lib/reference-data';
 import { sameEditionForDisplay } from '@/types/edition';
 import { TERRITORY_NAME_CHAR_LIMIT } from '@/utils/campaigns/territory-name';
 
-interface CampaignTerritory {
-  territory_id: string | null;
-  territory_name: string;
-}
 
 interface TerritoryListProps {
   isAdmin: boolean;
@@ -25,8 +21,8 @@ interface TerritoryListProps {
   editionSlug?: string | null;
   campaignTypes: CampaignType[];
   allTerritories: CatalogTerritory[];
-  existingCampaignTerritories: CampaignTerritory[];
-  onTerritoryAdd?: (territory: CampaignTerritoryRow) => void;
+  existingCampaignTerritories: Pick<Territory, 'territory_id' | 'territory_name'>[];
+  onTerritoryAdd?: (territory: Territory) => void;
 }
 
 export default function TerritoryList({ 
@@ -76,7 +72,7 @@ export default function TerritoryList({
       }
 
       if (onTerritoryAdd && result.data) {
-        onTerritoryAdd(result.data as CampaignTerritoryRow);
+        onTerritoryAdd(result.data);
       }
 
       toast.success(`Added ${territory.territory_name} to campaign`);
@@ -103,7 +99,7 @@ export default function TerritoryList({
       }
 
       if (onTerritoryAdd && result.data) {
-        onTerritoryAdd(result.data as CampaignTerritoryRow);
+        onTerritoryAdd(result.data);
       }
 
       toast.success(`Created custom territory "${newTerritoryName.trim()}"`);

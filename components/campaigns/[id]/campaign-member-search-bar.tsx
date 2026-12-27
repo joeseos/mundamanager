@@ -4,31 +4,7 @@ import { useState } from 'react'
 import { toast } from 'sonner';
 import { addMemberToCampaign } from "@/app/actions/campaigns/[id]/campaign-members"
 import UserSearchBar, { type UserSearchResult } from '@/components/shared/user-search-bar'
-import type { CampaignRole } from '@/types/campaign'
-
-
-interface Member {
-  id?: string;
-  user_id: string;
-  username: string;
-  role: CampaignRole;
-  status: string | null;
-  invited_at: string;
-  joined_at: string | null;
-  invited_by: string;
-  profile: {
-    id: string;
-    username: string;
-    updated_at: string;
-  };
-  gangs: {
-    id: string;
-    gang_id: string;
-    gang_name: string;
-    status: string | null;
-    rating?: number;
-  }[];
-}
+import type { Member } from '@/types/campaign'
 
 interface MemberSearchBarProps {
   campaignId: string;
@@ -58,11 +34,10 @@ export default function MemberSearchBar({
 
       // Create member object for local state update (allow existing members to be added again)
       const newMember: Member = {
-        id: result.data?.id,
+        id: result.data.id,
         user_id: user.id,
         username: user.username,
         role: 'MEMBER',
-        status: null,
         invited_at: new Date().toISOString(),
         joined_at: null,
         invited_by: '',
