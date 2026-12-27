@@ -119,7 +119,7 @@ function mapFighterType(type: any): FighterTypeOption {
     is_associated_pet: type.is_associated_pet || false,
     is_granted_with_fighter: type.is_granted_with_fighter || false,
     associated_pet_owner_id: type.associated_pet_owner_id || null,
-  } as FighterTypeOption;
+  };
 }
 
 function countLimitsFromType(type?: { min_count?: number | null; max_count?: number | null } | null) {
