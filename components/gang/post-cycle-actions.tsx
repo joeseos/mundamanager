@@ -10,6 +10,7 @@ import { Combobox } from '@/components/ui/combobox';
 import Modal from '@/components/ui/modal';
 import DiceRoller from '@/components/dice-roller';
 import type { GangFighter } from '@/types/gang';
+import type { GangCampaignTerritory } from '@/app/lib/shared/gang-data';
 import type { FighterEffect } from '@/types/fighter-effect';
 import type { GangTacticsCard, TacticsCard } from '@/types/tactics-card';
 import { UserPermissions } from '@/types/user-permissions';
@@ -68,13 +69,10 @@ interface PostCycleActionsProps {
   /** gangs.reputation is nullable; NULL reads as 0, as on the gang card. */
   gangReputation: number | null;
   /** The gang's territories across its campaigns; credits is null when unset. */
-  territories: Array<{
-    id: string;
-    territory_name: string;
-    credits: number | null;
-    controlled_gang_type_id: string | null;
-    controlled_credits: number | null;
-  }>;
+  territories: Pick<
+    GangCampaignTerritory,
+    'id' | 'territory_name' | 'credits' | 'controlled_gang_type_id' | 'controlled_credits'
+  >[];
   /** Gang facts the gang-specific actions and territory income depend on; see postCycleAvailability. */
   gangType?: string | null;
   gangTypeId?: string | null;

@@ -22,6 +22,7 @@ import { GiHandcuffs } from "react-icons/gi";
 import type { CampaignRole } from "@/types/campaign";
 import { Button } from "@/components/ui/button";
 import type { GangFighter } from "@/types/gang";
+import type { GangCampaign } from "@/app/lib/shared/gang-data";
 import { fighterLockedInTradeNote } from "@/types/campaign-trade";
 
 function getSubtypeRank(subtypes: string[] | null | undefined, editionSlug?: string | null) {
@@ -37,30 +38,10 @@ function breakdownRowKey(
   return `${fighter.fighter_name}-${fighter.fighter_type}-${subtypeKey}-${index}`;
 }
 
-interface Territory {
-  id: string;
-  territory_id?: string;
-  territory_name: string;
-  playing_card?: string | null;
-  description?: string | null;
-  ruined?: boolean;
-  default_gang_territory?: boolean;
-  /** Credits the territory gives; null when unset */
-  credits?: number | null;
-  created_at?: string;
-}
-
-interface Campaign {
-  campaign_id: string;
-  campaign_name: string;
-  territories?: Territory[];
-  [key: string]: any;
-}
-
 // Props interface with campaigns data
 interface GangTerritoriesProps {
   gangId: string;
-  campaigns: Campaign[];
+  campaigns: GangCampaign[];
   editionSlug?: string | null;
   /** This gang's fighters held by another gang */
   capturedFighters?: GangFighter[];

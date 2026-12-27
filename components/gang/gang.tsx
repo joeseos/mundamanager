@@ -4,6 +4,8 @@ import React, { useRef, useState, useCallback, useLayoutEffect, useMemo, useSync
 import dynamic from 'next/dynamic';
 import { Button } from '../ui/button';
 import type { GangFighter } from '@/types/gang';
+import type { GangCampaign } from '@/app/lib/shared/gang-data';
+import type { CampaignGangResource } from '@/types/campaign';
 import { toast } from 'sonner';
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
@@ -112,31 +114,7 @@ interface GangProps {
   last_updated: string | Date | null;
   initialFighters: GangFighter[];
   additionalButtons?: React.ReactNode;
-  campaigns?: {
-    campaign_id: string;
-    campaign_gang_id: string;
-    campaign_name: string;
-    role: string | null;
-    status: string | null;
-    territories: {
-      id: string;
-      created_at: string;
-      territory_id: string;
-      territory_name: string;
-      ruined: boolean | null;
-      }[];
-    allegiance?: {
-      id: string;
-      name: string;
-    } | null;
-    // Normalised resources from campaign_gang_resources
-    resources?: Array<{
-      resource_id: string;
-      resource_name: string;
-      quantity: number;
-      is_custom: boolean;
-    }>;
-  }[];
+  campaigns?: GangCampaign[];
   note?: string;
   stash: StashItem[];
   onVehicleAdd?: (newVehicle: VehicleProps) => void;
@@ -225,12 +203,7 @@ export default function Gang({
   const [reputation, setReputation] = useState(initialReputation ?? 0)
   const [tradePoints, setTradePoints] = useState(initialTradePoints ?? 0)
   // Dynamic resources from normalised tables
-  const [campaignResources, setCampaignResources] = useState<Array<{
-    resource_id: string;
-    resource_name: string;
-    quantity: number;
-    is_custom: boolean;
-  }>>(campaigns?.[0]?.resources || [])
+  const [campaignResources, setCampaignResources] = useState<CampaignGangResource[]>(campaigns?.[0]?.resources || [])
   const [rating, setRating] = useState<number>(initialRating ?? 0)
   const [wealth, setWealth] = useState<number>(initialWealth ?? 0)
   const [lastUpdated, setLastUpdated] = useState(initialLastUpdated)

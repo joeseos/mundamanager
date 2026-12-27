@@ -16,6 +16,7 @@ import { gangEditionSlug } from '@/types/edition';
 import { isVenatorGang } from '@/utils/venatorSkillAccess';
 import { isUuid } from '@/utils/uuid';
 import { GangTacticsCard, toGangTacticsCard } from '@/types/tactics-card';
+import type { CampaignGangResource, CampaignRole, Territory } from '@/types/campaign';
 import { resolveGangRules, type GangRuleRow } from '@/utils/gang-rules';
 
 // =============================================================================
@@ -104,12 +105,23 @@ export interface GangStashItem {
   stash_only: boolean;
 }
 
-export interface GangCampaignResource {
-  resource_id: string;
-  resource_name: string;
-  quantity: number;
-  is_custom: boolean;
-}
+/** One of the gang's territories in a campaign, with the catalog's controlled income. */
+export type GangCampaignTerritory = Pick<
+  Territory,
+  | 'id'
+  | 'territory_id'
+  | 'territory_name'
+  | 'playing_card'
+  | 'description'
+  | 'ruined'
+  | 'default_gang_territory'
+  | 'credits'
+  | 'created_at'
+> & {
+  campaign_id: string | null;
+  controlled_gang_type_id: string | null;
+  controlled_credits: number | null;
+};
 
 export interface GangCampaign {
   campaign_id: string;
@@ -118,18 +130,18 @@ export interface GangCampaign {
   allow_trading: boolean;
   /** campaign_gangs.status. A gang has one ACCEPTED campaign. */
   status: string | null;
-  role: string;
+  role: CampaignRole;
   trading_posts?: string[] | null;
   trading_post_names?: string[];
   custom_trading_posts?: string[] | null;
   custom_trading_post_names?: string[];
-  territories: any[];
+  territories: GangCampaignTerritory[];
   allegiance?: {
     id: string;
     name: string;
   } | null;
   // New normalised resources from campaign_gang_resources
-  resources: GangCampaignResource[];
+  resources: CampaignGangResource[];
 }
 
 export interface GangSubtype {
@@ -483,7 +495,7 @@ export const getGangCampaigns = async (gangId: string): Promise<GangCampaign[]> 
         const quantities = new Map(
           cg.campaign_gang_resources.map((gr) => [gr.campaign_type_resource_id || gr.campaign_resource_id, gr.quantity])
         );
-        const resource = (is_custom: boolean) => (r: { id: string; resource_name: string }): GangCampaignResource => ({
+        const resource = (is_custom: boolean) => (r: { id: string; resource_name: string }): CampaignGangResource => ({
           resource_id: r.id,
           resource_name: r.resource_name,
           quantity: quantities.get(r.id) || 0,
@@ -496,7 +508,7 @@ export const getGangCampaigns = async (gangId: string): Promise<GangCampaign[]> 
           campaign_name: campaign.campaign_name as string,
           allow_trading: campaign.allow_trading,
           status: cg.status,
-          role: cg.campaign_member?.role as string,
+          role: cg.campaign_member?.role as CampaignRole,
           trading_posts: tradingPosts,
           trading_post_names: tradingPosts.flatMap((id) => names.tradingPostNames.get(id) || []),
           custom_trading_posts: customTradingPosts,
@@ -504,6 +516,10 @@ export const getGangCampaigns = async (gangId: string): Promise<GangCampaign[]> 
           // Controlled income comes from the catalog territory; custom territories have none
           territories: campaign.campaign_territories.map(({ territory, ...campaignTerritory }) => ({
             ...campaignTerritory,
+            // Nullable columns; the flags default like shapeCampaignTerritory's (no prod territory lacks a name)
+            territory_name: campaignTerritory.territory_name ?? '',
+            ruined: campaignTerritory.ruined ?? false,
+            default_gang_territory: campaignTerritory.default_gang_territory ?? false,
             controlled_gang_type_id: territory?.controlled_gang_type_id ?? null,
             controlled_credits: territory?.controlled_credits ?? null,
           })),

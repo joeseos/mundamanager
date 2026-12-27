@@ -15,7 +15,7 @@ import { hasChemAlchemy } from '@/types/edition';
 import { formatFighterSubtypeDisplay } from '@/utils/fighterSubtypeDisplay';
 import ChemAlchemyCreator from './chem-alchemy';
 import { createChemAlchemy } from '@/app/actions/chem-alchemy';
-import type { GangCampaignResource } from '@/app/lib/shared/gang-data';
+import type { CampaignGangResource } from '@/types/campaign';
 import Modal from '@/components/ui/modal';
 import { Equipment } from '@/types/equipment';
 import { VehicleEquipment } from '@/types/fighter';
@@ -61,7 +61,7 @@ interface GangInventoryProps {
   campaignCustomTradingPostIds?: string[];
   campaignCustomTradingPostNames?: string[];
   campaignGangId?: string;
-  gangCampaignResources?: GangCampaignResource[];
+  gangCampaignResources?: CampaignGangResource[];
   gangReputation?: number;
   editionSlug?: string | null;
   gangTradePoints?: number;
