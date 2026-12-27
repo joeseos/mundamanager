@@ -50,7 +50,7 @@ export interface VehicleLogParams {
   cost_multiplier?: number
   old_name?: string;
   fighter_name?: string; // Optional: pass to avoid extra fetch
-  action_type: 'vehicle_damage_added' | 'vehicle_damage_removed' | 'vehicle_damage_repaired' | 'vehicle_unassigned' | 'vehicle_deleted' | 'vehicle_assigned' | 'vehicle_added' | 'vehicle_name_changed' | 'vehicle_sold';
+  action_type: 'vehicle_damage_added' | 'vehicle_damage_removed' | 'vehicle_damage_repaired' | 'vehicle_unassigned' | 'vehicle_assigned' | 'vehicle_added' | 'vehicle_name_changed' | 'vehicle_sold';
   user_id?: string;
   oldCredits?: number;
   oldRating?: number;
@@ -124,11 +124,6 @@ export async function logVehicleAction(params: VehicleLogParams): Promise<GangLo
         actionType = 'vehicle_unassigned';
         const unassignContext = fighterName !== 'Unknown Fighter' ? ` from "${fighterName}"` : '';
         description = `Vehicle "${vehicleName}" unassigned${unassignContext}.${financialChanges}`;
-        break;
-      case 'vehicle_deleted':
-        actionType = 'vehicle_deleted';
-        const deleteContext = fighterName !== 'Unknown Fighter' ? ` (was assigned to "${fighterName}")` : ' (was unassigned)';
-        description = `Vehicle "${vehicleName}" deleted${deleteContext}.${financialChanges}`;
         break;
       case 'vehicle_assigned':
         actionType = 'vehicle_assigned';

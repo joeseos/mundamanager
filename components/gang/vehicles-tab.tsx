@@ -5,11 +5,9 @@ import { Button } from "@/components/ui/button";
 import type { GangFighter } from '@/types/gang';
 import { VehicleProps } from '@/types/vehicle';
 import { toast } from 'sonner';
-import Modal from "@/components/ui/modal";
 import { SellConfirmModal } from '@/components/equipment/sell-confirm-modal';
 import { assignVehicleToFighter } from '@/app/actions/assign-vehicle-to-fighter';
 import { updateVehicle } from '@/app/actions/update-vehicle';
-import { deleteVehicle } from '@/app/actions/delete-vehicle';
 import { sellVehicle } from '@/app/actions/sell-vehicle';
 import { UserPermissions } from '@/types/user-permissions';
 import { LuSquarePen } from 'react-icons/lu';
@@ -63,12 +61,10 @@ export default function GangVehicles({
   const [selectedFighter, setSelectedFighter] = useState<string>('');
   const [isLoading, setIsLoading] = useState(false);
   const [isEditLoading, setIsEditLoading] = useState(false);
-  const [isDeleteLoading, setIsDeleteLoading] = useState(false);
   const [isSellLoading, setIsSellLoading] = useState(false);
   const [isUnassignLoading, setIsUnassignLoading] = useState(false);
   
   const [editingVehicle, setEditingVehicle] = useState<CombinedVehicleProps | null>(null);
-  const [deletingVehicle, setDeletingVehicle] = useState<CombinedVehicleProps | null>(null);
   const [sellingVehicle, setSellingVehicle] = useState<CombinedVehicleProps | null>(null);
 
   // Calculate total vehicle value including equipment
@@ -212,7 +208,6 @@ export default function GangVehicles({
     
     // Store original state for potential rollback
     const originalVehicles = [...vehicles];
-    const originalFighters = [...fighters];
     
     try {
       const vehicle = allVehicles[selectedVehicle];
@@ -342,14 +337,6 @@ export default function GangVehicles({
         onVehicleUpdate(unassignedOnly);
       }
       
-      // Rollback fighter updates if there were any
-      if (deletingVehicle && deletingVehicle.assigned_to && onFighterUpdate) {
-        const originalFighter = originalFighters.find(f => f.fighter_name === deletingVehicle.assigned_to);
-        if (originalFighter) {
-          onFighterUpdate(originalFighter);
-        }
-      }
-
       // Reset selection state
       setSelectedVehicle(null);
       setSelectedFighter('');
@@ -585,110 +572,6 @@ export default function GangVehicles({
     }
   };
 
-  const handleDeleteClick = (e: React.MouseEvent<HTMLButtonElement>, vehicle: CombinedVehicleProps) => {
-    e.preventDefault();
-    setDeletingVehicle(vehicle);
-  };
-
-  const handleDeleteVehicle = async () => {
-    if (!deletingVehicle) return false;
-
-    setIsDeleteLoading(true);
-
-    // Store original state for potential rollback
-    const originalVehicles = [...vehicles];
-    const originalFighters = [...fighters];
-    const originalWealth = currentWealth || 0;
-
-    try {
-      // Check if this is an unassigned vehicle (for logging purposes)
-      const isUnassigned = !deletingVehicle.assigned_to;
-
-      // Calculate vehicle total value for wealth update
-      const vehicleTotalValue = calculateVehicleTotalValue(deletingVehicle);
-
-      // OPTIMISTIC UPDATES - Update UI immediately
-      // Wealth decreases by vehicle total value (whether assigned or unassigned)
-      if (onGangWealthUpdate) {
-        onGangWealthUpdate(Math.max(0, originalWealth - vehicleTotalValue));
-      }
-
-      // First, update the local vehicles list
-      const updatedVehicles = vehicles.filter(v => v.id !== deletingVehicle.id);
-      if (onVehicleUpdate) {
-        onVehicleUpdate(updatedVehicles);
-      }
-      
-      // Then update the fighter if the vehicle was assigned
-      let updatedFighter = null;
-      if (!isUnassigned && onFighterUpdate) {
-        updatedFighter = fighters.find(f => f.fighter_name === deletingVehicle.assigned_to);
-        if (updatedFighter) {
-          const fighterWithoutVehicle = {
-            ...updatedFighter,
-            vehicles: (updatedFighter.vehicles || []).filter(v => v.id !== deletingVehicle.id)
-          };
-          onFighterUpdate(fighterWithoutVehicle);
-        }
-      }
-
-      // Show optimistic success message
-      toast.success(`${deletingVehicle.vehicle_name || deletingVehicle.vehicle_type} has been deleted.`);
-
-      // Close the modal immediately for better UX
-      setDeletingVehicle(null);
-      
-      // NOW make the API call using server action
-      const assignedFighter = deletingVehicle.assigned_to ? 
-        fighters.find(f => f.fighter_name === deletingVehicle.assigned_to) : undefined;
-      
-      const result = await deleteVehicle({
-        vehicleId: deletingVehicle.id,
-        gangId: gangId,
-        assignedFighterId: assignedFighter?.id
-      });
-
-      if (!result.success) {
-        throw new Error(result.error || 'Failed to delete vehicle');
-      }
-
-      // Cache invalidation is handled in the server action
-
-      return true;
-    } catch (error) {
-      console.error('Error deleting vehicle:', error);
-
-      // ROLLBACK optimistic updates on error
-      if (onGangWealthUpdate) {
-        onGangWealthUpdate(originalWealth);
-      }
-
-      if (onVehicleUpdate) {
-        // Only rollback unassigned vehicles to prevent double-counting
-        const unassignedOnly = originalVehicles.filter(v => !(v as any).assigned_to && !v.fighter_id);
-        onVehicleUpdate(unassignedOnly);
-      }
-
-      // Rollback fighter updates if there were any
-      if (deletingVehicle && deletingVehicle.assigned_to && onFighterUpdate) {
-        const originalFighter = originalFighters.find(f => f.fighter_name === deletingVehicle.assigned_to);
-        if (originalFighter) {
-          onFighterUpdate(originalFighter);
-        }
-      }
-
-      // Show error message
-      toast.error(error instanceof Error ? error.message : 'Failed to delete vehicle');
-      
-      // Reopen the modal since the deletion failed
-      setDeletingVehicle(deletingVehicle);
-      
-      return false;
-    } finally {
-      setIsDeleteLoading(false);
-    }
-  };
-
   return (
     <>
       <div className="container max-w-5xl w-full space-y-4 mx-auto">
@@ -767,16 +650,6 @@ export default function GangVehicles({
                         >
                           <MdCurrencyExchange className="h-4 w-4" />
                         </Button>
-                        {/* <Button
-                          variant="destructive"
-                          size="sm"
-                          className="h-6 px-2 text-xs py-0"
-                          onClick={(e) => handleDeleteClick(e, vehicle)}
-                          disabled={isLoading || isDeleteLoading || !userPermissions?.canEdit}
-                          title="Delete"
-                        >
-                          <LuTrash2 className="h-4 w-4" />
-                        </Button> */}
                       </div>
                       <span className="w-20 text-right">{calculateVehicleTotalValue(vehicle)}</span>
                     </label>
@@ -833,23 +706,6 @@ export default function GangVehicles({
           onClose={() => setSellingVehicle(null)}
           onConfirm={(cost) => { void handleConfirmSellVehicle(cost); }}
         />
-      )}
-      {deletingVehicle && (
-        <Modal
-          title="Delete Vehicle"
-          onClose={() => setDeletingVehicle(null)}
-          onConfirm={handleDeleteVehicle}
-          confirmText="Delete"
-        >
-          <div className="space-y-4">
-            <p>
-              Are you sure you want to delete the vehicle <strong>{deletingVehicle.vehicle_name || deletingVehicle.vehicle_type}</strong>?
-            </p>
-            <p className="text-sm text-red-600">
-              This will permanently delete the vehicle and all its equipment.
-            </p>
-          </div>
-        </Modal>
       )}
     </>
   );

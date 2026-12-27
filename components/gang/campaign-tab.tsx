@@ -113,25 +113,6 @@ export default function GangTerritories({
 }: GangTerritoriesProps) {
   const [selectedBattleReport, setSelectedBattleReport] = useState<GangBattleLog | null>(null);
 
-  // Process and combine territories from all campaigns
-  const territories = useMemo(() => {
-    const allTerritories: (Territory & { campaign_name: string })[] = [];
-    
-    campaigns.forEach(campaign => {
-      if (campaign.territories && campaign.territories.length > 0) {
-        // Add campaign name to each territory
-        const territoriesWithCampaign = campaign.territories.map(territory => ({
-          ...territory,
-          campaign_name: campaign.campaign_name || 'Unknown Campaign'
-        }));
-        
-        allTerritories.push(...territoriesWithCampaign);
-      }
-    });
-    
-    return allTerritories;
-  }, [campaigns]);
-
   // Played battles of this gang in all its campaigns, newest first
   const { data: battleLogs = [], isLoading: isLoadingBattles } = useQuery({
     queryKey: ['gang-battle-logs', gangId],
