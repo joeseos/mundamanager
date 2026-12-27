@@ -208,9 +208,11 @@ export default function GangVehicles({
     
     // Store original state for potential rollback
     const originalVehicles = [...vehicles];
-    
+    const originalFighters = [...fighters];
+    const originalRating = currentRating || 0;
+    const vehicle = allVehicles[selectedVehicle];
+
     try {
-      const vehicle = allVehicles[selectedVehicle];
       const selectedFighterData = fighters.find(f => f.id === selectedFighter);
       
       if (!selectedFighterData) {
@@ -336,7 +338,16 @@ export default function GangVehicles({
         const unassignedOnly = originalVehicles.filter(v => !(v as any).assigned_to && !v.fighter_id);
         onVehicleUpdate(unassignedOnly);
       }
-      
+      // Restore the selected fighter and the vehicle's previous owner, and the rating
+      if (onFighterUpdate) {
+        originalFighters
+          .filter(f => f.id === selectedFighter || (f.vehicles || []).some(v => v.id === vehicle.id))
+          .forEach(f => onFighterUpdate(f, true));
+      }
+      if (onGangRatingUpdate) {
+        onGangRatingUpdate(originalRating);
+      }
+
       // Reset selection state
       setSelectedVehicle(null);
       setSelectedFighter('');
