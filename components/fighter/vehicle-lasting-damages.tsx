@@ -33,6 +33,7 @@ import { hasKilledStatusFlag } from '@/utils/fighter-status';
 import { buildGangComboboxOption } from '@/utils/gang-combobox-option';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Combobox } from '@/components/ui/combobox';
+import type { GangCampaign } from '@/app/lib/shared/gang-data';
 
 interface VehicleDamagesListProps {
   damages: Array<FighterEffect>;
@@ -61,7 +62,7 @@ interface VehicleDamagesListProps {
   /** Scopes the damage catalog and the D6/D66 table to one ruleset. */
   editionSlug?: string | null;
   /** Campaign membership, for the Hatred (X) and Captured pickers on N26. */
-  fighterCampaigns?: Array<{ campaign_id?: string; id?: string }>;
+  fighterCampaigns?: Pick<GangCampaign, 'campaign_id'>[];
   fighterRecovery?: boolean;
 }
 
@@ -118,9 +119,7 @@ export function VehicleDamagesList({
 
   const campaignIds = useMemo(
     () =>
-      (fighterCampaigns ?? [])
-        .map(campaign => campaign.campaign_id ?? campaign.id)
-        .filter((id): id is string => Boolean(id)),
+      (fighterCampaigns ?? []).map(campaign => campaign.campaign_id),
     [fighterCampaigns]
   );
 

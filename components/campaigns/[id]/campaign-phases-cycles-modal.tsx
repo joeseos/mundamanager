@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react";
+import type { Member } from "@/types/campaign";
 import { toast } from 'sonner';
 import Modal from "@/components/ui/modal";
 import { Input } from "@/components/ui/input";
@@ -22,7 +23,7 @@ interface CampaignPhasesCyclesModalProps {
   battles: { cycle?: number | null }[];
   phases: string[];
   /** To list the accepted gangs that still hold Trade Points. */
-  members: { gangs: { name: string; status: string | null; trade_points?: number }[] }[];
+  members: Pick<Member, 'gangs'>[];
   onClose: () => void;
   onSaved: (balances: CampaignGangBalance[], campaign: CampaignPhaseAndCycle) => void;
 }
@@ -41,7 +42,7 @@ export default function CampaignPhasesCyclesModal({
   const gangsWithTradePoints = hasTradePoints(editionSlug)
     ? members
         .flatMap((member) => member.gangs)
-        .filter((gang) => gang.status === 'ACCEPTED' && (gang.trade_points ?? 0) > 0)
+        .filter((gang) => gang.status === 'ACCEPTED' && gang.trade_points > 0)
     : [];
 
   const [cycle, setCycle] = useState(() =>

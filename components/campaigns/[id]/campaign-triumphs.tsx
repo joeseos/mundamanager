@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { Input } from '@/components/ui/input';
 import Modal from '@/components/ui/modal';
-import { isPlayedBattle, type Battle } from '@/types/campaign';
+import { isPlayedBattle, type Battle, type Member, type Territory } from '@/types/campaign';
 import { getWinnerIds, parseParticipants } from '@/utils/battle-winners';
 import { compactGangTypeLabel } from '@/utils/gang-type-label';
 import {
@@ -34,33 +34,6 @@ interface CampaignTriumph {
   updated_at: string | null;
 }
 
-interface TriumphMember {
-  user_id: string;
-  username?: string;
-  gangs: {
-    id: string;
-    name: string;
-    gang_type?: string;
-    parent_gang_type_name?: string | null;
-    gang_colour: string;
-    status?: string | null;
-    rating?: number;
-    wealth?: number;
-    reputation?: number;
-    allegiance?: {
-      id: string;
-      name: string;
-      is_custom: boolean;
-    } | null;
-  }[];
-}
-
-interface TriumphTerritory {
-  id: string;
-  territory_name: string;
-  gang_id: string | null;
-}
-
 interface GangOoaCount {
   gang_id: string;
   ooa_count: number;
@@ -76,8 +49,8 @@ interface CampaignTriumphsProps {
   /** The tab unmounts on switch, so the list lives in the page's state */
   onCustomTriumphsChange: (update: (customTriumphs: CampaignCustomTriumph[]) => CampaignCustomTriumph[]) => void;
   battles?: Battle[];
-  members?: TriumphMember[];
-  territories?: TriumphTerritory[];
+  members?: Pick<Member, 'user_id' | 'username' | 'gangs'>[];
+  territories?: Pick<Territory, 'id' | 'territory_name' | 'gang_id'>[];
   ooaCounts?: GangOoaCount[];
 }
 

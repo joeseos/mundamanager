@@ -963,11 +963,6 @@ export default function GangPageContent({
         const injuryModalTitle = injuryModalOpenAddOnMount
           ? (currentFighter.is_spyrer ? "Add Rig Glitches" : "Add Lasting Injuries")
           : (currentFighter.is_spyrer ? "Rig Glitches" : "Lasting Injuries");
-        const fighterCampaigns = (gangData.processedData.campaigns ?? [])
-          .map((campaign: { campaign_id?: string; id?: string }) => ({
-            campaign_id: campaign.campaign_id ?? campaign.id,
-          }))
-          .filter((campaign: { campaign_id?: string }) => Boolean(campaign.campaign_id));
         return (
           <Modal
             title={injuryModalTitle}
@@ -991,7 +986,7 @@ export default function GangPageContent({
               ]}
               fighterId={currentFighter.id}
               fighterGangId={gangId}
-              fighterCampaigns={fighterCampaigns}
+              fighterCampaigns={gangData.processedData.campaigns}
               fighterRecovery={currentFighter.recovery}
               fighterKilled={currentFighter.killed}
               fighterCaptured={currentFighter.captured}
