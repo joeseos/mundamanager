@@ -41,7 +41,7 @@ export function shapeCampaignTerritory(
   return {
     id: row.id,
     territory_id: row.territory_id,
-    territory_name: row.territory_name,
+    territory_name: row.territory_name ?? '',
     original_territory_name: row.territory_id ? originalTerritoryName : null,
     gang_id: row.gang_id,
     created_at: row.created_at,

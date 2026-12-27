@@ -19,7 +19,7 @@ import { HiUser } from "react-icons/hi2";
 import { LuTrash2, LuSquarePen, LuSwords } from "react-icons/lu";
 import { useMutation } from '@tanstack/react-query';
 import { formatLocalDate } from '@/utils/local-date';
-import { Battle, BattleParticipant, CampaignGang, Territory, Member, ScenarioTableWithEntries, scenarioLabel as scenarioLabelOf, battleStatusColors, battleStatusLabels, battleStatusOf, isPlayedBattle } from '@/types/campaign';
+import { Battle, BattleParticipant, CampaignGang, Territory, TerritoryUpdate, Member, ScenarioTableWithEntries, scenarioLabel as scenarioLabelOf, battleStatusColors, battleStatusLabels, battleStatusOf, isPlayedBattle } from '@/types/campaign';
 import CampaignChallengeRoundModal from '@/components/campaigns/[id]/campaign-challenge-round-modal';
 import { getWinnerIds, parseParticipants } from '@/utils/battle-winners';
 import { Combobox } from "@/components/ui/combobox";
@@ -40,11 +40,7 @@ interface CampaignBattleLogsListProps {
   onBattlesChange: (battles: Battle[] | ((prev: Battle[]) => Battle[])) => void;
   onMemberRoleChange: (userId: string, newRole: CampaignRole) => void;
   /** Battle logs can claim or release a territory; this reports that to the page. */
-  onTerritoryUpdate: (update: {
-    action: 'assign' | 'remove';
-    territoryId: string;
-    gangId?: string;
-  }) => void;
+  onTerritoryUpdate: (update: TerritoryUpdate) => void;
   members: Member[];
   territories?: Territory[];
   hideAddButton?: boolean;
