@@ -19,6 +19,7 @@ import { saveVenatorSkillRanks } from '@/app/actions/gang/save-venator-skill-ran
 import { SortableRankList } from '@/components/ui/sortable-rank-list';
 import { buildGroupedSkillSetComboboxOptions } from '@/utils/skillSetComboboxOptions';
 import { getSkillSetGroupLabel, getSkillSetRank } from '@/utils/skillSetRank';
+import type { GangCampaign } from '@/app/lib/shared/gang-data';
 
 interface GangUpdates {
   name?: string;
@@ -49,14 +50,6 @@ interface Alliance {
   edition_slug?: string | null;
 }
 
-interface Campaign {
-  campaign_id: string;
-  campaign_gang_id: string;
-  allegiance?: {
-    id: string;
-    name: string;
-  } | null;
-}
 
 interface GangEditModalProps {
   // Modal control
@@ -85,7 +78,7 @@ interface GangEditModalProps {
   hidden: boolean;
 
   // Campaign features
-  campaigns?: Campaign[];
+  campaigns?: Pick<GangCampaign, 'campaign_id' | 'campaign_gang_id' | 'allegiance'>[];
 
   // Permissions - controls Delete button visibility
   isGangOwner?: boolean;

@@ -32,6 +32,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import FighterEffectSelection from '@/components/fighter-effect-selection';
 import { hasKilledStatusFlag } from '@/utils/fighter-status';
 import { downtimePhaseName } from '@/types/edition';
+import type { GangCampaign } from '@/app/lib/shared/gang-data';
 
 const NO_INJURIES: FighterEffect[] = [];
 
@@ -57,7 +58,7 @@ interface InjuriesListProps {
   skills?: FighterSkills;
   fighterId: string;
   fighterGangId?: string;
-  fighterCampaigns?: Array<{ campaign_id?: string; id?: string }>;
+  fighterCampaigns?: Pick<GangCampaign, 'campaign_id'>[];
   fighterRecovery?: boolean;
   fighterKilled?: boolean;
   fighterCaptured?: boolean;
@@ -128,9 +129,7 @@ export function InjuriesList({
   const effectSelectionRef = useRef<{ handleConfirm: () => Promise<boolean>; isValid: () => boolean; getSelectedEffects: () => string[] }>(null);
 
   const campaignIds = useMemo(() =>
-    (fighterCampaigns ?? [])
-      .map(campaign => campaign.campaign_id ?? campaign.id)
-      .filter((campaignId): campaignId is string => Boolean(campaignId)),
+    (fighterCampaigns ?? []).map(campaign => campaign.campaign_id),
     [fighterCampaigns]
   );
 
