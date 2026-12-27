@@ -35,10 +35,9 @@ interface GangVehiclesProps {
   positioning?: Record<number, string>;
 }
 
-// Update the type to match VehicleProps
+// A vehicle in the table, with the name of the crew it's assigned to
 type CombinedVehicleProps = VehicleProps & {
   assigned_to?: string;
-  // Remove fighter_id since it's already in VehicleProps with the correct type
 };
 
 export default function GangVehicles({
