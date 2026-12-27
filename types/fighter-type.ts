@@ -87,7 +87,7 @@ export interface FighterTypeRow {
   gang_type: string;
   /** The specialisation's name, flattened from fighter_specialisations by the route. */
   fighter_specialisation: string | null;
-  fighter_specialisation_id?: string;
+  fighter_specialisation_id: string | null;
   fighter_variant?: string | null;
   edition_id?: string | null;
   cost: number;
@@ -114,9 +114,11 @@ export interface FighterTypeOption extends Pick<FighterTypeRow,
   | 'id' | 'fighter_type' | 'fighter_subtypes' | 'gang_type' | 'gang_type_id' | 'cost'
   | 'movement' | 'weapon_skill' | 'ballistic_skill' | 'strength' | 'toughness' | 'wounds'
   | 'initiative' | 'leadership' | 'cool' | 'willpower' | 'intelligence' | 'attacks'
-  | 'fighter_specialisation_id' | 'fighter_variant' | 'is_spyrer' | 'is_vehicle'
+  | 'fighter_variant' | 'is_spyrer' | 'is_vehicle'
 > {
   fighter_type_id: string;
+  /** From specialisation, so undefined (not null) when the type has none. */
+  fighter_specialisation_id?: string;
   custom_gang_type_id?: string | null;
   special_rules: string[];
   total_cost: number;
