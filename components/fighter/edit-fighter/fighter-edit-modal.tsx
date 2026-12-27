@@ -55,28 +55,6 @@ function sameFighterSubtypes(a?: string[] | null, b?: string[] | null): boolean 
   return right.every(name => inLeft.has(name));
 }
 
-interface FighterTypesData {
-  displayTypes: Array<{
-    id: string;
-    fighter_type: string;
-    fighter_subtypes: string[];
-    special_rules?: string[];
-    gang_type_id: string;
-    total_cost: number;
-    typeSubtypeKey?: string;
-    is_gang_subtype?: boolean;
-    gang_subtype_name?: string;
-  }>;
-  specialisationsByTypeSubtype: Map<string, Array<{
-    id: string;
-    fighter_specialisation: string;
-    cost: number;
-    fighter_type_id: string;
-    fighter_type_name: string;
-    fighter_subtype_name: string;
-  }>>;
-}
-
 interface EditFighterModalProps {
   fighter: Fighter;
   initialValues: {
@@ -93,26 +71,10 @@ interface EditFighterModalProps {
   owningGangTypeId?: string | null;
   is_spyrer?: boolean;
   onClose: () => void;
-  onSubmit?: (values: {
-    name: string;
-    label: string;
-    kills: number;
-    costAdjustment: string;
-    fighter_subtypes?: string[];
-    fighter_type?: string;
-    fighter_type_id?: string | null;
-    custom_fighter_type_id?: string | null;
-    special_rules?: string[];
-    stats?: Record<string, number>;
-    fighter_specialisation?: string | null;
-    fighter_specialisation_id?: string | null;
-    fighter_gang_legacy_id?: string | null;
-  }) => Promise<boolean>;
-  onStatsUpdate?: (updatedFighter: Fighter) => void;
-  // New optional lifecycle callbacks for optimistic editing
-  onEditMutate?: (optimistic: Partial<Fighter>) => any;
-  onEditError?: (snapshot: any) => void;
-  onEditSuccess?: (serverFighter: any, optimistic: Partial<Fighter>, snapshot: any) => void;
+  // Optimistic editing: apply, roll back, then merge the server's fighter
+  onEditMutate: (optimistic: Partial<Fighter>) => any;
+  onEditError: (snapshot: any) => void;
+  onEditSuccess: (serverFighter: any, optimistic: Partial<Fighter>, snapshot: any) => void;
 }
 
 export function EditFighterModal({
@@ -123,8 +85,6 @@ export function EditFighterModal({
   customGangTypeId,
   owningGangTypeId,
   onClose,
-  onSubmit,
-  onStatsUpdate,
   onEditMutate,
   onEditError,
   onEditSuccess,
@@ -625,19 +585,19 @@ export function EditFighterModal({
         // Include optimistic effects overlay so UI updates instantly
         ...optimisticEffectsOverlay,
       };
-      const snapshot = onEditMutate?.(optimistic);
+      const snapshot = onEditMutate(optimistic);
       return { snapshot, optimistic } as const;
     },
     onError: (err: unknown, _submit, ctx) => {
       if (ctx && 'snapshot' in (ctx as any)) {
-        onEditError?.((ctx as any).snapshot);
+        onEditError((ctx as any).snapshot);
       }
       toast.error(err instanceof Error ? err.message : 'Failed to update fighter');
     },
     onSuccess: async (result, submit, ctx) => {
       const serverFighter = result?.fighter;
       if (ctx && 'optimistic' in (ctx as any) && 'snapshot' in (ctx as any)) {
-        onEditSuccess?.(serverFighter, (ctx as any).optimistic, (ctx as any).snapshot);
+        onEditSuccess(serverFighter, (ctx as any).optimistic, (ctx as any).snapshot);
       }
 
       // Prefer the persisted archetype — server may clear it when subtypes invalidate the catalog.
@@ -960,7 +920,7 @@ export function EditFighterModal({
         Boolean(fighterTypeToUse) &&
         (hasExplicitlySelectedType || fighterTypeToUse!.id !== currentFighterTypeId);
       
-      // Call onSubmit with all values, including specialisation fields
+      // All values, including specialisation fields
       const submitData: any = {
         name: formValues.name,
         label: formValues.label,
@@ -1034,25 +994,9 @@ export function EditFighterModal({
         delete submitData.fighter_subtypes;
       }
       
-      // If lifecycle callbacks are provided, use TanStack mutation and close immediately
-      if (onEditMutate || onEditError || onEditSuccess) {
-        mutation.mutate(submitData);
-        return true; // close immediately
-      }
-
-      // Fallback to legacy onSubmit path if provided
-      if (onSubmit) {
-        const ok = await onSubmit(submitData);
-        if (ok) {
-          toast.success('Fighter updated successfully');
-          onClose();
-        }
-        return ok;
-      }
-
-      // If no path available, prevent close
-      toast.error('No submit handler provided');
-      return false;
+      // Saves through the mutation; the modal closes immediately
+      mutation.mutate(submitData);
+      return true;
     } catch (error) {
       console.error('Error updating fighter:', error);
       toast.error('Failed to update fighter');
