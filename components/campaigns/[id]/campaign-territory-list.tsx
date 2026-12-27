@@ -23,52 +23,7 @@ import {
   updateTerritoryStatus
 } from "@/app/actions/campaigns/[id]/campaign-territories";
 import { getPlayingCardSortKey } from "@/utils/campaigns/territory-playing-card-options";
-
-interface Gang {
-  id: string;
-  name: string;
-  gang_type: string;
-  parent_gang_type_name?: string | null;
-  gang_colour: string;
-}
-
-interface Member {
-  user_id: string;
-  username: string;
-  role: 'OWNER' | 'ARBITRATOR' | 'MEMBER';
-  gangs: {
-    campaign_gang_id: string;
-    id: string;
-    name: string;
-    gang_type: string;
-    parent_gang_type_name?: string | null;
-    gang_colour: string;
-    status: string | null;
-  }[];
-}
-
-interface Territory {
-  id: string;
-  territory_id: string | null;
-  territory_name: string;
-  /** Catalog/template name when linked via territory_id; null for custom territories */
-  original_territory_name?: string | null;
-  /** Credits the territory gives; null when unset */
-  credits?: number | null;
-  playing_card?: string | null;
-  description?: string | null;
-  gang_id: string | null;
-  created_at: string;
-  ruined?: boolean;
-  default_gang_territory?: boolean;
-  is_custom?: boolean;
-  owning_gangs?: Gang[];
-  owner?: {
-    [key: string]: {
-      assigned_at: string;
-    };
-  } | null;
-}
+import type { CampaignTerritoryGang, Member, Territory, TerritoryUpdate } from "@/types/campaign";
 
 type DisplayItem = {
   type: 'controlled' | 'uncontrolled';
@@ -78,29 +33,10 @@ type DisplayItem = {
   sortKey: string;
 };
 
-interface TerritoryUpdate {
-  action: 'assign' | 'remove' | 'update' | 'delete' | 'restore';
-  territoryId: string;
-  gangId?: string;
-  gangData?: Gang;
-  updates?: {
-    ruined?: boolean;
-    default_gang_territory?: boolean;
-    playing_card?: string | null;
-    description?: string | null;
-    territory_name?: string;
-    credits?: number | null;
-  };
-  /** For 'restore': the row as it was before a mutation that then failed. */
-  territory?: Territory;
-  /** For 'restore' after a delete: where the row used to sit. */
-  index?: number;
-}
-
 interface CampaignTerritoryListProps {
   territories: Territory[];
   campaignId: string;
-  members: Member[];
+  members: Pick<Member, 'gangs'>[];
   permissions: {
     canManageTerritories: boolean;
     canEditTerritories: boolean;
@@ -181,7 +117,7 @@ export default function CampaignTerritoryList({
   const getGangDetails = (gangId: string) => {
     // Look through members' gangs to find the gang details
     for (const member of members) {
-      const gang = member.gangs.find((g: Member['gangs'][0]) => g.id === gangId);
+      const gang = member.gangs.find((g) => g.id === gangId);
       if (gang) {
         return {
           id: gang.id,
@@ -200,7 +136,7 @@ export default function CampaignTerritoryList({
     mutationFn: async (variables: {
       territoryId: string;
       gangId: string;
-      gangData: Gang;
+      gangData: CampaignTerritoryGang;
       territoryName: string;
     }) => {
       const result = await assignGangToTerritory({

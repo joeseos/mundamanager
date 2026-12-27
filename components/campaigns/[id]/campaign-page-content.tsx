@@ -29,7 +29,7 @@ import CampaignTriumphs from "@/components/campaigns/[id]/campaign-triumphs";
 import type { CampaignCustomTriumph } from "@/utils/campaigns/triumph-measurements";
 import { formatLocalDate } from '@/utils/local-date';
 import type { CampaignPermissions } from '@/types/user-permissions';
-import type { Battle, CampaignType, ScenarioTableWithEntries } from '@/types/campaign';
+import type { Battle, CampaignRole, CampaignType, Member, ScenarioTableWithEntries, Territory, TerritoryUpdate } from '@/types/campaign';
 import type { CatalogTerritory } from '@/app/lib/reference-data';
 import type { LiveBattle } from '@/types/live-battle';
 import CampaignLiveBattles from "@/components/campaigns/[id]/campaign-live-battles";
@@ -51,66 +51,6 @@ const CampaignImageEditModal = dynamic(
   { ssr: false }
 );
 
-interface Gang {
-  id: string;
-  name: string;
-  gang_type: string;
-  parent_gang_type_name?: string | null;
-  gang_colour: string;
-}
-
-interface Member {
-  user_id: string;
-  username: string;
-  role: 'OWNER' | 'ARBITRATOR' | 'MEMBER';
-  invited_at: string;
-  joined_at: string | null;
-  invited_by: string;
-  profile: {
-    id: string;
-    username: string;
-    updated_at: string;
-  };
-  gangs: {
-    campaign_gang_id: string;
-    id: string;
-    name: string;
-    gang_type: string;
-    parent_gang_type_name?: string | null;
-    gang_colour: string;
-    status: string | null;
-    rating?: number;
-    reputation?: number;
-    allegiance?: {
-      id: string;
-      name: string;
-      is_custom: boolean;
-    } | null;
-  }[];
-}
-
-interface Territory {
-  id: string;
-  territory_id: string | null;
-  territory_name: string;
-  /** Catalog/template name when linked via territory_id; null for custom territories */
-  original_territory_name?: string | null;
-  /** Credits the territory gives; null when unset */
-  credits?: number | null;
-  playing_card?: string | null;
-  gang_id: string | null;
-  created_at: string;
-  ruined?: boolean;
-  default_gang_territory?: boolean;
-  is_custom?: boolean;
-  owning_gangs?: Gang[];
-  owner?: {
-    [key: string]: {
-      assigned_at: string;
-    };
-  } | null;
-}
-
 interface CampaignPageContentProps {
   campaignData: {
     id: string;
@@ -129,7 +69,7 @@ interface CampaignPageContentProps {
     note: string | null;
     current_cycle?: number | null;
     current_phase?: string | null;
-    members: any[];
+    members: Member[];
     territories: Territory[];
     trading_posts: string[];
     custom_trading_posts?: string[];
@@ -267,7 +207,7 @@ export default function CampaignPageContent({
   const isCampaignArb = !!safePermissions.isArbitrator || !!safePermissions.isAdmin || !!safePermissions.isOwner;
 
   const acceptedGangs = useMemo(
-    () => (campaignData.members ?? []).flatMap((member: Member) =>
+    () => campaignData.members.flatMap((member) =>
       (member.gangs ?? [])
         .filter((gang) => gang.status === 'ACCEPTED')
         .map((gang) => ({
@@ -279,42 +219,19 @@ export default function CampaignPageContent({
   );
 
   const actorGangIds = useMemo(() => {
-    if (isCampaignArb) return acceptedGangs.map((gang: { id: string }) => gang.id);
+    if (isCampaignArb) return acceptedGangs.map((gang) => gang.id);
     return (campaignData.members ?? [])
       .filter((member) => member.user_id === userId)
       .flatMap((member) =>
         (member.gangs ?? [])
-          .filter((gang: { status: string | null }) => gang.status === 'ACCEPTED')
-          .map((gang: { id: string }) => gang.id)
+          .filter((gang) => gang.status === 'ACCEPTED')
+          .map((gang) => gang.id)
       );
   }, [acceptedGangs, campaignData.members, isCampaignArb, userId]);
 
-  // Shared handler for territory updates with optimistic updates
-  interface TerritoryUpdate {
-    action: 'assign' | 'remove' | 'update' | 'delete' | 'restore';
-    territoryId: string;
-    /** For 'restore': the row as it was before a mutation that then failed. */
-    territory?: Territory;
-    /** For 'restore' after a delete: where the row used to sit. */
-    index?: number;
-    gangId?: string;
-    gangData?: Gang;
-    updates?: {
-      ruined?: boolean;
-      default_gang_territory?: boolean;
-      playing_card?: string | null;
-      description?: string | null;
-      territory_name?: string;
-      credits?: number | null;
-      map_object_id?: string | null;
-      map_hex_coords?: { x: number; y: number; z: number } | null;
-      show_name_on_map?: boolean;
-    };
-  }
-
   // A user can hold more than one member row in a campaign (one per gang).
   // Handing over the Owner role makes the previous Owner an Arbitrator.
-  const handleMemberRoleChange = (userId: string, newRole: string) => {
+  const handleMemberRoleChange = (userId: string, newRole: CampaignRole) => {
     setCampaignData(prev => ({
       ...prev,
       members: prev.members.map(member =>
@@ -351,7 +268,7 @@ export default function CampaignPageContent({
         const owner = update.gangData
           ?? prev.members
             .flatMap(member => member.gangs)
-            .find((gang: Member['gangs'][0]) => gang.id === update.gangId);
+            .find((gang) => gang.id === update.gangId);
         return {
           ...prev,
           territories: (prev.territories || []).map(territory =>
@@ -857,7 +774,7 @@ export default function CampaignPageContent({
                       ...prev,
                       members: prev.members.map(member => ({
                         ...member,
-                        gangs: member.gangs.filter((gang: Member['gangs'][0]) => !removedGangIds.includes(gang.id))
+                        gangs: member.gangs.filter((gang) => !removedGangIds.includes(gang.id))
                       })),
                       // Also update territories owned by the removed gangs (safe access)
                       territories: (prev.territories || []).map(territory => 
@@ -1009,7 +926,7 @@ export default function CampaignPageContent({
                         userId={userId}
                         canAdd={safePermissions.canAddBattleLogs}
                         editionSlug={campaignData.edition_slug ?? null}
-                        campaignGangs={campaignData.members.flatMap((m: Member) =>
+                        campaignGangs={campaignData.members.flatMap((m) =>
                           m.gangs
                             .filter((g) => g.status === 'ACCEPTED')
                             .map((g) => ({
@@ -1125,7 +1042,7 @@ export default function CampaignPageContent({
                 ...prev,
                 members: prev.members.map(member => ({
                   ...member,
-                  gangs: member.gangs.map((gang: Member['gangs'][0]) => ({
+                  gangs: member.gangs.map((gang) => ({
                     ...gang,
                     allegiance: gang.allegiance?.id === allegianceId ? null : gang.allegiance
                   }))
@@ -1138,7 +1055,7 @@ export default function CampaignPageContent({
                 ...prev,
                 members: prev.members.map(member => ({
                   ...member,
-                  gangs: member.gangs.map((gang: Member['gangs'][0]) => ({
+                  gangs: member.gangs.map((gang) => ({
                     ...gang,
                     allegiance: gang.allegiance?.id === allegianceId 
                       ? {
@@ -1191,10 +1108,7 @@ export default function CampaignPageContent({
           editionSlug={campaignData.edition_slug ?? null}
           campaignTypes={campaignTypes}
           allTerritories={allTerritories}
-          existingCampaignTerritories={campaignData.territories.map(territory => ({
-            territory_id: territory.territory_id,
-            territory_name: territory.territory_name
-          }))}
+          existingCampaignTerritories={campaignData.territories}
           onTerritoryAdd={(territory) => {
             setCampaignData(prev => ({
               ...prev,
@@ -1234,7 +1148,7 @@ export default function CampaignPageContent({
             setCampaignData(prev => ({
               ...prev,
               ...campaign,
-              members: prev.members.map((member: Member) => ({
+              members: prev.members.map((member) => ({
                 ...member,
                 gangs: member.gangs.map((gang) => ({ ...gang, ...byGangId.get(gang.id) })),
               })),

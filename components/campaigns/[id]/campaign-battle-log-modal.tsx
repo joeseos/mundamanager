@@ -13,7 +13,7 @@ import { Combobox } from "@/components/ui/combobox";
 import { buildGangComboboxOption } from '@/utils/gang-combobox-option';
 import { createBattleLog, updateBattleLog, BattleLogParams } from "@/app/actions/campaigns/[id]/battle-logs";
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Battle, BattleParticipant, BattleStatus, CampaignGang, Territory as BaseTerritory, Scenario, ScenarioTableWithEntries, customPartNames, neededScenarioPart, participantSideJob } from '@/types/campaign';
+import { Battle, BattleParticipant, BattleStatus, CampaignGang, Territory, Scenario, ScenarioTableWithEntries, customPartNames, neededScenarioPart, participantSideJob } from '@/types/campaign';
 import { battleStatusLabels, battleStatusOf, challengeAnswerStatuses, isPlayedBattle } from '@/types/campaign';
 import { getClaimerGangId, getWinnerIds } from '@/utils/battle-winners';
 import { useWinnerSelection } from '@/hooks/use-winner-selection';
@@ -22,9 +22,7 @@ import { ScenarioPartsPicker } from '@/components/scenario-parts-picker';
 import type { ScenarioParts } from '@/utils/scenario-parts';
 import { SideJobPicker } from '@/components/side-job-picker';
 
-interface BattleLogTerritory extends BaseTerritory {
-  default_gang_territory?: boolean;
-}
+type BattleLogTerritory = Pick<Territory, 'id' | 'territory_name' | 'gang_id' | 'default_gang_territory'>;
 
 interface CampaignBattleLogModalProps {
   campaignId: string;
@@ -169,10 +167,10 @@ const CampaignBattleLogModal = ({
     return gang?.name || 'Unknown';
   };
 
-  // Helper to get territory name - supports both name and territory_name
+  // Helper to get territory name
   const getTerritoryName = (territoryId: string) => {
     const territory = territories.find(t => t.id === territoryId);
-    return territory?.name || territory?.territory_name;
+    return territory?.territory_name;
   };
 
   // TanStack Query mutations for create and update
@@ -1286,13 +1284,13 @@ const CampaignBattleLogModal = ({
                     .filter((territory) => !territory.default_gang_territory)
                     .slice()
                     .sort((a, b) => {
-                      const nameA = (a.name ?? a.territory_name ?? "").toLocaleLowerCase();
-                      const nameB = (b.name ?? b.territory_name ?? "").toLocaleLowerCase();
+                      const nameA = a.territory_name.toLocaleLowerCase();
+                      const nameB = b.territory_name.toLocaleLowerCase();
                       return nameA.localeCompare(nameB);
                     })
                     .map((territory) => {
-                      const displayName = territory.name ?? territory.territory_name ?? "";
-                      const controlledBy = territory.controlled_by ? getGangName(territory.controlled_by) : null;
+                      const displayName = territory.territory_name;
+                      const controlledBy = territory.gang_id ? getGangName(territory.gang_id) : null;
                       const holder = controlledBy ? `Held by ${controlledBy}` : "Unclaimed";
                       const statusLabel = stakedTerritoryIds.has(territory.id) ? ` (${holder}, staked)` : ` (${holder})`;
 

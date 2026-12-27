@@ -26,31 +26,14 @@ import {
   escapeHtml,
 } from '@/utils/campaigns/map-markers';
 import { compactGangTypeLabel } from '@/utils/gang-type-label';
+import type { CampaignMemberGang, Territory } from '@/types/campaign';
 
-interface Gang {
-  id: string;
-  name: string;
-  gang_type: string;
-  parent_gang_type_name?: string | null;
-  gang_colour: string;
-  allegiance?: {
-    id: string;
-    name: string;
-    is_custom: boolean;
-  } | null;
-}
+type CanvasTerritory = Pick<
+  Territory,
+  'id' | 'territory_name' | 'playing_card' | 'description' | 'gang_id' | 'map_object_id' | 'map_hex_coords' | 'show_name_on_map' | 'owning_gangs'
+>;
 
-interface Territory {
-  id: string;
-  territory_name: string;
-  playing_card?: string | null;
-  description?: string | null;
-  gang_id: string | null;
-  map_object_id?: string | null;
-  map_hex_coords?: { x: number; y: number; z: number } | null;
-  show_name_on_map?: boolean;
-  owning_gangs?: Gang[];
-}
+type CanvasGang = Pick<CampaignMemberGang, 'id' | 'gang_colour' | 'allegiance'>;
 
 interface MapData {
   id: string;
@@ -69,8 +52,8 @@ interface MapObject {
 interface CampaignMapCanvasProps {
   mapData: MapData;
   mapObjects: MapObject[];
-  territories: Territory[];
-  allGangs: Gang[];
+  territories: CanvasTerritory[];
+  allGangs: CanvasGang[];
   onObjectClick: (objectId: string | null, hexCoords?: HexCoord) => void;
   selectedTerritoryId?: string | null;
   editable?: boolean;
@@ -85,7 +68,7 @@ const UNASSIGNED_HEX_STROKE_OPACITY = 0.2;
 const UNASSIGNED_HEX_STROKE_COLOUR = '#0a0a0a';
 const HIGHLIGHT_COLOUR = '#ffffff';
 
-function getGangColour(territory: Territory | undefined, allGangs: Gang[]): string {
+function getGangColour(territory: CanvasTerritory | undefined, allGangs: CanvasGang[]): string {
   if (!territory?.gang_id) return UNASSIGNED_COLOUR;
   const owning = territory.owning_gangs?.[0];
   if (owning) return owning.gang_colour;
@@ -93,7 +76,7 @@ function getGangColour(territory: Territory | undefined, allGangs: Gang[]): stri
   return gang?.gang_colour ?? UNASSIGNED_COLOUR;
 }
 
-function buildTooltipContent(territory: Territory, allGangs: Gang[]): string {
+function buildTooltipContent(territory: CanvasTerritory, allGangs: CanvasGang[]): string {
   const card = territory.playing_card ? `${escapeHtml(territory.playing_card)} ` : '';
   const owningGang = territory.owning_gangs?.[0];
   const isUnallocated = !territory.gang_id || !owningGang;
@@ -113,7 +96,7 @@ function buildTooltipContent(territory: Territory, allGangs: Gang[]): string {
   const gangName = owningGang?.name ?? 'Unallocated';
   const gangColour = owningGang?.gang_colour ?? '#6b7280';
   const gangType = compactGangTypeLabel(owningGang?.gang_type, owningGang?.parent_gang_type_name) || 'Unknown';
-  const gangAllegiance = enrichedGang?.allegiance?.name ?? owningGang?.allegiance?.name ?? 'None';
+  const gangAllegiance = enrichedGang?.allegiance?.name ?? 'None';
   const gangNameBadge = renderToStaticMarkup(
     <Badge
       variant="secondary"
@@ -164,8 +147,8 @@ function getDashArray(lineStyle?: string): string | undefined {
 // diff effect can skip re-creating their Leaflet layers.
 function computeObjectSignature(
   obj: MapObject,
-  territory: Territory | undefined,
-  allGangs: Gang[],
+  territory: CanvasTerritory | undefined,
+  allGangs: CanvasGang[],
   colour: string
 ): string {
   const owning = territory?.owning_gangs?.[0] ?? null;
@@ -241,7 +224,7 @@ export default function CampaignMapCanvas({
 
   // Territory lookup maps derived from the current `territories` prop.
   const territoryByObjectId = React.useMemo(() => {
-    const map = new Map<string, Territory>();
+    const map = new Map<string, CanvasTerritory>();
     territories.forEach(t => {
       if (t.map_object_id) map.set(t.map_object_id, t);
     });
@@ -249,7 +232,7 @@ export default function CampaignMapCanvas({
   }, [territories]);
 
   const territoryByHexKey = React.useMemo(() => {
-    const map = new Map<string, Territory>();
+    const map = new Map<string, CanvasTerritory>();
     territories.forEach(t => {
       if (t.map_hex_coords) {
         map.set(hexKey(t.map_hex_coords as HexCoord), t);
@@ -572,7 +555,7 @@ interface BuiltObject {
 
 function buildObjectEntry(
   obj: MapObject,
-  territory: Territory | undefined,
+  territory: CanvasTerritory | undefined,
   colour: string,
   map: L.Map
 ): BuiltObject | null {

@@ -1,4 +1,4 @@
-import type { CampaignTerritoryRow } from '@/types/campaign';
+import type { Territory } from '@/types/campaign';
 
 /**
  * Columns every campaign_territories read selects, besides created_at, which the cached
@@ -37,7 +37,7 @@ export const CAMPAIGN_TERRITORY_COLUMNS = [...Object.keys(CAMPAIGN_TERRITORY_FIE
 export function shapeCampaignTerritory(
   row: Record<string, any>,
   originalTerritoryName: string | null = null
-): CampaignTerritoryRow & { original_territory_name: string | null; is_custom: boolean } {
+): Territory {
   return {
     id: row.id,
     territory_id: row.territory_id,

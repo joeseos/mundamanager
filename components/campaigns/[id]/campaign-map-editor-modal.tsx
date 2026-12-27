@@ -7,7 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
 import { useMutation } from '@tanstack/react-query';
-import type { CampaignMapRow, CampaignMapObjectRow } from '@/types/campaign';
+import type { CampaignMapRow, CampaignMapObjectRow, Territory } from '@/types/campaign';
 import { createClient } from '@/utils/supabase/client';
 import {
   validateImageFile,
@@ -61,22 +61,10 @@ const DEFAULT_MAP_IMAGES = [
   'https://iojoritxhpijprgkjfre.supabase.co/storage/v1/object/public/site-images/campaigns/map/default-maps/underhive-sector-01_web.webp',
 ];
 
-interface Gang {
-  id: string;
-  name: string;
-  gang_type: string;
-  gang_colour: string;
-}
-
-interface Territory {
-  id: string;
-  territory_name: string;
-  playing_card?: string | null;
-  gang_id: string | null;
-  map_object_id?: string | null;
-  map_hex_coords?: { x: number; y: number; z: number } | null;
-  show_name_on_map?: boolean;
-}
+type EditorTerritory = Pick<
+  Territory,
+  'id' | 'territory_name' | 'playing_card' | 'gang_id' | 'map_object_id' | 'map_hex_coords' | 'show_name_on_map'
+>;
 
 interface MapData {
   id: string;
@@ -113,8 +101,7 @@ interface CampaignMapEditorModalProps {
   campaignId: string;
   mapData: MapData | null;
   mapObjects: MapObject[];
-  territories: Territory[];
-  allGangs: Gang[];
+  territories: EditorTerritory[];
   onClose: () => void;
   /** The saved map, its objects and the associations that changed, for the page to patch in. */
   onSaved: (next: {
@@ -170,7 +157,6 @@ export default function CampaignMapEditorModal({
   mapData,
   mapObjects,
   territories,
-  allGangs: _allGangs,
   onClose,
   onSaved,
 }: CampaignMapEditorModalProps) {

@@ -15,7 +15,7 @@ import {
 } from "@/app/actions/campaigns/[id]/campaign-members"
 import { updateGangAllegiance } from "@/app/actions/campaigns/[id]/campaign-allegiances"
 import type { RoleChangeTarget } from "@/components/campaigns/[id]/campaign-role-modal"
-import type { CampaignRole } from "@/types/campaign"
+import type { CampaignMemberGang, CampaignRole, Member } from "@/types/campaign"
 import { LuTrash2, LuPencil } from 'react-icons/lu'
 import { MdLocalPolice, MdOutlineLocalPolice } from "react-icons/md"
 import { HiUser } from "react-icons/hi2";
@@ -25,48 +25,8 @@ import type { PickerGang } from '@/app/lib/campaigns/[id]/get-campaign-data';
 const CampaignRoleModal = dynamic(() => import("@/components/campaigns/[id]/campaign-role-modal"), { ssr: false });
 
 
-interface GangResource {
-  resource_id: string;
-  resource_name: string;
-  quantity: number;
-  is_custom: boolean;
-}
-
-interface Member {
-  id?: string;
-  user_id: string;
-  username: string;
-  role: CampaignRole;
-  invited_at: string;
-  joined_at: string | null;
-  invited_by: string;
-  profile: {
-    id: string;
-    username: string;
-    updated_at: string;
-  };
-  gangs: {
-    campaign_gang_id: string;
-    campaign_member_id?: string;
-    status: string | null;
-    id: string;              // gang's actual UUID
-    name: string;
-    gang_type: string;
-    parent_gang_type_name?: string | null;
-    gang_colour: string;
-    rating?: number;
-    wealth?: number;
-    reputation?: number;
-    territory_count?: number;
-    resources?: GangResource[];
-    allegiance?: {
-      id: string;
-      name: string;
-      is_custom: boolean;
-    } | null;
-  }[];
-  index?: number;
-}
+/** A member row with its position among the same user's rows. */
+type TableMember = Member & { index?: number };
 
 const NO_GANGS: PickerGang[] = [];
 
@@ -90,7 +50,7 @@ interface MembersTableProps {
     removedGangIds?: string[];
     updatedMember?: Member;
     /** Role applies to every campaign_members row for that user in this campaign. */
-    roleChange?: { userId: string; newRole: string };
+    roleChange?: { userId: string; newRole: CampaignRole };
     /** Full snapshot, for rolling an optimistic change back. */
     restoredMembers?: Member[];
   }) => void;
@@ -178,7 +138,7 @@ export default function MembersTable({
     });
     
     // Now flatten the groups, but maintain indices within groups
-    const membersWithCorrectIndices: Member[] = [];
+    const membersWithCorrectIndices: TableMember[] = [];
     
     Object.entries(userGroups).forEach(([_userId, userMembers]) => {
       userMembers.forEach((member, indexInGroup) => {
@@ -325,29 +285,36 @@ export default function MembersTable({
       // Create optimistic gang object using all available data from variables
       // If adding your own gang, it's ACCEPTED immediately; otherwise PENDING
       const isOwnGang = currentUserId === variables.userId;
-      const optimisticGang = {
+      // Match the exact member row that was clicked (we always have campaignMemberId from the Add Gang flow)
+      if (!variables.campaignMemberId) return {};
+      const memberIndex = members.findIndex(m => m.id === variables.campaignMemberId);
+      if (memberIndex === -1) return {};
+
+      const optimisticGang: CampaignMemberGang = {
         campaign_gang_id: crypto.randomUUID(), // Use crypto.randomUUID() for better uniqueness
+        campaign_member_id: variables.campaignMemberId,
         id: variables.gangId,
         name: gangData.name ?? '',
         gang_type: gangData.gang_type ?? '',
+        gang_type_id: gangData.gang_type_id,
         parent_gang_type_name: gangData.parent_gang_type_name ?? null,
         gang_colour: gangData.gang_colour || '#000000',
         status: isOwnGang ? 'ACCEPTED' : 'PENDING',
         rating: gangData.rating || 0,
         wealth: gangData.wealth || 0,
+        credits: gangData.credits || 0,
+        // The picker doesn't load trade points; the members loader reads them on the next load
+        trade_points: 0,
         reputation: gangData.reputation || 0,
-        territory_count: 0, // Will be updated when server responds
+        // A gang just added to the campaign holds no territories or resources in it yet
+        territory_count: 0,
+        resources: [],
         allegiance: allegianceData ? {
           id: allegianceData.id,
           name: allegianceData.allegiance_name,
           is_custom: allegianceData.is_custom
         } : null
       };
-
-      // Match the exact member row that was clicked (we always have campaignMemberId from the Add Gang flow)
-      if (!variables.campaignMemberId) return {};
-      const memberIndex = members.findIndex(m => m.id === variables.campaignMemberId);
-      if (memberIndex === -1) return {};
 
       // Create updated member with the new gang
       const updatedMember = {
@@ -1072,7 +1039,7 @@ export default function MembersTable({
                       size="sm"
                       className="h-8 w-8 p-0"
                       onClick={() => {
-                        setMemberToRemove({...member, index});
+                        setMemberToRemove(member);
                         setShowRemoveMemberModal(true);
                       }}
                       disabled={member.role === 'OWNER' && members.filter(m => m.role === 'OWNER').length <= 1}

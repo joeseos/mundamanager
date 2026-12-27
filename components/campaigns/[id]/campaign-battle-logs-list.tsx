@@ -30,10 +30,6 @@ import { Label } from "@/components/ui/label";
 const CampaignBattleLogModal = dynamic(() => import("@/components/campaigns/[id]/campaign-battle-log-modal"), { ssr: false });
 const CampaignRoleModal = dynamic(() => import("@/components/campaigns/[id]/campaign-role-modal"), { ssr: false });
 
-interface CampaignBattleLogsTerritory extends Territory {
-  default_gang_territory?: boolean;
-}
-
 
 interface CampaignBattleLogsListProps {
   campaignId: string;
@@ -42,7 +38,7 @@ interface CampaignBattleLogsListProps {
   isAdmin: boolean;
   /** Battles live in the campaign page's state; this patches them there. */
   onBattlesChange: (battles: Battle[] | ((prev: Battle[]) => Battle[])) => void;
-  onMemberRoleChange: (userId: string, newRole: string) => void;
+  onMemberRoleChange: (userId: string, newRole: CampaignRole) => void;
   /** Battle logs can claim or release a territory; this reports that to the page. */
   onTerritoryUpdate: (update: {
     action: 'assign' | 'remove';
@@ -50,7 +46,7 @@ interface CampaignBattleLogsListProps {
     gangId?: string;
   }) => void;
   members: Member[];
-  territories?: CampaignBattleLogsTerritory[];
+  territories?: Territory[];
   hideAddButton?: boolean;
   canStartChallengeRound?: boolean;
   userId: string;
@@ -1356,13 +1352,7 @@ export default function CampaignBattleLogsList(props: CampaignBattleLogsListProp
           editionSlug={editionSlug}
           availableGangs={availableGangs}
           scenarioTables={scenarioTables}
-          territories={territories.map(t => ({
-            id: t.id,
-            name: t.territory_name,
-            controlled_by: t.gang_id || undefined,
-            is_custom: t.is_custom,
-            default_gang_territory: t.default_gang_territory
-          }))}
+          territories={territories}
           onClose={handleModalClose}
           onBattleUpdate={onBattlesChange}
           onTerritoryUpdate={onTerritoryUpdate}
