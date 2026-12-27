@@ -21,12 +21,8 @@ type VehicleTypeOption = {
   special_rules: string[] | null;
 };
 
-type CombinedVehicleProps = VehicleProps & {
-  assigned_to?: string;
-};
-
 interface VehicleEditProps {
-  vehicle: CombinedVehicleProps | null;
+  vehicle: VehicleProps | null;
   gangTypeId?: string | null;
   onClose: () => void;
   onSave: (vehicleId: string, vehicleName: string, specialRules: string[], statAdjustments?: Record<string, number>) => Promise<boolean>;
@@ -34,7 +30,7 @@ interface VehicleEditProps {
 }
 
 // Vehicle Characteristic Table component
-function VehicleCharacteristicTable({ vehicle }: { vehicle: CombinedVehicleProps }) {
+function VehicleCharacteristicTable({ vehicle }: { vehicle: VehicleProps }) {
   const stats = [
     { key: 'movement', label: 'M' },
     { key: 'front', label: 'Front' },
@@ -45,8 +41,8 @@ function VehicleCharacteristicTable({ vehicle }: { vehicle: CombinedVehicleProps
     { key: 'save', label: 'Sv' }
   ];
 
-  const getStat = (vehicle: CombinedVehicleProps, key: string): number => {
-    return vehicle[key as keyof CombinedVehicleProps] as number || 0;
+  const getStat = (vehicle: VehicleProps, key: string): number => {
+    return vehicle[key as keyof VehicleProps] as number || 0;
   };
 
   const calculateEffectsForCategory = useMemo(() => {
@@ -176,7 +172,7 @@ function VehicleCharacteristicModal({
   isSaving = false
 }: {
   onClose: () => void;
-  vehicle: CombinedVehicleProps;
+  vehicle: VehicleProps;
   onUpdateStats: (stats: Record<string, number>) => void;
   isSaving?: boolean;
 }) {
@@ -233,12 +229,12 @@ function VehicleCharacteristicModal({
 
   const getBaseValue = (key: VehicleStatKey): number => {
     const propName = getPropertyName(key);
-    return vehicle[propName as keyof CombinedVehicleProps] as number || 0;
+    return vehicle[propName as keyof VehicleProps] as number || 0;
   };
 
   const getCurrentTotal = (key: VehicleStatKey): number => {
     const propName = getPropertyName(key);
-    const baseValue = vehicle[propName as keyof CombinedVehicleProps] as number || 0;
+    const baseValue = vehicle[propName as keyof VehicleProps] as number || 0;
 
     let modifiers = 0;
 
@@ -515,9 +511,9 @@ export default function VehicleEdit({
   };
 
   // Compose preview vehicle by overlaying a synthetic user effect from pendingStatAdjustments
-  const previewVehicle: CombinedVehicleProps = useMemo(() => {
+  const previewVehicle: VehicleProps = useMemo(() => {
     if (!vehicle || !pendingStatAdjustments || Object.keys(pendingStatAdjustments).length === 0) {
-      return vehicle || {} as CombinedVehicleProps;
+      return vehicle || {} as VehicleProps;
     }
     const modifiers = Object.entries(pendingStatAdjustments).map(([prop, delta]) => ({
       id: `preview-${prop}`,
