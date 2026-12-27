@@ -4,7 +4,6 @@ import dynamic from 'next/dynamic';
 import { useState, useCallback, useMemo } from 'react';
 import type { GangFighter } from "@/types/gang";
 import type { GangCampaign } from "@/app/lib/shared/gang-data";
-import { FighterType } from "@/types/fighter-type";
 import Gang from "@/components/gang/gang";
 import Tabs from "@/components/tabs";
 import GangInventory from "@/components/gang/stash-tab";
@@ -79,7 +78,6 @@ interface GangDataState {
     last_updated: string;
     user_id: string;
     fighters: GangFighter[];
-    fighterTypes: FighterType[];
     stash: StashItem[];
     vehicles: VehicleProps[];
     note?: string;

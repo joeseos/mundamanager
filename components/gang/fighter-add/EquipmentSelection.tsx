@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { EquipmentOption, DefaultEquipment, EquipmentSelectionDataModel, FighterType } from '@/types/fighter-type';
+import { EquipmentOption, DefaultEquipment, EquipmentSelectionDataModel, FighterTypeOption } from '@/types/fighter-type';
 import { EquipmentGrants } from '@/types/equipment';
 import { Checkbox } from '@/components/ui/checkbox';
 import { compareEquipmentCategories } from '@/utils/getEquipmentCategoryRank';
@@ -22,7 +22,7 @@ interface EquipmentSelectionProps {
   setFighterCost: React.Dispatch<React.SetStateAction<string>>;
   editionSlug?: string | null;
   /** Fighter type whose default equipment may come with a choice, e.g. an Outrider Quad's weapon */
-  fighterType?: FighterType;
+  fighterType?: FighterTypeOption;
   /** Picked options per default equipment id */
   grantPicks: Record<string, string[]>;
   setGrantPicks: (picks: Record<string, string[]>) => void;

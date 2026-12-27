@@ -53,7 +53,7 @@ async function getCombinedCustomFighters(supabase: SupabaseServerClient, userId:
   return allCustomFighters;
 }
 
-// Map a raw custom fighter row to the FighterType shape returned by this endpoint.
+// Map a raw custom fighter row to the FighterTypeOption shape returned by this endpoint.
 function transformCustomFighter(cf: any) {
   return {
     id: cf.id,
@@ -334,7 +334,7 @@ export async function GET(request: Request) {
       try {
         const allCustomFighters = await getCombinedCustomFighters(supabase, userId);
 
-        // Transform custom fighters to match the FighterType interface
+        // Transform custom fighters to match FighterTypeOption
         const transformedCustomFighters = allCustomFighters
           .filter(cf => {
             // gangTypeId is null on a custom gang, as is every custom-gang fighter's

@@ -3,7 +3,7 @@
 import React, { useState, useRef, useMemo } from 'react';
 import { Input } from '@/components/ui/input';
 import Modal from '@/components/ui/modal';
-import { FighterType, EquipmentOption, NormalizedEquipmentSelection } from '@/types/fighter-type';
+import { FighterTypeOption, EquipmentOption, NormalizedEquipmentSelection } from '@/types/fighter-type';
 import { Archetype } from '@/types/fighter';
 import type { GangFighter } from '@/types/gang';
 import { toast } from 'sonner';
@@ -67,8 +67,8 @@ interface FighterAddModalProps {
   fighters?: GangFighter[];
 }
 
-/** Map a raw API fighter-type row into the FighterType shape (superset of fields). */
-function mapFighterType(type: any): FighterType {
+/** Map a raw /api/fighter-types row into a FighterTypeOption. */
+function mapFighterType(type: any): FighterTypeOption {
   return {
     id: type.id,
     fighter_type_id: type.id,
@@ -119,7 +119,7 @@ function mapFighterType(type: any): FighterType {
     is_associated_pet: type.is_associated_pet || false,
     is_granted_with_fighter: type.is_granted_with_fighter || false,
     associated_pet_owner_id: type.associated_pet_owner_id || null,
-  } as FighterType;
+  } as FighterTypeOption;
 }
 
 function countLimitsFromType(type?: { min_count?: number | null; max_count?: number | null } | null) {
@@ -171,7 +171,7 @@ export default function FighterAddModal({
   const [selectedArchetypeId, setSelectedArchetypeId] = useState('');
   const [fetchError, setFetchError] = useState<string | null>(null);
 
-  const { data: fighterTypes = [] } = useQuery<FighterType[]>({
+  const { data: fighterTypes = [] } = useQuery<FighterTypeOption[]>({
     queryKey: ['fighter-types', catalog, gangId, gangTypeId, customGangTypeId, includeCustomFighters, includeAllFighterTypes, gangAffiliationId, editionSlug, JSON.stringify(gangSubtypes)],
     queryFn: async () => {
       const affiliationParam = gangAffiliationId ? `&gang_affiliation_id=${gangAffiliationId}` : '';
@@ -206,7 +206,7 @@ export default function FighterAddModal({
         // Gang additions are a cross-gang pool (not scoped by gang_type_id), so
         // keep only rows that match the gang's edition — same rule Add Fighter
         // gets for free via edition-scoped gang types.
-        .filter((type: FighterType) => sameEditionForDisplay(type.edition_slug, editionSlug));
+        .filter((type: FighterTypeOption) => sameEditionForDisplay(type.edition_slug, editionSlug));
     },
     enabled: showModal,
   });
@@ -760,7 +760,7 @@ export default function FighterAddModal({
   }, [gangFighters]);
 
   const buildTypeOptions = () => {
-    type TypeOptionEntry = { fighter: FighterType; cost: number; memberIds: string[] };
+    type TypeOptionEntry = { fighter: FighterTypeOption; cost: number; memberIds: string[] };
     const typeSubtypeMap = new Map<string, TypeOptionEntry>();
     filteredTypes.forEach(fighter => {
       // Variants of one fighter share a key, so the list shows the family once.
@@ -784,7 +784,7 @@ export default function FighterAddModal({
       }
     });
 
-    const withCountLimit = (name: string, fighter: FighterType, memberIds: string[]) => {
+    const withCountLimit = (name: string, fighter: FighterTypeOption, memberIds: string[]) => {
       const current = memberIds.reduce((sum, id) => sum + (countsByTypeId.get(id) ?? 0), 0);
       const limit = fighterCountLimitDisplay({
         min_count: fighter.min_count,
@@ -837,7 +837,7 @@ export default function FighterAddModal({
       const topLevel = allEntries.filter(({ fighter }) => !nestedPetIds.has(fighter.id));
 
       const additionTypeLabel = (
-        fighter: FighterType,
+        fighter: FighterTypeOption,
         cost: number,
         memberIds: string[],
         nested: boolean,
@@ -896,7 +896,7 @@ export default function FighterAddModal({
       return a.fighter.fighter_type.localeCompare(b.fighter.fighter_type);
     };
 
-    const typeOptionName = (fighter: FighterType, cost: number) =>
+    const typeOptionName = (fighter: FighterTypeOption, cost: number) =>
       `${fighter.fighter_type} (${formatFighterSubtypeDisplay(fighter.fighter_subtypes, fighter.edition_slug ?? editionSlug)}) - ${cost} credits`;
 
     const pushTypeOption = (entry: TypeOptionEntry, indent: boolean) => {

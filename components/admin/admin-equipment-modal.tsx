@@ -17,9 +17,8 @@ import { AdminTradingPost } from "@/components/admin/admin-trading-post";
 import { CountLimitsEditor, GangOriginOptions, GangScopeSelects, GangSubtypeOptions, formatGangScope } from "@/components/admin/gang-scope-options";
 import { hasLethalityStatline, hasTradePoints } from '@/types/edition';
 import { EquipmentGangAvailability, EquipmentGangCost, EquipmentGrantOption, EquipmentGrants, WeaponProfileInput, emptyWeaponProfile } from "@/types/equipment";
-import { FighterType } from "@/types/fighter";
 import { FighterEffectCategory, FighterEffectType } from "@/types/fighter-effect";
-import { CountLimit, FighterTypeGrant } from "@/types/fighter-type";
+import { CountLimit, FighterTypeGrant, FighterTypeRow } from "@/types/fighter-type";
 import { isValidTradePoints } from '@/utils/campaigns/resources';
 import { formatFighterSubtypeDisplay } from '@/utils/fighterSubtypeDisplay';
 import { getFighterSubtypeSortRank } from "@/utils/fighterSubtypeRank";
@@ -123,7 +122,7 @@ const grantKey = (grant: FighterTypeGrant) =>
     .map(part => part ?? '')
     .join('|');
 
-const fighterTypeLabel = (ft: FighterType, editionSlug?: string | null) => {
+const fighterTypeLabel = (ft: FighterTypeRow, editionSlug?: string | null) => {
   const suffix = [ft.fighter_variant, ft.fighter_specialisation]
     .filter(Boolean)
     .map(n => ` - ${n}`)
@@ -142,7 +141,7 @@ async function fetchJson(url: string) {
 }
 
 // Stable fallbacks, so memos over the lists don't rerun every render
-const NO_FIGHTER_TYPES: FighterType[] = [];
+const NO_FIGHTER_TYPES: FighterTypeRow[] = [];
 const NO_EFFECT_CATEGORIES: FighterEffectCategory[] = [];
 
 /**
@@ -275,7 +274,7 @@ export function AdminEquipmentModal({ mode, onClose }: AdminEquipmentModalProps)
   });
 
   // Same request and key as the Gang Lineages modal
-  const { data: fighterTypes = NO_FIGHTER_TYPES } = useQuery<FighterType[]>({
+  const { data: fighterTypes = NO_FIGHTER_TYPES } = useQuery<FighterTypeRow[]>({
     queryKey: ['admin-fighter-types'],
     queryFn: () => fetchJson('/api/admin/fighter-types'),
     enabled: needsLists,
