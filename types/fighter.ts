@@ -21,40 +21,6 @@ export type EffectCategory = EffectCategoryName;
 // Re-export types for backward compatibility
 export type { WeaponProfile, Weapon };
 
-export interface FighterType {
-  id: string;
-  fighter_type: string;
-  fighter_subtypes: string[];
-  gang_type_id: string;
-  gang_type: string;
-  fighter_specialisation: string;
-  fighter_specialisation_id?: string;
-  fighter_specialisations?: {
-    specialisation_name: string;
-  } | null;
-  fighter_variant?: string | null;
-  alliance_crew_name?: string;
-  edition_id?: string | null;
-  cost: number;
-  movement: number;
-  weapon_skill: number;
-  ballistic_skill: number;
-  strength: number;
-  toughness: number;
-  wounds: number;
-  initiative: number;
-  leadership: number;
-  cool: number;
-  willpower: number;
-  intelligence: number;
-  attacks: number;
-  special_rules?: string[];
-  free_skill: boolean;
-  default_equipment?: string[];
-  is_spyrer?: boolean;
-  is_vehicle?: boolean;
-}
-
 export interface WargearItem {
   fighter_weapon_id: string;
   wargear_id: string;

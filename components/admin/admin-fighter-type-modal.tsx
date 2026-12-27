@@ -8,7 +8,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from 'sonner';
 import { HiX } from "react-icons/hi";
 import { LuTrash2 } from "react-icons/lu";
-import { FighterType } from "@/types/fighter";
 import { GangType } from "@/types/gang";
 import { Equipment } from '@/types/equipment';
 import { compareEquipmentCategories } from "@/utils/getEquipmentCategoryRank";
@@ -17,7 +16,7 @@ import { CountLimitsEditor, GangScope, GangScopeSelects, formatGangScope, gangSc
 import { NameListInput } from "@/components/admin/name-list-input";
 import { RemovableChip } from "@/components/admin/removable-chip";
 import { SkillSetSelect } from "@/components/admin/skill-set-select";
-import { CountLimit, DefaultEquipmentRow, FighterTypeGrant } from "@/types/fighter-type";
+import { CountLimit, DefaultEquipmentRow, FighterTypeGrant, FighterTypeRow } from "@/types/fighter-type";
 import { EditionSelect, useEditions } from '@/components/edition-select';
 import { hasAlignment, hasSaveCharacteristic, allowsMultipleSubtypes, hasStartingXp, hasVehicles } from '@/types/edition';
 import { toggleFighterSubtype } from '@/utils/fighter-subtype-picker';
@@ -369,7 +368,7 @@ export function AdminFighterTypeModal({ mode, onClose }: AdminFighterTypeModalPr
     }));
   }, [selectedEquipment, equipmentById]);
 
-  const { data: fighterTypes = [] } = useQuery<FighterType[]>({
+  const { data: fighterTypes = [] } = useQuery<FighterTypeRow[]>({
     queryKey: ['admin-fighter-types', gangTypeId],
     queryFn: async () => {
       const response = await fetch(`/api/admin/fighter-types?gang_type_id=${gangTypeId}`);

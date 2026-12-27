@@ -4,7 +4,7 @@ import {
   EquipmentSelectionDataModel,
   EquipmentSelectionItem,
   NormalizedEquipmentSelection,
-  FighterType,
+  FighterTypeOption,
 } from '@/types/fighter-type';
 
 /**
@@ -186,14 +186,14 @@ export function getDefaultEquipmentFromSelection(
  * The base cost of a fighter type, honouring the delegation cost when the user has
  * opted into it (alliance delegations expose an alternate `delegation_cost`).
  */
-export function getBaseCost(type: Pick<FighterType, 'total_cost' | 'delegation_cost'> | undefined, useDelegationCost: boolean): number {
+export function getBaseCost(type: Pick<FighterTypeOption, 'total_cost' | 'delegation_cost'> | undefined, useDelegationCost: boolean): number {
   if (!type) return 0;
   if (useDelegationCost && type.delegation_cost != null) return type.delegation_cost;
   return type.total_cost || 0;
 }
 
 /** Default equipment that comes with a choice of items, e.g. an Outrider Quad and its weapon. */
-export function choiceGrantDefaults(type?: FighterType): DefaultEquipment[] {
+export function choiceGrantDefaults(type?: FighterTypeOption): DefaultEquipment[] {
   // One pick per equipment id, as the server grants it once per equipment id
   return (type?.default_equipment ?? []).filter((item, index, all) =>
     all.findIndex(other => other.id === item.id) === index &&
@@ -203,7 +203,7 @@ export function choiceGrantDefaults(type?: FighterType): DefaultEquipment[] {
 }
 
 /** Each choice starts on its cheapest option, the standard one (e.g. the harpoon launcher). */
-export function defaultGrantPicks(type?: FighterType): Record<string, string[]> {
+export function defaultGrantPicks(type?: FighterTypeOption): Record<string, string[]> {
   return Object.fromEntries(choiceGrantDefaults(type).map(item => {
     const cheapest = item.grants_equipment!.options.reduce((min, opt) =>
       opt.additional_cost < min.additional_cost ? opt : min
@@ -213,7 +213,7 @@ export function defaultGrantPicks(type?: FighterType): Record<string, string[]> 
 }
 
 /** Additional cost of the picked options */
-export function grantPicksCost(type: FighterType | undefined, picks: Record<string, string[]>): number {
+export function grantPicksCost(type: FighterTypeOption | undefined, picks: Record<string, string[]>): number {
   return choiceGrantDefaults(type).reduce((sum, item) =>
     sum + item.grants_equipment!.options
       .filter(opt => picks[item.id]?.includes(opt.equipment_id))

@@ -78,17 +78,19 @@ export interface NormalizedEquipmentSelection {
   [key: string]: EquipmentSelectionCategory;
 }
 
-export interface FighterType {
+/** A fighter type as the admin list (GET /api/admin/fighter-types) returns it. */
+export interface FighterTypeRow {
   id: string;
-  fighter_type_id: string;
   fighter_type: string;
   fighter_subtypes: string[];
-  gang_type: string;
-  cost: number;
   gang_type_id: string;
-  custom_gang_type_id?: string | null;
-  special_rules: string[];
-  total_cost: number;
+  gang_type: string;
+  /** The specialisation's name, flattened from fighter_specialisations by the route. */
+  fighter_specialisation: string | null;
+  fighter_specialisation_id?: string;
+  fighter_variant?: string | null;
+  edition_id?: string | null;
+  cost: number;
   movement: number;
   weapon_skill: number;
   ballistic_skill: number;
@@ -101,6 +103,23 @@ export interface FighterType {
   willpower: number;
   intelligence: number;
   attacks: number;
+  special_rules?: string[];
+  free_skill: boolean;
+  is_spyrer?: boolean;
+  is_vehicle?: boolean;
+}
+
+/** A fighter type in the Add Fighter picker, as /api/fighter-types returns it. */
+export interface FighterTypeOption extends Pick<FighterTypeRow,
+  | 'id' | 'fighter_type' | 'fighter_subtypes' | 'gang_type' | 'gang_type_id' | 'cost'
+  | 'movement' | 'weapon_skill' | 'ballistic_skill' | 'strength' | 'toughness' | 'wounds'
+  | 'initiative' | 'leadership' | 'cool' | 'willpower' | 'intelligence' | 'attacks'
+  | 'fighter_specialisation_id' | 'fighter_variant' | 'is_spyrer' | 'is_vehicle'
+> {
+  fighter_type_id: string;
+  custom_gang_type_id?: string | null;
+  special_rules: string[];
+  total_cost: number;
   save?: number | null;
   edition_slug?: string | null;
   min_count?: number | null;
@@ -115,20 +134,16 @@ export interface FighterType {
     id: string;
     specialisation_name: string;
   };
-  fighter_specialisation_id?: string;
-  fighter_variant?: string | null;
   /** Variant family and this row's name within it, both set by /api/fighter-types. */
   typeSubtypeKey?: string;
   variantLabel?: string;
   available_legacies?: Array<{id: string, name: string}>;
-  is_spyrer?: boolean;
   free_skill?: boolean;
   delegation_cost?: number | null;
   is_dramatis_personae?: boolean;
   is_custom_fighter?: boolean;
   /** null means N/A: this type cannot gain XP. */
   starting_xp?: number | null;
-  is_vehicle?: boolean;
   /** True when this pet's equipment is defaulted on a dramatis personae. */
   is_associated_pet?: boolean;
   /** True when this pet's equipment is defaulted on any other fighter type. */

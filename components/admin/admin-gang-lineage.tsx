@@ -11,6 +11,7 @@ import Modal from '@/components/ui/modal';
 import { EditionSelect, useEditions, editionSlugOf } from '@/components/edition-select';
 import { formatFighterSubtypeDisplay } from '@/utils/fighterSubtypeDisplay';
 import { Edition } from '@/types/edition';
+import type { FighterTypeRow } from '@/types/fighter-type';
 
 type LineageType = 'legacy' | 'affiliation';
 
@@ -31,17 +32,6 @@ interface GangLineage {
   };
 }
 
-interface FighterType {
-  id: string;
-  fighter_type: string;
-  gang_type: string;
-  gang_type_id: string;
-  edition_id?: string | null;
-  fighter_subtypes?: string[];
-  fighter_variant?: string | null;
-  fighter_specialisation?: string | null;
-}
-
 interface GangType {
   id: string;
   gang_type: string;
@@ -53,7 +43,7 @@ interface AdminGangLineageModalProps {
 }
 
 function getFighterTypeDisplayName(
-  fighterType: FighterType,
+  fighterType: FighterTypeRow,
   editions: Edition[],
   editionId: string,
 ) {
@@ -129,7 +119,7 @@ export function AdminGangLineageModal({ onClose }: AdminGangLineageModalProps) {
     staleTime: 5 * 60 * 1000,
   });
 
-  const { data: fighterTypes = [] } = useQuery<FighterType[]>({
+  const { data: fighterTypes = [] } = useQuery<FighterTypeRow[]>({
     queryKey: ['admin-fighter-types'],
     queryFn: async () => {
       const response = await fetch('/api/admin/fighter-types');
