@@ -312,6 +312,14 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
     if (isCampaignResourcePurchase && !campaignGang) {
       throw new Error('Invalid campaign_gang_id for this gang');
     }
+    // The equipment the item comes with (equipment that automatically includes other items),
+    // checked before anything is written
+    const grantsConfig = params.equipment_id && !params.buy_for_gang_stash
+      ? equipmentDetails.grants_equipment as EquipmentGrants | null
+      : null;
+    const grantOptions = grantsConfig?.options?.length
+      ? chosenGrantOptions(grantsConfig, params.selected_grant_equipment_ids)
+      : [];
     if (!isResourcePurchase) {
       if (finalPurchaseCost > 0 && (gang.credits ?? 0) < finalPurchaseCost) {
         throw new Error(`Gang has insufficient credits. Required: ${finalPurchaseCost}, Available: ${gang.credits ?? 0}`);
@@ -455,32 +463,28 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
     // Track granted equipment for logging after gang update
     const grantedEquipmentForLogging: Array<{ equipment_name: string; purchase_cost: number }> = [];
 
-    // Handle equipment grants (equipment that automatically includes other items)
-    if (params.equipment_id && !params.buy_for_gang_stash) {
-      const grantsConfig = equipmentDetails.grants_equipment as EquipmentGrants | null;
-
-      if (grantsConfig && grantsConfig.options && grantsConfig.options.length > 0) {
-        const granted = await insertGrantedEquipment(
-          supabase,
-          chosenGrantOptions(grantsConfig, params.selected_grant_equipment_ids),
-          {
-            granted_by_equipment_id: newEquipmentId,
-            gang_id: params.gang_id,
-            fighter_id: params.fighter_id,
-            vehicle_id: params.vehicle_id,
-            user_id: gang.user_id
-          }
-        );
-
-        for (const item of granted) {
-          grantsRatingDelta += item.purchase_cost;
-
-          // Track for logging after gang update
-          grantedEquipmentForLogging.push({
-            equipment_name: item.equipment?.equipment_name ?? 'Unknown',
-            purchase_cost: item.purchase_cost
-          });
+    // Insert the equipment the item comes with
+    if (grantOptions.length > 0) {
+      const granted = await insertGrantedEquipment(
+        supabase,
+        grantOptions,
+        {
+          granted_by_equipment_id: newEquipmentId,
+          gang_id: params.gang_id,
+          fighter_id: params.fighter_id,
+          vehicle_id: params.vehicle_id,
+          user_id: gang.user_id
         }
+      );
+
+      for (const item of granted) {
+        grantsRatingDelta += item.purchase_cost;
+
+        // Track for logging after gang update
+        grantedEquipmentForLogging.push({
+          equipment_name: item.equipment?.equipment_name ?? 'Unknown',
+          purchase_cost: item.purchase_cost
+        });
       }
     }
 
