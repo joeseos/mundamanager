@@ -25,9 +25,9 @@ export interface EquipmentBoughtResult {
   newFighterCredits: number;
   newGangCredits: number;
   boughtEquipment: Equipment;
-  newGangRating?: number;
-  newGangWealth?: number;
-  newGangTradePoints?: number;
+  newGangRating: number;
+  newGangWealth: number;
+  newGangTradePoints: number;
   /** Fighters the item created: a beast, or the card an item keeps in the stash. */
   createdFighters: GangFighter[];
 }
@@ -139,23 +139,13 @@ export function usePurchaseEquipment(deps: PurchaseEquipmentContext) {
       const result = await buyEquipmentForFighter(params);
       if (!result.success) throw new Error(result.error || 'Failed to buy equipment');
 
-      const data = result.data;
-      const newGangCredits = data.updategangsCollection?.records?.[0]?.credits;
-      const newGangRating = data.updategangsCollection?.records?.[0]?.rating;
-      const newGangWealth = data.updategangsCollection?.records?.[0]?.wealth;
-      const newGangTradePoints = data.updategangsCollection?.records?.[0]?.trade_points;
-
-      const equipmentRecord = data.insertIntofighter_equipmentCollection?.records?.[0];
-      if (!equipmentRecord) throw new Error('Failed to get equipment ID from response');
-
-      const ratingCost = data.rating_cost;
-      const serverPurchaseCost = data.purchase_cost ?? manualCost;
+      const { gang, equipment: equipmentRecord, rating_cost: ratingCost, purchase_cost: serverPurchaseCost } = result.data;
 
       const newFighterCredits = isGangStashPurchase ? fighterCredits : fighterCredits + ratingCost;
 
       onEquipmentBought?.({
         newFighterCredits,
-        newGangCredits,
+        newGangCredits: gang.credits,
         boughtEquipment: {
           ...item,
           fighter_equipment_id: equipmentRecord.id,
@@ -166,10 +156,10 @@ export function usePurchaseEquipment(deps: PurchaseEquipmentContext) {
               ? `${item.equipment_name} (Master-crafted)`
               : item.equipment_name,
         },
-        newGangRating,
-        newGangWealth,
-        newGangTradePoints,
-        createdFighters: data.created_familiars ?? []
+        newGangRating: gang.rating,
+        newGangWealth: gang.wealth,
+        newGangTradePoints: gang.trade_points,
+        createdFighters: result.data.created_familiars ?? []
       });
 
       const displayName = equipmentRecord.is_master_crafted && item.equipment_type === 'weapon'

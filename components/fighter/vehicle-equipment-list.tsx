@@ -550,24 +550,20 @@ export function VehicleEquipmentList({
             throw new Error(result.error || 'Failed to buy vehicle equipment');
           }
 
-          const data = result.data;
-          const newGangCredits = data?.updategangsCollection?.records?.[0]?.credits ?? previousGangCredits;
-          const serverRatingCost = data?.rating_cost ?? ratingCostGuess;
-          const serverPurchaseCost = data?.purchase_cost ?? params.manual_cost ?? serverRatingCost;
-          const newEquipmentId = data?.insertIntofighter_equipmentCollection?.records?.[0]?.id;
+          const { gang, equipment: bought, rating_cost: serverRatingCost, purchase_cost: serverPurchaseCost } = result.data;
 
           const updated = [...previousEquipment, {
-            fighter_equipment_id: newEquipmentId || tempId,
+            fighter_equipment_id: bought.id,
             equipment_id: item.equipment_id,
             equipment_name: item.equipment_name,
             equipment_type: item.equipment_type,
             cost: serverRatingCost,
             core_equipment: false,
             vehicle_id: params.vehicle_id,
-            vehicle_equipment_id: newEquipmentId || tempId
+            vehicle_equipment_id: bought.id
           } as VehicleEquipment];
 
-          onEquipmentUpdate(updated, previousFighterCredits + serverRatingCost, newGangCredits);
+          onEquipmentUpdate(updated, previousFighterCredits + serverRatingCost, gang.credits);
 
           const baseCostText = item.cost_resource_name
             ? `${item.cost_resource_amount} ${item.cost_resource_name}`
