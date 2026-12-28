@@ -1673,6 +1673,15 @@ export const exoticBeastsRelations = relations(exoticBeasts, ({ one }) => ({
     fields: [exoticBeasts.custom_equipment_id],
     references: [customEquipment.id],
   }),
+  // The type of the fighter the item comes with: a catalog or a custom one
+  fighter_type: one(fighterTypes, {
+    fields: [exoticBeasts.fighter_type_id],
+    references: [fighterTypes.id],
+  }),
+  custom_fighter_type: one(customFighterTypes, {
+    fields: [exoticBeasts.custom_fighter_type_id],
+    references: [customFighterTypes.id],
+  }),
 }));
 
 export const weaponProfilesRelations = relations(weaponProfiles, ({ one }) => ({

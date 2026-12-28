@@ -404,6 +404,37 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
     // fighter_exotic_beasts, and each beast's own fighters row cascades from there via fighter_pet_id
     const deletePurchase = () => withUserWrite(user.id, (tx) => tx.delete(fighterEquipment).where(eq(fighterEquipment.id, newEquipmentId)));
 
+    // The fighters the item comes with, before anything else is paid or granted. A beast needs
+    // an owner, so beast wargear creates its fighter when bought for a fighter; any other item
+    // (the Trazior Pattern Sentry Gun) in the stash.
+    let createdFamiliars: CreatedFamiliar[] = [];
+    let createdFamiliarsRatingDelta = 0;
+    const createsFamiliars = isBeastWargear(equipmentDetails.equipment_category)
+      ? !!params.fighter_id && !params.buy_for_gang_stash
+      : !!params.buy_for_gang_stash && equipmentDetails.exotic_beasts.length > 0;
+
+    if (createsFamiliars) {
+      try {
+        createdFamiliars = await createExoticBeastsForEquipment({
+          equipmentId: params.equipment_id,
+          customEquipmentId: params.custom_equipment_id,
+          ownerFighterId: params.buy_for_gang_stash ? null : params.fighter_id!,
+          gangId: params.gang_id,
+          userId: gang.user_id,
+          writerId: user.id,
+          fighterEquipmentId: newEquipmentId
+        });
+        createdFamiliarsRatingDelta = createdFamiliars.reduce((sum, familiar) => sum + familiar.credits, 0);
+      } catch (beastCreationError) {
+        // Nothing else has been written yet, so removing the item undoes the purchase
+        await deletePurchase();
+        // The gang's fighter cap (enforce_gang_fighter_limit) says why in its own words
+        const cause = (beastCreationError as { cause?: { code?: string; message?: string } }).cause;
+        if (cause?.code === 'MM001') throw new Error(cause.message);
+        throw beastCreationError;
+      }
+    }
+
     // Deduct the campaign resource after a successful insert so a failed insert never costs
     // the gang anything. Reputation is not handled here — it lives on the gangs row, so it
     // rides the single updateGangFinancials write below alongside credits and Trade Points.
@@ -460,44 +491,10 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
 
     await syncSubtypeGrants(supabase, params.fighter_id, { granted: appliedEffects });
 
-    // Handle familiar creation. A beast needs an owner, so beast wargear creates its fighter
-    // when bought for a fighter; any other item (the Trazior Pattern Sentry Gun) in the stash.
-    let createdFamiliars: CreatedFamiliar[] = [];
-    let createdFamiliarsRatingDelta = 0;
-    const createsFamiliars = isBeastWargear(equipmentDetails.equipment_category)
-      ? !!params.fighter_id && !params.buy_for_gang_stash
-      : !!params.buy_for_gang_stash && equipmentDetails.exotic_beasts.length > 0;
-
-    if (createsFamiliars) {
-      try {
-        const familiarResult = await createExoticBeastsForEquipment({
-          equipmentId: params.equipment_id,
-          customEquipmentId: params.custom_equipment_id,
-          ownerFighterId: params.buy_for_gang_stash ? null : params.fighter_id!,
-          gangId: params.gang_id,
-          userId: gang.user_id,
-          fighterEquipmentId: newEquipmentId
-        });
-
-        if (familiarResult.success && familiarResult.createdFamiliars.length > 0) {
-          createdFamiliars = familiarResult.createdFamiliars;
-
-          // Calculate rating delta from familiar costs
-          createdFamiliarsRatingDelta = createdFamiliars.reduce(
-            (sum, familiar) => sum + (familiar.credits || 0),
-            0
-          );
-        }
-      } catch (beastCreationError) {
-        // Clean up the equipment that was just inserted since the beast it grants failed to create
-        await deletePurchase();
-        throw beastCreationError;
-      }
-    }
-
     // Calculate deltas for gang updates
     const totalRatingDelta = ratingDelta + createdFamiliarsRatingDelta + grantsRatingDelta;
-    const stashValueDelta = params.buy_for_gang_stash ? ratingCost : 0;
+    // A fighter kept in the stash adds its gear's effects to the item's stash value
+    const stashValueDelta = params.buy_for_gang_stash ? ratingCost + createdFamiliarsRatingDelta : 0;
 
     // Update gang credits, rating, wealth and Trade Points using centralized helper.
     // Credits, Trade Points and reputation all live on the gangs row and move in this one

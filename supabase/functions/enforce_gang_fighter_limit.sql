@@ -2,8 +2,8 @@
 -- since the gang page loads all of them). Enforced here rather than in server
 -- actions because RLS allows direct inserts via the REST API.
 -- Raises SQLSTATE MM001 so callers can tell it apart from fighters' CHECK constraints.
--- Known gap: utils/exotic-beasts.ts skips a beast whose insert fails, so at the cap
--- beast-granting equipment is still bought but creates no beast.
+-- A beast counts too: at the cap, buying beast-granting equipment, or adding a fighter
+-- whose default gear comes with a beast, fails as a whole with this message.
 
 CREATE OR REPLACE FUNCTION public.enforce_gang_fighter_limit()
 RETURNS trigger
