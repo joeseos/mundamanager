@@ -52,7 +52,7 @@ interface EquipmentPurchase {
   gang: Pick<GangFinancialValues, 'credits' | 'rating' | 'wealth' | 'trade_points'>;
   /** The new fighter_equipment row */
   equipment: { id: string; is_master_crafted: boolean };
-  /** What the item adds to the fighter's (or vehicle's) cost */
+  /** The item's own recorded cost (fighter_equipment.purchase_cost); excludes effects, grants and beasts */
   rating_cost: number;
   /** What the gang paid in credits */
   purchase_cost: number;
@@ -591,14 +591,15 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
       invalidateGang(params.gang_id);
     }
 
-    // stashValueDelta is 0 outside the stash, so one wealth formula fits every purchase.
+    // No new values only when the purchase changed nothing on the gang, so the row read above is current
+    const { credits, rating, wealth, trade_points } = financialResult.newValues ?? {
+      credits: gang.credits ?? 0,
+      rating: gang.rating ?? 0,
+      wealth: gang.wealth ?? 0,
+      trade_points: gang.trade_points ?? 0,
+    };
     const purchase: EquipmentPurchase = {
-      gang: financialResult.newValues ?? {
-        credits: (gang.credits ?? 0) - finalPurchaseCost,
-        rating: Math.max(0, (gang.rating || 0) + totalRatingDelta),
-        wealth: Math.max(0, (gang.wealth || 0) + totalRatingDelta - finalPurchaseCost + stashValueDelta),
-        trade_points: gang.trade_points ?? 0,
-      },
+      gang: { credits, rating, wealth, trade_points },
       equipment: { id: newEquipmentId, is_master_crafted: masterCrafted },
       rating_cost: ratingCost,
       purchase_cost: finalPurchaseCost,
