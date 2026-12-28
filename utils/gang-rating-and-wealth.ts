@@ -26,7 +26,7 @@ export interface GangFinancialUpdateOptions {
   costTarget?: FighterCostTarget; // Where ratingDelta goes (default 'rating'); see fighterCostTarget
 }
 
-interface GangFinancialValues {
+export interface GangFinancialValues {
   credits: number;
   rating: number;
   wealth: number;

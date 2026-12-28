@@ -2,14 +2,15 @@
 
 import { invalidateGang, invalidateGangRoster, invalidateFighter, invalidateGangCampaignMembership, invalidateGangStash, invalidateGangFinancials } from '@/utils/cache-tags';
 import { createClient } from "@/utils/supabase/server";
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { clientErrorMessage, getAppDb, withUserWrite } from '@/utils/db/client';
 import { customTradingPostEquipment, fighterEffects, fighterEffectTypes, fighterEquipment } from '@/utils/db/schema';
 import { equipmentHasEffect, insertEffectsFromTypes, readEffectTypes, type InsertedEffect } from '@/utils/fighter-effect-inserts';
 import type { TypeSpecificData } from '@/types/fighter-effect';
-import { getGangFightersByIds, WEAPON_PROFILE_COLUMNS } from '@/app/lib/shared/gang-data';
+import { getGangFightersByIds } from '@/app/lib/shared/gang-data';
+import type { GangFighter } from '@/types/gang';
 
-import { updateGangFinancials } from '@/utils/gang-rating-and-wealth';
+import { updateGangFinancials, type GangFinancialValues } from '@/utils/gang-rating-and-wealth';
 import { logEquipmentAction } from './logs/equipment-logs';
 import { getFighterTotalCost } from '@/app/lib/shared/fighter-data';
 import { getAuthenticatedUser } from '@/utils/auth';
@@ -44,6 +45,24 @@ interface BuyEquipmentParams {
   /** Manual Trade Points override (numeric string or "E"). */
   manual_trade_points?: string;
 }
+
+/** A completed purchase, as the stash, fighter page and vehicle page update from it. */
+interface EquipmentPurchase {
+  /** The gang after paying */
+  gang: Pick<GangFinancialValues, 'credits' | 'rating' | 'wealth' | 'trade_points'>;
+  /** The new fighter_equipment row */
+  equipment: { id: string; is_master_crafted: boolean };
+  /** What the item adds to the fighter's (or vehicle's) cost */
+  rating_cost: number;
+  /** What the gang paid in credits */
+  purchase_cost: number;
+  /** Set on a stash purchase: the fighters it created (the card an item keeps in the stash), as the gang page shows them. */
+  created_familiars?: GangFighter[];
+}
+
+type BuyEquipmentResult =
+  | { success: true; data: EquipmentPurchase }
+  | { success: false; error: string };
 
 interface DeleteEquipmentParams {
   fighter_equipment_id: string;
@@ -122,7 +141,7 @@ export async function grantSkillsForEffects(
   return (skills ?? []).map((skill: any) => ({ skill_id: skill.skill_id, skill_name: skill.skills?.name ?? '' }));
 }
 
-export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promise<EquipmentActionResult> {
+export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promise<BuyEquipmentResult> {
   try {
     const supabase = await createClient();
     
@@ -202,26 +221,13 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
         ? db.query.equipment.findFirst({
             columns: { equipment_name: true, equipment_type: true, equipment_category: true, cost: true, trade_points: true, is_editable: true, grants_equipment: true, stash_only: true },
             where: (row, { eq }) => eq(row.id, params.equipment_id!),
-            with: {
-              exotic_beasts: { columns: { id: true } },
-              weapon_profiles: {
-                columns: WEAPON_PROFILE_COLUMNS,
-                orderBy: (row, { asc }) => [sql`${row.sort_order} asc nulls last`, asc(row.profile_name)],
-              },
-            },
+            with: { exotic_beasts: { columns: { id: true } } },
           })
         : customEquipmentId
-          ? Promise.all([
-              db.query.customEquipment.findFirst({
-                columns: { equipment_name: true, equipment_type: true, equipment_category: true, cost: true, trade_points: true, is_editable: true },
-                where: (row, { eq }) => eq(row.id, customEquipmentId),
-              }),
-              db.query.customWeaponProfiles.findMany({
-                columns: WEAPON_PROFILE_COLUMNS,
-                where: (row, { eq, or }) => or(eq(row.custom_equipment_id, customEquipmentId), eq(row.weapon_group_id, customEquipmentId)),
-                orderBy: (row, { asc }) => [sql`${row.sort_order} asc nulls last`, asc(row.profile_name)],
-              }),
-            ]).then(([custom, profiles]) => custom && { ...custom, grants_equipment: null, stash_only: false, exotic_beasts: [], weapon_profiles: profiles })
+          ? db.query.customEquipment.findFirst({
+              columns: { equipment_name: true, equipment_type: true, equipment_category: true, cost: true, trade_points: true, is_editable: true },
+              where: (row, { eq }) => eq(row.id, customEquipmentId),
+            }).then(custom => custom && { ...custom, grants_equipment: null, stash_only: false, exotic_beasts: [] })
           : undefined,
 
       effectTypeIds.length > 0 ? readEffectTypes(db, inArray(fighterEffectTypes.id, effectTypeIds)) : [],
@@ -280,7 +286,6 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
     // Both columns are nullable in the schema only: every row has a name and a cost
     const equipmentName = equipmentDetails.equipment_name ?? 'Unknown';
     const baseCost = equipmentDetails.cost ?? 0;
-    const weaponProfiles = equipmentDetails.equipment_type === 'weapon' ? equipmentDetails.weapon_profiles : [];
 
     // Calculate final costs
     // We trust the client's listed_cost (the adjusted price from UI) because:
@@ -586,143 +591,29 @@ export async function buyEquipmentForFighter(params: BuyEquipmentParams): Promis
       invalidateGang(params.gang_id);
     }
 
-    // Build response data to match RPC format
-    let responseData: any = {};
-
-    // Build equipment record based on type
-    const equipmentRecord = {
-      id: newEquipmentId,
-      user_id: user.id,
-      fighter_id: params.fighter_id,
-      vehicle_id: params.vehicle_id,
-      equipment_id: params.equipment_id,
-      custom_equipment_id: params.custom_equipment_id,
-      original_cost: baseCost,
-      purchase_cost: ratingCost,
-      is_master_crafted: masterCrafted
+    // stashValueDelta is 0 outside the stash, so one wealth formula fits every purchase.
+    const purchase: EquipmentPurchase = {
+      gang: financialResult.newValues ?? {
+        credits: (gang.credits ?? 0) - finalPurchaseCost,
+        rating: Math.max(0, (gang.rating || 0) + totalRatingDelta),
+        wealth: Math.max(0, (gang.wealth || 0) + totalRatingDelta - finalPurchaseCost + stashValueDelta),
+        trade_points: gang.trade_points ?? 0,
+      },
+      equipment: { id: newEquipmentId, is_master_crafted: masterCrafted },
+      rating_cost: ratingCost,
+      purchase_cost: finalPurchaseCost,
     };
 
-    // stashValueDelta is 0 outside the stash, so one wealth formula fits every response.
-    const gangRecord = {
-      id: params.gang_id,
-      credits: financialResult.newValues?.credits ?? ((gang.credits ?? 0) - finalPurchaseCost),
-      rating: financialResult.newValues?.rating ?? Math.max(0, (gang.rating || 0) + totalRatingDelta),
-      wealth: financialResult.newValues?.wealth ?? Math.max(0, (gang.wealth || 0) + totalRatingDelta - finalPurchaseCost + stashValueDelta)
-    };
-    const gangRecordWithTradePoints = {
-      ...gangRecord,
-      trade_points: financialResult.newValues?.trade_points ?? gang.trade_points
-    };
-
-    if (params.buy_for_gang_stash) {
-      // Gang stash response format (now using fighter_equipment table)
-      responseData = {
-        updategangsCollection: {
-          records: [gangRecordWithTradePoints]
-        },
-        insertIntofighter_equipmentCollection: {
-          records: [{
-            id: newEquipmentId,
-            gang_id: params.gang_id,
-            fighter_id: null,
-            vehicle_id: null,
-            equipment_id: params.equipment_id,
-            custom_equipment_id: params.custom_equipment_id,
-            original_cost: baseCost,
-            purchase_cost: ratingCost,
-            gang_stash: true,
-            is_master_crafted: masterCrafted,
-            wargear_details: {
-              name: equipmentName,
-              cost: baseCost
-            }
-          }]
-        },
-        rating_cost: ratingCost,
-        purchase_cost: finalPurchaseCost
-      };
-    } else {
-      // Fighter/vehicle equipment response format
-      const newEquipment: any = {
-        ...equipmentRecord,
-        wargear_details: {
-          name: equipmentName,
-          cost: baseCost
-        }
-      };
-
-      // A regular weapon shows its first profile, a custom weapon all of them
-      if (weaponProfiles.length > 0) {
-        if (params.custom_equipment_id) {
-          newEquipment.custom_weapon_profiles = weaponProfiles;
-        } else {
-          newEquipment.default_profile = weaponProfiles[0];
-        }
-      }
-
-      // Build collections data
-      if (params.fighter_id) {
-        responseData = {
-          updatefightersCollection: {
-            records: [{
-              id: params.fighter_id,
-              credits: 0 // Fighter credits are handled separately
-            }]
-          },
-          updategangsCollection: {
-            records: [gangRecordWithTradePoints]
-          },
-          insertIntofighter_equipmentCollection: {
-            records: [newEquipment]
-          },
-          rating_cost: ratingCost,
-          purchase_cost: finalPurchaseCost
-        };
-      } else if (params.vehicle_id) {
-        responseData = {
-          updatevehiclesCollection: {
-            records: [{
-              id: params.vehicle_id
-            }]
-          },
-          updategangsCollection: {
-            records: [gangRecord]
-          },
-          insertIntofighter_equipmentCollection: {
-            records: [newEquipment]
-          },
-          rating_cost: ratingCost,
-          purchase_cost: finalPurchaseCost
-        };
-      }
-
-      // Add effect information if any were applied
-      if (appliedEffects.length > 0) {
-        responseData.success = true;
-        responseData.equipment_effect = appliedEffects[0]; // Include first effect in response
-        if (params.fighter_id) {
-          responseData.fighter = {
-            id: params.fighter_id,
-            xp: 0 // Would need to fetch actual XP if needed
-          };
-        }
-      }
-    }
-
-    // The fighters a stash purchase created (the card an item keeps in the stash), as the
-    // gang page shows them. Only the stash tab adds them; a fighter's purchase has no reader.
+    // Only the stash tab adds the fighters a purchase created; a fighter's purchase has no reader.
     if (params.buy_for_gang_stash && createdFamiliars.length > 0) {
-      responseData.created_familiars = await getGangFightersByIds(
+      purchase.created_familiars = await getGangFightersByIds(
         params.gang_id,
         createdFamiliars.map(familiar => familiar.id),
         editionSlug
       );
     }
 
-    return {
-      success: true,
-      data: responseData
-    };
+    return { success: true, data: purchase };
   } catch (error) {
     console.error('Error in buyEquipmentForFighter server action:', error);
     return {

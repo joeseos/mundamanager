@@ -1139,24 +1139,10 @@ export default function GangInventory({
             setFighters(prev => [...prev, ...createdFighters]);
             createdFighters.forEach(fighter => onFighterAdd?.(fighter, 0));
 
-            // Update gang credits in parent component if provided
-            if (onGangCreditsUpdate && newGangCredits !== undefined) {
-              onGangCreditsUpdate(newGangCredits);
-            }
-
-            // Update gang rating if provided
-            if (onGangRatingUpdate && newGangRating !== undefined) {
-              onGangRatingUpdate(newGangRating);
-            }
-
-            // Update gang wealth if provided
-            if (onGangWealthUpdate && newGangWealth !== undefined) {
-              onGangWealthUpdate(newGangWealth);
-            }
-
-            if (onGangTradePointsUpdate && newGangTradePoints !== undefined) {
-              onGangTradePointsUpdate(newGangTradePoints);
-            }
+            onGangCreditsUpdate?.(newGangCredits);
+            onGangRatingUpdate?.(newGangRating);
+            onGangWealthUpdate?.(newGangWealth);
+            onGangTradePointsUpdate?.(newGangTradePoints);
           }}
         />
       )}

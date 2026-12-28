@@ -168,26 +168,18 @@ export function WeaponList({
             throw new Error(result.error || 'Failed to buy equipment');
           }
 
-          const data = result.data;
-          const newGangCredits = data?.updategangsCollection?.records?.[0]?.credits ?? previousGangCredits;
-          const serverRatingCost = data?.rating_cost ?? ratingCostGuess;
-          const serverPurchaseCost = data?.purchase_cost ?? params.manual_cost ?? serverRatingCost;
-          const newEquipmentId = data?.insertIntofighter_equipmentCollection?.records?.[0]?.id;
+          const { gang, equipment: bought, rating_cost: serverRatingCost, purchase_cost: serverPurchaseCost } = result.data;
 
           const updated = [...previousEquipment, {
             ...item,
-            fighter_equipment_id: newEquipmentId || tempId,
+            fighter_equipment_id: bought.id,
             cost: serverRatingCost,
-            is_master_crafted: Boolean(data?.insertIntofighter_equipmentCollection?.records?.[0]?.is_master_crafted) || isMaster,
+            is_master_crafted: bought.is_master_crafted,
             target_equipment_id: params?.equipment_target?.target_equipment_id || params?.target_equipment_id || item.target_equipment_id,
           } as Equipment];
 
-          onEquipmentUpdate(updated, previousFighterCredits + serverRatingCost, newGangCredits);
-
-          const newGangTradePoints = data?.updategangsCollection?.records?.[0]?.trade_points;
-          if (onGangTradePointsUpdate && newGangTradePoints !== undefined) {
-            onGangTradePointsUpdate(newGangTradePoints);
-          }
+          onEquipmentUpdate(updated, previousFighterCredits + serverRatingCost, gang.credits);
+          onGangTradePointsUpdate?.(gang.trade_points);
 
           const baseCostText = item.cost_resource_name
             ? `${item.cost_resource_amount} ${item.cost_resource_name}`
