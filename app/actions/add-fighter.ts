@@ -1,30 +1,26 @@
 'use server'
 
-import { randomUUID } from 'crypto';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { invalidateFighter } from '@/utils/cache-tags';
 import { createClient } from "@/utils/supabase/server";
 import { getAuthenticatedUser } from "@/utils/auth";
-import type { AnyPgColumn } from 'drizzle-orm/pg-core';
-import { clientErrorMessage, getAppDb, withUserWrite, type AppDb } from '@/utils/db/client';
+import { clientErrorMessage, getAppDb, withUserWrite } from '@/utils/db/client';
 import {
   campaignMembers,
   customShared,
   fighterDefaults,
-  fighterEquipment,
   fighters,
   fighterSkillAccessOverride,
-  fighterSkills,
   fighterTypeGangCost,
   gangs,
 } from '@/utils/db/schema';
 import { getGangFightersByIds } from '@/app/lib/shared/gang-data';
 import { syncFighter } from '@/utils/syncVenatorSkillOverrides';
 
-import { createExoticBeastsForEquipment, type CreatedFamiliar } from '@/utils/exotic-beasts';
+import { insertExoticBeasts, readExoticBeasts } from '@/utils/exotic-beasts';
 import type { GangFighter } from '@/types/gang';
 import { syncSubtypeGrants } from '@/utils/fighter-subtype-grants';
-import { insertEffectsFromTypes } from '@/utils/fighter-effect-inserts';
+import { fixedGrantIds, insertFighterDefaults, isCustomId, planFighterDefaults, readFighterDefaults, readPlannedEquipment } from '@/utils/fighter-defaults';
 import { updateGangFinancials } from '@/utils/gang-rating-and-wealth';
 import { logFighterAction } from '@/app/actions/logs/fighter-logs';
 import { mapArchetypeSkillAccessToOverrides, type ArchetypeSkillAccessOverride } from '@/utils/archetypeEligibility';
@@ -70,27 +66,6 @@ interface AddFighterResult {
   error?: string;
   /** Set when the fighter was created but archetype skill-access overrides failed */
   warning?: string;
-}
-
-/** Equipment ids a fixed grant gives. Choice grants have no step to choose from when recruiting. */
-function fixedGrantIds(grants: unknown): string[] {
-  const config = grants as EquipmentGrants | null;
-  return config?.selection_type === 'fixed' ? config.options.map(option => option.equipment_id) : [];
-}
-
-const isCustomId = (equipmentId: string) => equipmentId.startsWith('custom_');
-
-/** A fighter type's default skills and equipment, by fighter_type_id or custom_fighter_type_id. */
-function fighterDefaultsFor(db: AppDb, typeColumn: AnyPgColumn, typeId: string) {
-  return db.query.fighterDefaults.findMany({
-    columns: { id: true, equipment_id: true, custom_equipment_id: true, target_fighter_default_id: true },
-    where: eq(typeColumn, typeId),
-    with: {
-      skill: { columns: { id: true, name: true, grants_equipment: true } },
-      equipment: { columns: { cost: true, is_editable: true } },
-      custom_equipment: { columns: { cost: true, is_editable: true } },
-    },
-  });
 }
 
 export async function addFighterToGang(params: AddFighterParams): Promise<AddFighterResult> {
@@ -139,7 +114,7 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
         },
       }),
       // Regular types are the common case; a custom type's defaults are read below
-      fighterDefaultsFor(db, fighterDefaults.fighter_type_id, fighterTypeId),
+      readFighterDefaults(db, fighterDefaults.fighter_type_id, fighterTypeId),
     ]);
 
     const typeRow = customFighterType ?? fighterType;
@@ -153,96 +128,50 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
     const gangOwnerId = gang.user_id;
     const isCustomFighter = Boolean(customFighterType);
     const defaults = isCustomFighter
-      ? await fighterDefaultsFor(db, fighterDefaults.custom_fighter_type_id, fighterTypeId)
+      ? await readFighterDefaults(db, fighterDefaults.custom_fighter_type_id, fighterTypeId)
       : typeDefaults;
     const editionSlug = typeRow.editions?.slug ?? gangEditionSlug(gang);
 
-    const defaultSkills = defaults.flatMap(row => row.skill ? [row.skill] : []);
-
-    // The type's defaults get their row ids here, so an accessory can name the row of
-    // the weapon it is fitted to
-    const rowIdByDefaultId = new Map<string, string>(defaults.map(row => [row.id, randomUUID()]));
-    const fittedWeaponByRowId = new Map<string, string>(defaults.flatMap(row => row.target_fighter_default_id
-      ? [[rowIdByDefaultId.get(row.id)!, rowIdByDefaultId.get(row.target_fighter_default_id)!] as const]
-      : []
-    ));
-
-    // The rows to insert, in order: the type's defaults (several copies allowed), the
-    // modal's defaults the type does not already give, then the user's selections.
-    // Custom equipment ids carry a custom_ prefix.
-    const plannedEquipment: Array<{ id?: string; equipment_id: string; original_cost: number; is_editable: boolean; fighter_skill_id?: string }> = [];
-    for (const row of defaults) {
-      const item = row.equipment ?? row.custom_equipment;
-      if (!item) continue;
-      plannedEquipment.push({
-        id: rowIdByDefaultId.get(row.id),
-        equipment_id: row.equipment ? row.equipment_id! : `custom_${row.custom_equipment_id}`,
-        original_cost: item.cost || 0,
-        is_editable: item.is_editable || false,
-      });
-    }
-    const addedEquipment = new Set(plannedEquipment.map(item => item.equipment_id));
+    // The type's defaults, then the modal's defaults the type does not already give,
+    // then the user's selections
+    const plan = planFighterDefaults(defaults);
+    const addedEquipment = new Set(plan.equipment.map(item => item.equipment_id));
     for (const item of params.default_equipment ?? []) {
       if (addedEquipment.has(item.equipment_id)) continue;
       addedEquipment.add(item.equipment_id);
       for (let i = 0; i < (item.quantity || 1); i++) {
-        plannedEquipment.push({ equipment_id: item.equipment_id, original_cost: item.cost || 0, is_editable: item.is_editable || false });
+        plan.equipment.push({ equipment_id: item.equipment_id, original_cost: item.cost || 0, is_editable: item.is_editable || false });
       }
     }
     // Paid for in the fighter cost, and not deduplicated: the user chose each one
     for (const item of params.selected_equipment ?? []) {
       for (let i = 0; i < (item.quantity || 1); i++) {
-        plannedEquipment.push({ equipment_id: item.equipment_id, original_cost: item.cost, is_editable: item.is_editable || false });
+        plan.equipment.push({ equipment_id: item.equipment_id, original_cost: item.cost, is_editable: item.is_editable || false });
       }
     }
 
-    // Everything the fighter can be given, including the gear default skills come with
-    const plannedIds = [
-      ...plannedEquipment.map(item => item.equipment_id),
-      ...defaultSkills.flatMap(skill => fixedGrantIds(skill.grants_equipment)),
-    ];
-    const equipmentIds = Array.from(new Set(plannedIds.filter(id => !isCustomId(id))));
-    const customEquipmentIds = Array.from(new Set(
-      plannedIds.filter(isCustomId).map(id => id.replace('custom_', ''))
-    ));
+    const plannedCatalog = await readPlannedEquipment(db, plan);
+    const { equipmentById, customEquipmentById } = plannedCatalog;
 
-    const [catalog, customCatalog, effectTypes] = await Promise.all([
-      equipmentIds.length > 0
-        ? db.query.equipment.findMany({
-            columns: { id: true, equipment_category: true, cost: true, grants_equipment: true },
-            where: (row, { inArray }) => inArray(row.id, equipmentIds),
-          })
-        : [],
-      customEquipmentIds.length > 0
-        ? db.query.customEquipment.findMany({
-            columns: { id: true, equipment_category: true },
-            where: (row, { inArray }) => inArray(row.id, customEquipmentIds),
-          })
-        : [],
-      // Only fixed effects apply on their own; editable ones are added later in the edit modal
-      equipmentIds.length > 0
-        ? db.query.fighterEffectTypes.findMany({
-            columns: { id: true, effect_name: true, type_specific_data: true, sort_order: true },
-            where: (row, { inArray }) => inArray(sql<string>`${row.type_specific_data}->>'equipment_id'`, equipmentIds),
-            with: {
-              fighter_effect_type_modifiers: { columns: { id: true, stat_name: true, default_numeric_value: true, operation: true } },
-            },
-          })
-        : [],
-    ]);
-    const equipmentById = new Map(catalog.map(item => [item.id, item]));
-    const customEquipmentById = new Map(customCatalog.map(item => [item.id, item]));
-    const fixedEffectsByEquipmentId = new Map<string, typeof effectTypes>();
-    for (const effectType of effectTypes) {
-      const data = effectType.type_specific_data as { equipment_id?: string; is_editable?: boolean } | null;
-      if (!data?.equipment_id || data.is_editable === true) continue;
-      fixedEffectsByEquipmentId.set(data.equipment_id, [...(fixedEffectsByEquipmentId.get(data.equipment_id) ?? []), effectType]);
-    }
+    // The exotic beasts or pets the fighter's gear comes with, by planned equipment id
+    const isBeastItem = (equipmentId: string) => isBeastWargear(isCustomId(equipmentId)
+      ? customEquipmentById.get(equipmentId.replace('custom_', ''))?.equipment_category
+      : equipmentById.get(equipmentId)?.equipment_category);
+    const beastItemIds = Array.from(new Set([
+      ...plan.equipment.map(item => item.equipment_id),
+      ...plan.skills.flatMap(skill => fixedGrantIds(skill.grants_equipment)),
+    ].filter(isBeastItem)));
+    const beastsByEquipmentId = new Map(await Promise.all(beastItemIds.map(async (equipmentId) => [
+      equipmentId,
+      await readExoticBeasts(isCustomId(equipmentId)
+        ? { customEquipmentId: equipmentId.replace('custom_', '') }
+        : { equipmentId }),
+    ] as const)));
 
     // Equipment grants, e.g. the weapon an Outrider Quad comes with. Resolved before the
     // costs, because the additional cost of a chosen option is paid with the fighter.
     const grantsByEquipmentId = new Map<string, { options: EquipmentGrantOption[]; fixed: boolean }>();
-    for (const item of catalog) {
+    for (const item of Array.from(equipmentById.values())) {
       const grants = item.grants_equipment as EquipmentGrants | null;
       if (!grants?.options?.length) continue;
       const picks = params.selected_grant_equipment_ids?.[item.id];
@@ -254,15 +183,14 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
     // Each copy of an item gets its own grant, e.g. two Outrider Quads two weapons. A choice
     // is picked, and priced by the modal, for each copy among the type's defaults; a fixed
     // grant has no pick and comes with every copy.
-    const typeDefaultRowIds = new Set(rowIdByDefaultId.values());
-    const grantFor = (equipmentId: string | null, rowId?: string) => {
+    const grantFor = (equipmentId: string | null, defaultId?: string) => {
       const grant = equipmentId ? grantsByEquipmentId.get(equipmentId) : undefined;
-      return grant && (grant.fixed || (rowId !== undefined && typeDefaultRowIds.has(rowId))) ? grant.options : [];
+      return grant && (grant.fixed || defaultId !== undefined) ? grant.options : [];
     };
     const grantsCost = [
-      ...plannedEquipment,
-      ...defaultSkills.flatMap(skill => fixedGrantIds(skill.grants_equipment).map(equipment_id => ({ equipment_id, id: undefined }))),
-    ].reduce((sum, row) => sum + grantFor(row.equipment_id, row.id).reduce((optSum, opt) => optSum + opt.additional_cost, 0), 0);
+      ...plan.equipment,
+      ...plan.skills.flatMap(skill => fixedGrantIds(skill.grants_equipment).map(equipment_id => ({ equipment_id, default_id: undefined }))),
+    ].reduce((sum, row) => sum + grantFor(row.equipment_id, row.default_id).reduce((optSum, opt) => optSum + opt.additional_cost, 0), 0);
 
     // Calculate costs
     const baseCost = (isCustomFighter ? null : gangCost?.adjusted_cost) ?? typeRow.cost ?? 0;
@@ -375,65 +303,27 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
           })));
         }
 
-        // Skills before equipment: gear a skill comes with links to its fighter_skills row
-        const insertedSkills = defaultSkills.length > 0
-          ? await tx.insert(fighterSkills)
-              .values(defaultSkills.map(skill => ({ fighter_id: fighter.id, skill_id: skill.id, user_id: gangOwnerId })))
-              .returning({ id: fighterSkills.id, skill_id: fighterSkills.skill_id })
-          : [];
-
-        // Gear a skill comes with is free and deleted with the skill
-        const skillGrantedEquipment = insertedSkills.flatMap(row =>
-          fixedGrantIds(defaultSkills.find(skill => skill.id === row.skill_id)?.grants_equipment).flatMap(equipmentId => {
-            const item = equipmentById.get(equipmentId);
-            return item ? [{ equipment_id: equipmentId, original_cost: item.cost || 0, is_editable: false, fighter_skill_id: row.id }] : [];
-          })
+        const { insertedEquipment, insertedEffects, effectsCost } = await insertFighterDefaults(
+          tx, { id: fighter.id, gangId: params.gang_id, userId: gangOwnerId }, plan, plannedCatalog
         );
 
-        const equipmentRows: typeof plannedEquipment = [...plannedEquipment, ...skillGrantedEquipment];
-        const insertedEquipment = equipmentRows.length > 0
-          ? await tx.insert(fighterEquipment)
-              .values(equipmentRows.map(item => ({
-                id: item.id,
-                fighter_id: fighter.id,
-                equipment_id: isCustomId(item.equipment_id) ? null : item.equipment_id,
-                custom_equipment_id: isCustomId(item.equipment_id) ? item.equipment_id.replace('custom_', '') : null,
-                original_cost: item.original_cost,
-                purchase_cost: 0, // Defaults are free, and selections are paid in the fighter cost
-                gang_id: params.gang_id,
-                user_id: gangOwnerId,
-                is_editable: item.is_editable,
-                fighter_skill_id: item.fighter_skill_id ?? null,
-              })))
-              .returning({
-                id: fighterEquipment.id,
-                equipment_id: fighterEquipment.equipment_id,
-                custom_equipment_id: fighterEquipment.custom_equipment_id,
-              })
-          : [];
+        // Each beast item's beasts, owned by the new fighter
+        const familiars = [];
+        for (const item of insertedEquipment) {
+          const beasts = beastsByEquipmentId.get(item.custom_equipment_id ? `custom_${item.custom_equipment_id}` : item.equipment_id!);
+          if (!beasts?.length) continue;
+          familiars.push(...await insertExoticBeasts(tx, beasts, {
+            ownerFighterId: fighter.id,
+            gangId: params.gang_id,
+            userId: gangOwnerId,
+            fighterEquipmentId: item.id,
+          }));
+        }
 
-        const effectRows = insertedEquipment.flatMap(item =>
-          (item.equipment_id ? fixedEffectsByEquipmentId.get(item.equipment_id) ?? [] : [])
-            .map(effectType => ({
-              fighterEquipmentId: item.id,
-              effectType,
-              // An upgrade's target is the weapon the accessory is fitted to
-              targetEquipmentId: (effectType.type_specific_data as { applies_to?: string } | null)?.applies_to === 'equipment'
-                ? fittedWeaponByRowId.get(item.id)
-                : undefined,
-            }))
-        );
-        const insertedEffects = await insertEffectsFromTypes(tx, effectRows.map(({ fighterEquipmentId, effectType, targetEquipmentId }) => ({
-          effectType,
-          fighterId: fighter.id,
-          vehicleId: null,
-          fighterEquipmentId,
-          targetEquipmentId,
-        })));
         // Credits, rating and wealth move in updateGangFinancials below
         await tx.update(gangs).set({ last_updated: new Date().toISOString() }).where(eq(gangs.id, params.gang_id));
 
-        return { fighter, insertedEquipment, insertedEffects };
+        return { fighter, insertedEquipment, insertedEffects, effectsCost, familiars };
       });
     } catch (error) {
       // Fighter cap from the enforce_gang_fighter_limit trigger
@@ -444,40 +334,21 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
       throw error;
     }
 
-    const { fighter: insertedFighter, insertedEquipment, insertedEffects } = created;
+    const { fighter: insertedFighter, insertedEquipment, insertedEffects, effectsCost, familiars } = created;
     const fighterId = insertedFighter.id;
 
     // Default gear can grant a subtype, e.g. a type shipping a Dirt bike
     const grantedSubtypes = await syncSubtypeGrants(supabase, fighterId, { granted: insertedEffects });
 
-    // Create exotic beasts for equipment that grants them
-    const allCreatedFamiliars: CreatedFamiliar[] = [];
-    let totalFamiliarsRatingDelta = 0;
-    for (const item of insertedEquipment) {
-      const details = item.custom_equipment_id
-        ? customEquipmentById.get(item.custom_equipment_id)
-        : equipmentById.get(item.equipment_id!);
-      if (!isBeastWargear(details?.equipment_category)) continue;
-      const familiarResult = await createExoticBeastsForEquipment({
-        equipmentId: item.equipment_id,
-        customEquipmentId: item.custom_equipment_id,
-        ownerFighterId: fighterId,
-        gangId: params.gang_id,
-        userId: gangOwnerId,
-        fighterEquipmentId: item.id
-      });
-
-      if (familiarResult.success) {
-        allCreatedFamiliars.push(...familiarResult.createdFamiliars);
-        for (const familiar of familiarResult.createdFamiliars) {
-          totalFamiliarsRatingDelta += familiar.credits || 0;
-        }
-      }
+    // Default gear can grant a beast a subtype too
+    for (const familiar of familiars) {
+      await syncSubtypeGrants(supabase, familiar.id, { granted: familiar.insertedEffects });
     }
+    const familiarsCost = familiars.reduce((sum, familiar) => sum + familiar.credits, 0);
 
     // Equipment grants resolved above, for each inserted row that gets one
     for (const source of insertedEquipment) {
-      const options = grantFor(source.equipment_id, source.id);
+      const options = grantFor(source.equipment_id, source.default_id);
       if (options.length === 0) continue;
       await insertGrantedEquipment(supabase, options, {
         granted_by_equipment_id: source.id,
@@ -490,7 +361,7 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
     // Update gang credits, rating and wealth using centralized helper
     const financialResult = await updateGangFinancials(supabase, {
       gangId: params.gang_id,
-      ratingDelta: ratingCost + grantsCost + totalFamiliarsRatingDelta,
+      ratingDelta: ratingCost + grantsCost + effectsCost + familiarsCost,
       creditsDelta: -fighterCost // Negative because credits were spent
     });
 
@@ -544,7 +415,7 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
     }
 
     // The fighter and its beasts as the gang page shows them
-    const familiarIds = allCreatedFamiliars.map(familiar => familiar.id);
+    const familiarIds = familiars.map(familiar => familiar.id);
     const addedFighters = await getGangFightersByIds(params.gang_id, [fighterId, ...familiarIds], gangEditionForSync);
     const fighter = addedFighters.find(added => added.id === fighterId);
     if (!fighter) {
