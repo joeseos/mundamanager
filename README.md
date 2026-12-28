@@ -577,6 +577,8 @@ gateway log entries, which Supabase bills as Logs Ingest. These are read this wa
   (`app/api/skill-types`)
 - effects added from an effect type (`utils/fighter-effect-inserts.ts`): injuries, vehicle
   damage, equipment effects, advancements, stat adjustments and a new fighter's gear
+- the admin fighter types screen (`app/api/admin/fighter-types`): the list, one fighter
+  type with its related rows, the admin check and the save
 
 The files:
 
