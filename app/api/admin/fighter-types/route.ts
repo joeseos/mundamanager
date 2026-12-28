@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server'
 import { createClient } from "@/utils/supabase/server";
 import { checkAdmin } from "@/utils/auth";
-import { fetchAllRows } from "@/utils/supabase/fetch-all-rows";
-import { CountLimit, DefaultEquipmentRow, FighterTypeGrant } from "@/types/fighter-type";
+import { asc, eq } from "drizzle-orm";
+import { getAppDb } from "@/utils/db/client";
+import { fighterSpecialisations, fighterTypes } from "@/utils/db/schema";
+import { CountLimit, DefaultEquipmentRow, FighterTypeGrant, FighterTypeRow } from "@/types/fighter-type";
 
 function isNonEmptyArray(value: unknown): boolean {
   return Array.isArray(value) && value.length > 0;
@@ -173,70 +175,24 @@ export async function GET(request: Request) {
       return NextResponse.json(formattedFighterType);
     }
 
-    // Default case - fetch all fighter types, with optional gang filtering
-    const fighterTypes = await fetchAllRows<any>((from, to) => {
-      let query = supabase
-        .from('fighter_types')
-        .select(`
-        id,
-        fighter_type,
-        gang_type_id,
-        gang_type,
-        edition_id,
-        fighter_subtypes,
-        fighter_specialisation_id,
-        fighter_variant,
-        fighter_specialisations(
-          specialisation_name
-        ),
-        cost,
-        movement,
-        weapon_skill,
-        ballistic_skill,
-        strength,
-        toughness,
-        wounds,
-        initiative,
-        leadership,
-        cool,
-        willpower,
-        intelligence,
-        attacks,
-        save,
-        starting_xp,
-        special_rules,
-        free_skill,
-        is_gang_addition,
-        is_spyrer,
-        is_vehicle,
-        is_dramatis_personae,
-        alignment,
-        delegation_cost,
-        equipment_discounts:equipment_discounts(
-          equipment_id,
-          adjusted_cost
-        )
-      `)
-        .order('gang_type', { ascending: true })
-        .order('fighter_type', { ascending: true })
-        .order('id', { ascending: true })
-        .range(from, to);
+    // The list, optionally of one gang type: the columns the admin screens read
+    const fighterTypeList: FighterTypeRow[] = await getAppDb()
+      .select({
+        id: fighterTypes.id,
+        fighter_type: fighterTypes.fighter_type,
+        fighter_subtypes: fighterTypes.fighter_subtypes,
+        gang_type_id: fighterTypes.gang_type_id,
+        gang_type: fighterTypes.gang_type,
+        edition_id: fighterTypes.edition_id,
+        fighter_variant: fighterTypes.fighter_variant,
+        fighter_specialisation: fighterSpecialisations.specialisation_name,
+      })
+      .from(fighterTypes)
+      .leftJoin(fighterSpecialisations, eq(fighterSpecialisations.id, fighterTypes.fighter_specialisation_id))
+      .where(gang_type_id ? eq(fighterTypes.gang_type_id, gang_type_id) : undefined)
+      .orderBy(asc(fighterTypes.gang_type), asc(fighterTypes.fighter_type), asc(fighterTypes.id));
 
-      if (gang_type_id) {
-        query = query.eq('gang_type_id', gang_type_id);
-      }
-
-      return query;
-    });
-
-    // Flatten the fighter_specialisations relation
-    const processedFighterTypes = fighterTypes?.map((fighter: any) => ({
-      ...fighter,
-      fighter_specialisation: fighter.fighter_specialisations?.specialisation_name || null,
-      fighter_specialisations: undefined
-    }));
-
-    return NextResponse.json(processedFighterTypes);
+    return NextResponse.json(fighterTypeList);
 
   } catch (error) {
     console.error('Error in GET fighter-types:', error);
