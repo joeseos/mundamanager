@@ -27,13 +27,8 @@ export default function FighterCardOverlay({ fighter, onClose }: FighterCardOver
         </button>
         <div className="max-h-svh overflow-y-auto">
           <FighterCard
-            {...fighter}
-            owner_status={null}
-            name={fighter.fighter_name}
-            type={fighter.fighter_type}
-            skills={fighter.skills}
-            effects={fighter.effects}
-            vehicle={fighter.vehicles?.[0]}
+            // A pet stays a full card here when its owner is out of action.
+            fighter={{ ...fighter, owner_status: null }}
             // Prevent hover scale from creating modal scrollbars; gang-page cards do not pass this prop.
             disableHoverEffects
             disableLink

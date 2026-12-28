@@ -1293,11 +1293,7 @@ export default function PrintGang({ gang }: PrintGangProps) {
                       className={`w-[630px] break-inside-avoid flex flex-col [&>*:first-child]:contents${scaleCardsToContent ? ' [&_.fighter-card-bg]:min-h-0 [&_.fighter-card-bg]:grow' : ''}`}
                     >
                       <FighterCard
-                        {...fighter}
-                        name={fighter.fighter_name}
-                        type={fighter.fighter_type}
-                        skills={fighter.skills}
-                        vehicle={vehicle}
+                        fighter={fighter}
                         disableLink={true}
                         viewMode={PRINT_GANG_VIEW_MODE}
                         scaleToContent={scaleCardsToContent}
