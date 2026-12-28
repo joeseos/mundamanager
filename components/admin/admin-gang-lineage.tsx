@@ -45,13 +45,12 @@ interface AdminGangLineageModalProps {
 function getFighterTypeDisplayName(
   fighterType: FighterTypeRow,
   editions: Edition[],
-  editionId: string,
 ) {
   let displayName = fighterType.fighter_type;
 
   const subtypeDisplay = formatFighterSubtypeDisplay(
     fighterType.fighter_subtypes,
-    editionSlugOf(editions, fighterType.edition_id ?? editionId),
+    editionSlugOf(editions, fighterType.edition_id),
   );
   if (subtypeDisplay) {
     displayName += ` (${subtypeDisplay})`;
@@ -252,7 +251,7 @@ export function AdminGangLineageModal({ onClose }: AdminGangLineageModalProps) {
     }
     setFighterTypeAccess(prev => prev.filter(id => {
       const fighterType = fighterTypes.find(ft => ft.id === id);
-      return !fighterType?.edition_id || fighterType.edition_id === newEditionId;
+      return !fighterType || fighterType.edition_id === newEditionId;
     }));
   };
 
@@ -411,8 +410,8 @@ export function AdminGangLineageModal({ onClose }: AdminGangLineageModalProps) {
             && (!editionId || ft.edition_id === editionId)
             && !fighterTypeAccess.includes(ft.id))
           .sort((a, b) =>
-            getFighterTypeDisplayName(a, editions, editionId).localeCompare(
-              getFighterTypeDisplayName(b, editions, editionId),
+            getFighterTypeDisplayName(a, editions).localeCompare(
+              getFighterTypeDisplayName(b, editions),
             ))
       : [],
     [accessRuleGangTypeId, fighterTypes, editionId, fighterTypeAccess, editions]
@@ -484,7 +483,7 @@ export function AdminGangLineageModal({ onClose }: AdminGangLineageModalProps) {
           </option>
           {filteredFighterTypes.map((fighterType) => (
             <option key={fighterType.id} value={fighterType.id}>
-              {getFighterTypeDisplayName(fighterType, editions, editionId)}
+              {getFighterTypeDisplayName(fighterType, editions)}
             </option>
           ))}
         </select>
@@ -538,7 +537,7 @@ export function AdminGangLineageModal({ onClose }: AdminGangLineageModalProps) {
                 </option>
                 {accessFighterTypeOptions.map((fighterType) => (
                   <option key={fighterType.id} value={fighterType.id}>
-                    {getFighterTypeDisplayName(fighterType, editions, editionId)}
+                    {getFighterTypeDisplayName(fighterType, editions)}
                   </option>
                 ))}
               </select>
@@ -724,7 +723,7 @@ export function AdminGangLineageModal({ onClose }: AdminGangLineageModalProps) {
                       </option>
                       {filteredFighterTypes.map((fighterType) => (
                         <option key={fighterType.id} value={fighterType.id}>
-                          {getFighterTypeDisplayName(fighterType, editions, editionId)}
+                          {getFighterTypeDisplayName(fighterType, editions)}
                         </option>
                       ))}
                     </select>
@@ -784,7 +783,7 @@ export function AdminGangLineageModal({ onClose }: AdminGangLineageModalProps) {
                           </option>
                           {accessFighterTypeOptions.map((fighterType) => (
                             <option key={fighterType.id} value={fighterType.id}>
-                              {getFighterTypeDisplayName(fighterType, editions, editionId)}
+                              {getFighterTypeDisplayName(fighterType, editions)}
                             </option>
                           ))}
                         </select>

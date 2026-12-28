@@ -91,9 +91,11 @@ export type FighterTypeRow = Pick<typeof fighterTypes.$inferSelect,
 
 /** A fighter type in the Add Fighter picker, as /api/fighter-types returns it. */
 export interface FighterTypeOption extends Pick<FighterTypeRow,
-  'id' | 'fighter_type' | 'fighter_subtypes' | 'gang_type' | 'gang_type_id' | 'fighter_variant'
+  'id' | 'fighter_type' | 'fighter_subtypes' | 'gang_type' | 'fighter_variant'
 > {
   fighter_type_id: string;
+  /** null for a custom fighter of a custom gang type (custom_gang_type_id is set instead). */
+  gang_type_id: string | null;
   cost: number;
   movement: number | null;
   weapon_skill: number | null;

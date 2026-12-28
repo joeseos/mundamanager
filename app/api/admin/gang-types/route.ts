@@ -41,7 +41,7 @@ type GangTypePatch = {
 
 type GangTypeRow = {
   id: string;
-  gang_type: string | null;
+  gang_type: string;
   alignment: string | null;
   is_hidden: boolean | null;
   affiliation: boolean | null;

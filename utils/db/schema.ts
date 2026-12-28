@@ -214,6 +214,53 @@ export const fighterTypeGangCost = pgTable('fighter_type_gang_cost', {
   gang_affiliation_id: uuid('gang_affiliation_id'),
 });
 
+export const fighterTypeAvailability = pgTable('fighter_type_availability', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
+  fighter_type_id: uuid('fighter_type_id'),
+  fighter_subtype: text('fighter_subtype'),
+  gang_type_id: uuid('gang_type_id'),
+  gang_origin_id: uuid('gang_origin_id'),
+  gang_subtype_id: uuid('gang_subtype_id'),
+  excluded: boolean('excluded').default(false).notNull(),
+});
+
+export const fighterTypeEquipment = pgTable('fighter_type_equipment', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
+  equipment_id: uuid('equipment_id'),
+  fighter_type_id: uuid('fighter_type_id'),
+  vehicle_type_id: uuid('vehicle_type_id'),
+  custom_fighter_type_id: uuid('custom_fighter_type_id'),
+  gang_type_id: uuid('gang_type_id'),
+  gang_origin_id: uuid('gang_origin_id'),
+  gang_subtype_id: uuid('gang_subtype_id'),
+  fighter_subtype: text('fighter_subtype'),
+  excluded: boolean('excluded').default(false).notNull(),
+  fighter_specialisation_id: uuid('fighter_specialisation_id'),
+});
+
+export const equipmentDiscounts = pgTable('equipment_discounts', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  equipment_id: uuid('equipment_id'),
+  gang_type_id: uuid('gang_type_id'),
+  fighter_type_id: uuid('fighter_type_id'),
+  adjusted_cost: numeric('adjusted_cost', { mode: 'number' }),
+  gang_origin_id: uuid('gang_origin_id'),
+  trade_points: text('trade_points'),
+});
+
+export const fighterEquipmentSelections = pgTable('fighter_equipment_selections', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
+  fighter_type_id: uuid('fighter_type_id').unique(),
+  equipment_selection: json('equipment_selection'),
+});
+
 export const countLimits = pgTable('count_limits', {
   id: uuid('id').defaultRandom().primaryKey(),
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
