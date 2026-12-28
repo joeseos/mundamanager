@@ -166,8 +166,8 @@ export const fighterGangLegacy = pgTable('fighter_gang_legacy', {
 
 export const fighterTypes = pgTable('fighter_types', {
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-  fighter_type: text('fighter_type'),
-  gang_type: text('gang_type'),
+  fighter_type: text('fighter_type').notNull(),
+  gang_type: text('gang_type').notNull(),
   cost: numeric('cost', { mode: 'number' }),
   movement: numeric('movement', { mode: 'number' }),
   weapon_skill: numeric('weapon_skill', { mode: 'number' }),
@@ -198,7 +198,7 @@ export const fighterTypes = pgTable('fighter_types', {
   is_dramatis_personae: boolean('is_dramatis_personae').default(false).notNull(),
   edition_id: uuid('edition_id').notNull(),
   save: numeric('save', { mode: 'number' }),
-  fighter_subtypes: json('fighter_subtypes').default(sql`'[]'::jsonb`).notNull(),
+  fighter_subtypes: json('fighter_subtypes').$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
   starting_xp: numeric('starting_xp', { mode: 'number' }),
   is_vehicle: boolean('is_vehicle').default(false).notNull(),
   fighter_variant: text('fighter_variant'),
@@ -684,7 +684,7 @@ export const gangOrigins = pgTable('gang_origins', {
 
 export const gangTypes = pgTable('gang_types', {
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-  gang_type: text('gang_type'),
+  gang_type: text('gang_type').notNull(),
   id: uuid('id').defaultRandom().primaryKey(),
   alignment: alignment('alignment'),
   is_hidden: boolean('is_hidden').default(false),

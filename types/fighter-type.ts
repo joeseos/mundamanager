@@ -1,3 +1,4 @@
+import type { fighterTypes } from '@/utils/db/schema';
 import type { EquipmentGrants } from '@/types/equipment';
 
 export interface EquipmentOption {
@@ -79,20 +80,20 @@ export interface NormalizedEquipmentSelection {
 }
 
 /**
- * A fighter type as the admin list (GET /api/admin/fighter-types) returns it: the columns the
- * admin screens read, nullable where the column is.
+ * A fighter type in the admin list (GET /api/admin/fighter-types): the columns the admin
+ * screens read, typed from the fighter_types table, and its specialisation's name.
  */
-export interface FighterTypeRow {
-  id: string;
-  fighter_type: string;
-  fighter_subtypes: string[];
-  gang_type_id: string;
-  gang_type: string;
-  /** The specialisation's name, flattened from fighter_specialisations by the route. */
+export type FighterTypeRow = Pick<typeof fighterTypes.$inferSelect,
+  'id' | 'fighter_type' | 'fighter_subtypes' | 'gang_type_id' | 'gang_type' | 'edition_id' | 'fighter_variant'
+> & {
   fighter_specialisation: string | null;
-  fighter_specialisation_id: string | null;
-  fighter_variant: string | null;
-  edition_id: string;
+};
+
+/** A fighter type in the Add Fighter picker, as /api/fighter-types returns it. */
+export interface FighterTypeOption extends Pick<FighterTypeRow,
+  'id' | 'fighter_type' | 'fighter_subtypes' | 'gang_type' | 'gang_type_id' | 'fighter_variant'
+> {
+  fighter_type_id: string;
   cost: number;
   movement: number | null;
   weapon_skill: number | null;
@@ -106,20 +107,7 @@ export interface FighterTypeRow {
   willpower: number | null;
   intelligence: number | null;
   attacks: number | null;
-  special_rules: string[] | null;
-  free_skill: boolean | null;
-  is_spyrer: boolean | null;
   is_vehicle: boolean;
-}
-
-/** A fighter type in the Add Fighter picker, as /api/fighter-types returns it. */
-export interface FighterTypeOption extends Pick<FighterTypeRow,
-  | 'id' | 'fighter_type' | 'fighter_subtypes' | 'gang_type' | 'gang_type_id' | 'cost'
-  | 'movement' | 'weapon_skill' | 'ballistic_skill' | 'strength' | 'toughness' | 'wounds'
-  | 'initiative' | 'leadership' | 'cool' | 'willpower' | 'intelligence' | 'attacks'
-  | 'fighter_variant' | 'is_vehicle'
-> {
-  fighter_type_id: string;
   /** From specialisation, so undefined (not null) when the type has none. */
   fighter_specialisation_id?: string;
   custom_gang_type_id?: string | null;
