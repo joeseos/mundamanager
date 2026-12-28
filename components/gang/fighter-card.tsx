@@ -3,7 +3,7 @@ import { useRouter } from 'next/navigation';
 import { StatsTable, StatsType, formatCharacteristic } from '../ui/fighter-card-stats-table';
 import WeaponTable from './fighter-card-weapon-table';
 import { Equipment } from '@/types/equipment';
-import { FighterEffect, Vehicle, VehicleEquipment, FighterSkills } from '@/types/fighter';
+import { FighterEffect, Vehicle, VehicleEquipment } from '@/types/fighter';
 import type { GangFighter } from '@/types/gang';
 import { hasSaveCharacteristic } from '@/types/edition';
 import { formatFighterSubtypeDisplay } from '@/utils/fighterSubtypeDisplay';
@@ -41,99 +41,77 @@ const COMPACT_DESIGN_WIDTH = 800;
 // 4px is a safety margin for sub-pixel rounding under `transform: scale(...)`.
 const COMPACT_CARD_VERTICAL_BORDER_PX = 8;
 
-// The card takes the gang page fighter, with its statuses optional for previews
-interface FighterCardProps extends Omit<GangFighter,
-  'fighter_name' | 'fighter_type' | 'vehicles' | 'skills' | 'effects'
-  | 'killed' | 'retired' | 'enslaved' | 'starved' | 'recovery' | 'captured' | 'free_skill'
-> {
-  name: string;  // maps to fighter_name
-  type: string;  // maps to fighter_type
-  label?: string;
-  fighter_variant?: string | null;
-  alliance_crew_name?: string;
-  killed?: boolean;
-  retired?: boolean;
-  enslaved?: boolean;
-  starved?: boolean;
-  recovery?: boolean;
-  captured?: boolean;
-  free_skill?: boolean;
-  kills: number;
-  skills?: FighterSkills;
-  special_rules?: string[];
-  effects?: GangFighter['effects'];
-
-  note?: string;
-  vehicle?: Vehicle;
+interface FighterCardProps {
+  fighter: GangFighter;
   disableLink?: boolean;
   viewMode?: GangViewMode;
   scaleToContent?: boolean;
-  owner_name?: string;  // Name of the fighter who owns this fighter (for exotic beasts)
-  captured_by_gang_name?: string;
-  image_url?: string;
   isDragging?: boolean;
-  active_loadout_name?: string;  // Name of the active loadout
   dragHandle?: (element: Element | null) => void;  // dnd-kit drag handle; set only when the card can be dragged
   disableHoverEffects?: boolean;  // Used by constrained modal previews; omit to keep normal gang-page hover scale/shadow.
 }
 
 const FighterCard = memo(function FighterCard({
-  id,
-  name,
-  type,
-  label,
-  fighter_subtypes,
-  promoted_from_prospect,
-  fighter_specialisation,
-  fighter_variant,
-  alliance_crew_name,
-  credits,
-  loadout_cost,
-  active_loadout_id,
-  movement,
-  weapon_skill,
-  ballistic_skill,
-  strength,
-  toughness,
-  wounds,
-  initiative,
-  attacks,
-  leadership,
-  cool,
-  willpower,
-  intelligence,
-  save,
-  edition_slug,
-  xp,
-  starting_xp = null,
-  weapons,
-  wargear,
-  special_rules,
-  killed,
-  retired,
-  enslaved,
-  starved,
-  recovery,
-  captured,
-  free_skill,
-  skills = {},  // Add default value
-  effects,
-  note,
-  vehicle,
+  fighter,
   disableLink = false,
   viewMode = 'normal',
   scaleToContent = false,
-  owner_name,
-  owner_status,
-  captured_by_gang_name,
-  image_url,
   isDragging = false,
-  active_loadout_name,
   dragHandle,
   disableHoverEffects = false,
-  is_spyrer = false,
-  is_vehicle = false,
 }: FighterCardProps) {
+  const {
+    id,
+    fighter_name: name,
+    fighter_type: type,
+    label,
+    fighter_subtypes,
+    promoted_from_prospect,
+    fighter_specialisation,
+    fighter_variant,
+    alliance_crew_name,
+    credits,
+    loadout_cost,
+    active_loadout_id,
+    movement,
+    weapon_skill,
+    ballistic_skill,
+    strength,
+    toughness,
+    wounds,
+    initiative,
+    attacks,
+    leadership,
+    cool,
+    willpower,
+    intelligence,
+    save,
+    edition_slug,
+    xp,
+    starting_xp,
+    weapons,
+    wargear,
+    special_rules,
+    killed,
+    retired,
+    enslaved,
+    starved,
+    recovery,
+    captured,
+    free_skill,
+    skills,
+    effects,
+    note,
+    owner_name,
+    owner_status,
+    captured_by_gang_name,
+    image_url,
+    active_loadout_name,
+    is_spyrer = false,
+    is_vehicle = false,
+  } = fighter;
+  // A crew's vehicle
+  const vehicle: Vehicle | undefined = fighter.vehicles?.[0];
   const contentRef = useRef<HTMLDivElement>(null);
   const [isMultiline, setIsMultiline] = useState(false);
   const isCrew = fighter_subtypes?.includes('Crew') ?? false;

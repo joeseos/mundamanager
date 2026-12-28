@@ -25,9 +25,6 @@ export function SortableFighter({ fighter, index, viewMode = 'normal', userPermi
     collisionDetector: directionBiased,
   });
 
-  // Extract the first vehicle from the vehicles array for the FighterCard
-  const vehicle = fighter.vehicles && fighter.vehicles.length > 0 ? fighter.vehicles[0] : undefined;
-
   return (
     <div
       ref={ref}
@@ -35,11 +32,7 @@ export function SortableFighter({ fighter, index, viewMode = 'normal', userPermi
       className={viewMode !== 'normal' ? 'min-w-0 w-full flex flex-col' : undefined}
     >
       <FighterCard
-        {...fighter}
-        name={fighter.fighter_name}
-        type={fighter.fighter_type}
-        skills={fighter.skills}
-        vehicle={vehicle}
+        fighter={fighter}
         disableLink={isDragging}
         viewMode={viewMode}
         isDragging={isDragging}
