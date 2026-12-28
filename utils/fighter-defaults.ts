@@ -5,9 +5,9 @@ import { eq, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { AppDb, AppTx } from '@/utils/db/client';
 import { fighterEquipment, fighterSkills } from '@/utils/db/schema';
+import { effectsCost } from '@/utils/fighter-cost';
 import { insertEffectsFromTypes } from '@/utils/fighter-effect-inserts';
 import type { EquipmentGrants } from '@/types/equipment';
-import type { TypeSpecificData } from '@/types/fighter-effect';
 
 /** An equipment row a new fighter is given. Custom equipment ids carry a custom_ prefix. */
 export interface PlannedEquipment {
@@ -193,16 +193,11 @@ export async function insertFighterDefaults(
     }))
   ));
 
-  // The fixed effects' credits add to the fighter's cost, as fighter-cost.ts counts them
-  const effectsCost = insertedEffects.reduce(
-    (sum, effect) => sum + ((effect.type_specific_data as TypeSpecificData | null)?.credits_increase || 0),
-    0
-  );
-
   return {
     // With the fighter_defaults row each came from, if any
     insertedEquipment: insertedEquipment.map(item => ({ ...item, default_id: defaultIdByRowId.get(item.id) })),
     insertedEffects,
-    effectsCost,
+    // The fixed effects' credits add to the fighter's cost
+    effectsCost: effectsCost(insertedEffects),
   };
 }

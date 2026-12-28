@@ -144,7 +144,8 @@ export type ExoticBeastsToCreate = Awaited<ReturnType<typeof readExoticBeasts>>;
 /**
  * Creates the fighters an item comes with (an exotic beast or pet, or the Trazior Pattern
  * Sentry Gun's card), each with its type's default skills, equipment and the equipment's
- * fixed effects, as Add Fighter gives a new fighter. Run it in withUserWrite, in the
+ * fixed effects, as Add Fighter gives a new fighter (but not the equipment that gear itself
+ * comes with). Run it in withUserWrite, in the
  * caller's transaction, so a beast is never saved without its gear. Afterwards, sync
  * the subtypes each one's insertedEffects grant.
  */
