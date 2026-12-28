@@ -115,6 +115,9 @@ export const medicalEscortCost = (performer: PostCycleFighter, goodStuff = 0): n
 export const fitBionicsCost = (performer: PostCycleFighter, injuries: number): number =>
   discounted(injuries * FIT_BIONICS_COST_PER_INJURY, postCycleDiscount(performer, 'fit_bionics'));
 
+/** fighters.fighter_type of the Underhive Trader, for The Finest Merchandise. */
+const UNDERHIVE_TRADER = 'underhive trader';
+
 /**
  * Fighters whose own rule lets them take an action their class normally can't,
  * keyed by fighters.fighter_type like DOC_DISCOUNTS.
@@ -125,7 +128,7 @@ const OWN_RULE_ACTIONS: Record<string, readonly PostCycleActionId[]> = {
   // Agitate the Masses: a Hanger-on
   agitator: ['work_territory'],
   // The Finest Merchandise: a Hanger-on who visits as if they were a Leader
-  'underhive trader': ['visit_trading_post'],
+  [UNDERHIVE_TRADER]: ['visit_trading_post'],
 };
 
 const hasOwnRuleFor = (fighter: PostCycleFighter, action: PostCycleActionId): boolean =>
@@ -359,7 +362,7 @@ function hasSubtype(fighter: PostCycleFighter, subtypes: readonly string[]): boo
  */
 export const tradingPostTradePoints = (performer: PostCycleFighter, extra?: ExtraActionId): number =>
   extra !== 'connected' &&
-  (hasSubtype(performer, LEADER) || performer.fighter_type?.toLowerCase() === 'underhive trader')
+  (hasSubtype(performer, LEADER) || performer.fighter_type?.toLowerCase() === UNDERHIVE_TRADER)
     ? 2
     : 1;
 
