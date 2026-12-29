@@ -6371,8 +6371,8 @@ CREATE TABLE public.fighter_type_skill_access (
 
 CREATE TABLE public.fighter_types (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    fighter_type text,
-    gang_type text,
+    fighter_type text NOT NULL,
+    gang_type text NOT NULL,
     cost numeric,
     movement numeric,
     weapon_skill numeric,
@@ -7100,7 +7100,7 @@ CREATE TABLE public.gang_tactics_cards (
 
 CREATE TABLE public.gang_types (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    gang_type text,
+    gang_type text NOT NULL,
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     alignment public.alignment,
     is_hidden boolean DEFAULT false,
