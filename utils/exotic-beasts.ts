@@ -8,6 +8,8 @@ import { insertFighterDefaults, planFighterDefaults, readFighterDefaults, readPl
 import { syncSubtypeGrants } from '@/utils/fighter-subtype-grants';
 import type { InsertedEffect } from '@/utils/fighter-effect-inserts';
 import { invalidateFighter } from '@/utils/cache-tags';
+import { beastCost } from '@/utils/fighter-cost';
+import { fighterRowCostTarget, STATUS_COLUMNS, type FighterCostTarget } from '@/utils/fighter-status';
 import { isBeastWargear } from '@/types/equipment';
 
 /** Embed for a fighter_equipment row: the fighters it grants, with what was added to them. */
@@ -39,6 +41,52 @@ export function stashItemFighters(
     (pet?.fighter_effects ?? []).reduce((s: number, effect: any) => s + (effect.type_specific_data?.credits_increase || 0), 0),
   0);
   return { ids: kept.map((link: { fighter_pet_id: string }) => link.fighter_pet_id), gearValue };
+}
+
+/**
+ * What the beasts an item comes with add to their owner's cost, as beastCost counts it.
+ * Read it before the item is removed, since the delete cascades to them. `equipment` is
+ * their gear, which moves to the stash with the item. `rest` is their fighter type cost,
+ * skills, effects and cost adjustment, which stay on the owner. `costTarget` is where
+ * the owner's cost counts.
+ */
+export async function itemBeastsCost(
+  fighterEquipmentId: string
+): Promise<{ equipment: number; rest: number; costTarget: FighterCostTarget }> {
+  const links = await getAppDb().query.fighterExoticBeasts.findMany({
+    columns: {},
+    where: (link, { eq }) => eq(link.fighter_equipment_id, fighterEquipmentId),
+    with: {
+      fighters: { columns: STATUS_COLUMNS },
+      pet: {
+        columns: { cost_adjustment: true, ...STATUS_COLUMNS },
+        with: {
+          fighter_types: { columns: { cost: true } },
+          fighter_equipment: { columns: { purchase_cost: true } },
+          fighter_skills: { columns: { credits_increase: true } },
+          fighter_effects: { columns: { type_specific_data: true } },
+        },
+      },
+    },
+  });
+
+  let equipment = 0;
+  let rest = 0;
+  for (const { pet } of links) {
+    const cost = pet && beastCost({
+      ...pet,
+      base_cost: pet.fighter_types?.cost,
+      equipment_stashed: false,
+      equipment: pet.fighter_equipment,
+      skills: pet.fighter_skills,
+      effects: pet.fighter_effects,
+    });
+    if (!cost) continue;
+    equipment += cost.equipment;
+    rest += cost.total - cost.equipment;
+  }
+  const owner = links[0]?.fighters;
+  return { equipment, rest, costTarget: owner ? fighterRowCostTarget({ ...owner, beast_link: null }) : 'none' };
 }
 
 /**

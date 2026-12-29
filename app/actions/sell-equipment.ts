@@ -12,7 +12,7 @@ import { updateGangFinancials } from '@/utils/gang-rating-and-wealth';
 import { clearHardpointReference } from './vehicle-hardpoints';
 import { returnCostResource } from '@/utils/campaigns/resources';
 import { isBeastWargear, type CostResourcePayload } from '@/types/equipment';
-import { GRANTED_FIGHTERS_COLUMNS, invalidateBeastOwnerCache, stashItemFighters } from '@/utils/exotic-beasts';
+import { GRANTED_FIGHTERS_COLUMNS, invalidateBeastOwnerCache, itemBeastsCost, stashItemFighters } from '@/utils/exotic-beasts';
 import { EQUIPMENT_LOCKED_IN_TRADE, equipmentLockedInTrade } from '@/utils/campaign-trade-locks';
 import { grantedEquipment } from '@/utils/equipment-grants';
 
@@ -172,37 +172,13 @@ export async function sellEquipmentFromFighter(params: SellEquipmentParams): Pro
 
     const grantsBeast = equipmentData.granted_fighters.length > 0;
 
-    // Query beast equipment cost before deletion (cascade may delete beast data)
-    let beastEquipmentCost = 0;
-    if (grantsBeast && equipmentData.fighter_id) {
-      const { data: beastData } = await supabase
-        .from('fighter_exotic_beasts')
-        .select(`
-          fighter_pet_id,
-          fighters!fighter_pet_id!inner (
-            fighter_equipment!fighter_id (purchase_cost)
-          )
-        `)
-        .eq('fighter_equipment_id', params.fighter_equipment_id)
-        .eq('fighters.killed', false)
-        .eq('fighters.retired', false)
-        .eq('fighters.enslaved', false)
-        .eq('fighters.captured', false);
+    // Read before the delete cascades to the beasts
+    const beasts = grantsBeast && equipmentData.fighter_id ? await itemBeastsCost(params.fighter_equipment_id) : null;
 
-      if (beastData && beastData.length > 0) {
-        beastEquipmentCost = beastData.reduce((sum: number, beast: any) => {
-          const equipCost = (beast.fighters?.fighter_equipment as any[])?.reduce(
-            (s: number, eq: any) => s + (eq.purchase_cost || 0), 0
-          ) || 0;
-          return sum + equipCost;
-        }, 0);
-      }
-    }
-
-    // The item (with the equipment it granted), its effects and its beasts' gear come off
-    // the fighter's cost; an inactive fighter's cost is already out of rating (see fighterCostTarget)
+    // The item (with the equipment it granted), its effects and its beasts come off the
+    // fighter's cost; an inactive fighter's cost is already out of rating (see fighterCostTarget)
     const effectsCredits = (associatedEffects || []).reduce((s, eff: any) => s + (eff.type_specific_data?.credits_increase || 0), 0);
-    const ratingDelta = -itemCost - effectsCredits - beastEquipmentCost;
+    const ratingDelta = -itemCost - effectsCredits - (beasts ? beasts.equipment + beasts.rest : 0);
 
     // Charge before deleting. A negative-cost item (e.g. gene-smithing) sells for a negative
     // value, so the gang can be unable to pay for the sale; that has to fail with the item
@@ -373,43 +349,23 @@ export async function sellEquipmentFromStash(params: StashSellParams): Promise<S
     // Includes the equipment it granted, which the delete cascades to
     const purchaseCost = (row.purchase_cost || 0) + (await grantedEquipment(supabase, row)).cost;
 
-    // Query beast equipment cost before deletion (only for beast-granting equipment)
-    let beastEquipmentCost = 0;
-    if (isBeastWargear(equipmentCategory)) {
-      const { data: beastData } = await supabase
-        .from('fighter_exotic_beasts')
-        .select(`
-          fighter_pet_id,
-          fighters!fighter_pet_id!inner (
-            fighter_equipment!fighter_id (purchase_cost)
-          )
-        `)
-        .eq('fighter_equipment_id', params.stash_id)
-        .eq('fighters.killed', false)
-        .eq('fighters.retired', false)
-        .eq('fighters.enslaved', false)
-        .eq('fighters.captured', false);
-
-      if (beastData && beastData.length > 0) {
-        beastEquipmentCost = beastData.reduce((sum: number, beast: any) => {
-          const equipCost = (beast.fighters?.fighter_equipment as any[])?.reduce(
-            (s: number, eq: any) => s + (eq.purchase_cost || 0), 0
-          ) || 0;
-          return sum + equipCost;
-        }, 0);
-      }
-    }
+    // A beast stays with its owner while its item is in the stash: its gear is in stash
+    // value, the rest of its cost in the owner's. Read before the delete cascades to it.
+    const beasts = isBeastWargear(equipmentCategory) ? await itemBeastsCost(params.stash_id) : null;
 
     const stashFighters = stashItemFighters(equipmentCategory, row.granted_fighters);
 
     // Update credits and wealth using centralized helper
     // When selling from stash:
     // - Credits increase by sellValue (0 for resource purchases)
-    // - Stash value decreases by purchaseCost + beastEquipmentCost + the gear of the fighters the item kept in the stash
+    // - Stash value decreases by purchaseCost, the beasts' gear and the gear of the fighters the item kept in the stash
+    // - The beasts' owner loses the rest of their cost
     const financialResult = await updateGangFinancials(supabase, {
       gangId: row.gang_id,
       creditsDelta: sellValue,
-      stashValueDelta: -(purchaseCost + beastEquipmentCost + stashFighters.gearValue)
+      stashValueDelta: -(purchaseCost + (beasts?.equipment ?? 0) + stashFighters.gearValue),
+      ratingDelta: -(beasts?.rest ?? 0),
+      costTarget: beasts?.costTarget
     });
 
     if (!financialResult.success) {

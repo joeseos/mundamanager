@@ -16,7 +16,7 @@ import { getFighterTotalCost } from '@/app/lib/shared/fighter-data';
 import { getAuthenticatedUser } from '@/utils/auth';
 import { BEAST_OWNER_STATUS, fighterRowCostTarget, STATUS_COLUMNS, vehicleCostTarget } from '@/utils/fighter-status';
 import { EquipmentGrants, ResourceCost, CostResourcePayload, isBeastWargear } from '@/types/equipment';
-import { createExoticBeastsForEquipment, invalidateBeastOwnerCache, stashItemFighters, type CreatedFamiliar } from '@/utils/exotic-beasts';
+import { createExoticBeastsForEquipment, invalidateBeastOwnerCache, itemBeastsCost, stashItemFighters, type CreatedFamiliar } from '@/utils/exotic-beasts';
 import { syncSubtypeGrants } from '@/utils/fighter-subtype-grants';
 import { grantedSkillsFromEffect } from '@/utils/effect-modifiers';
 import { clearHardpointReference } from './vehicle-hardpoints';
@@ -650,18 +650,20 @@ export async function deleteEquipmentFromFighter(params: DeleteEquipmentParams):
     }
 
     // Any hardpoint that holds this weapon is cleared: hardpoints survive weapon removal
-    const [granted] = await Promise.all([
+    // The beasts it comes with are read before the delete cascades to them
+    const [granted, beasts] = await Promise.all([
       grantedEquipment(supabase, item),
+      item.fighter_id ? itemBeastsCost(item.id) : null,
       item.vehicle_id && clearHardpointReference(supabase, item.id, item.vehicle_id),
     ]);
 
     // The item, the equipment it granted (e.g. an Outrider Quad's weapon, which the delete
-    // cascades to) and its effects come off the fighter's cost; an inactive fighter's cost
+    // cascades to), its effects and its beasts come off the fighter's cost; an inactive fighter's cost
     // is already out of rating (see fighterCostTarget). A vehicle's follows its crew, or
     // counts toward wealth only without one.
     const effects = item.fighter_effects as (typeof item.fighter_effects[number] & { type_specific_data: TypeSpecificData | null })[];
     const effectsCredits = effects.reduce((sum, effect) => sum + (effect.type_specific_data?.credits_increase || 0), 0);
-    const ratingDelta = -(item.purchase_cost || 0) - granted.cost - effectsCredits;
+    const ratingDelta = -(item.purchase_cost || 0) - granted.cost - effectsCredits - (beasts ? beasts.equipment + beasts.rest : 0);
     const costTarget = item.fighter_id ? fighterRowCostTarget(item.fighter)
       : item.vehicle_id ? vehicleCostTarget(item.vehicle?.fighter)
       : 'none';
@@ -837,14 +839,20 @@ export async function deleteEquipmentFromStash(params: StashDeleteParams): Promi
 
     // Includes the equipment it granted, which the delete cascades to
     const purchaseCost = (row.purchase_cost || 0) + (await grantedEquipment(supabase, row)).cost;
-    const stashFighters = stashItemFighters((row.equipment ?? row.custom_equipment)?.equipment_category, row.granted_fighters);
+    const equipmentCategory = (row.equipment ?? row.custom_equipment)?.equipment_category;
+    const stashFighters = stashItemFighters(equipmentCategory, row.granted_fighters);
+    // A beast stays with its owner while its item is in the stash: its gear is in stash
+    // value, the rest of its cost in the owner's. Read before the delete cascades to it.
+    const beasts = isBeastWargear(equipmentCategory) ? await itemBeastsCost(row.id) : null;
 
     await withUserWrite(user.id, (tx) => tx.delete(fighterEquipment).where(eq(fighterEquipment.id, row.id)));
 
-    // Stash value loses the item and the gear of the fighters it kept in the stash
-    const stashValueDelta = -(purchaseCost + stashFighters.gearValue);
-    const financialResult = stashValueDelta !== 0
-      ? await updateGangFinancials(supabase, { gangId, stashValueDelta })
+    // Stash value loses the item, the beasts' gear and the gear of the fighters it kept in
+    // the stash; the beasts' owner loses the rest of their cost
+    const stashValueDelta = -(purchaseCost + (beasts?.equipment ?? 0) + stashFighters.gearValue);
+    const ratingDelta = -(beasts?.rest ?? 0);
+    const financialResult = stashValueDelta !== 0 || ratingDelta !== 0
+      ? await updateGangFinancials(supabase, { gangId, stashValueDelta, ratingDelta, costTarget: beasts?.costTarget })
       : null;
 
     invalidateGangStash(gangId);
