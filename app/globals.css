@@ -249,6 +249,32 @@ Enforcing `cursor: pointer` has the default value. */
     clip-path: inset(0 round 0.5rem);
   }
 
+  /* Safari splits flex items across pages even with break-inside: avoid, but it moves a
+     whole line to the next page. So there, cards print as inline boxes on lines, and cards
+     in a row no longer stretch to one height. Firefox paginates these worse than flex
+     items, so this is Apple WebKit only. */
+  @supports (font: -apple-system-body) {
+    .print-gang-cards {
+      display: block;
+    }
+    /* Gang card and Additional Details are inline-block via .print-fighter-card (fixed height). */
+    .print-gang-cards > :not(.contents),
+    .print-gang-cards > .contents > * {
+      vertical-align: top;
+      margin: 0 6px 6px 0;
+    }
+    .print-gang-cards > .contents > * {
+      display: inline-flex;
+    }
+    /* Auto height gives them Tailwind's flex!, and an important rule only loses to
+       an important rule in an earlier layer. */
+    @layer base {
+      .print-cards-auto-height > .print-fighter-card {
+        display: inline-flex !important;
+      }
+    }
+  }
+
   .fancy-print-top-bar {
     background-image: none !important;
   }
