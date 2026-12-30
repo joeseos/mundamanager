@@ -3,17 +3,9 @@ import { isUuid } from "@/utils/uuid";
 import type { GangFighter } from "@/types/gang";
 
 // Shared handling for the public data endpoints (/api/campaigns/[id]/data,
-// /api/gangs/[id]/data, /api/fighters/[id]/data): ?format=xml, CORS, the per-IP
-// rate limit (one budget for all of them on a server instance), the error
-// responses, and the fighter summary the gang and fighter endpoints share.
-
-// IP-based rate limiting storage
-interface RateLimitEntry {
-  count: number;
-  resetTime: number;
-}
-
-const dataRateLimitMap = new Map<string, RateLimitEntry>();
+// /api/gangs/[id]/data, /api/fighters/[id]/data): ?format=xml, CORS, the CDN
+// cache, the error responses, and the fighter summary the gang and fighter
+// endpoints share. Floods are rate limited by a Cloudflare rule, not here.
 
 function getCorsHeaders(): Record<string, string> {
   return {
@@ -30,88 +22,6 @@ export function publicDataOptions() {
     headers: getCorsHeaders()
   });
 }
-
-/**
- * Extract client IP from Vercel request headers
- * Vercel sets x-forwarded-for with the true client IP
- */
-function getClientIP(request: Request): string {
-  // Primary: x-forwarded-for (set by Vercel)
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    // Can be comma-separated list, take first IP
-    return forwarded.split(',')[0].trim();
-  }
-
-  // Fallback: x-real-ip
-  const realIP = request.headers.get("x-real-ip");
-  if (realIP) return realIP;
-
-  // Development fallback
-  return "127.0.0.1";
-}
-
-/**
- * Check rate limiting for data endpoint (10 requests per minute per IP)
- * @param ip - Client IP address
- * @returns Rate limit status with details for response headers
- */
-function checkDataRateLimit(ip: string): {
-  allowed: boolean;
-  remaining: number;
-  reset: number;
-  limit: number;
-} {
-  const now = Date.now();
-  const windowMs = 60 * 1000; // 1 minute window
-  const maxRequests = 10;
-
-  const entry = dataRateLimitMap.get(ip);
-
-  // Create new window if doesn't exist or expired
-  if (!entry || now > entry.resetTime) {
-    dataRateLimitMap.set(ip, {
-      count: 1,
-      resetTime: now + windowMs
-    });
-
-    // Cleanup expired entries (memory leak prevention)
-    const expirationThreshold = now - windowMs;
-    const entries = Array.from(dataRateLimitMap.entries());
-    for (const [key, value] of entries) {
-      if (value.resetTime < expirationThreshold) {
-        dataRateLimitMap.delete(key);
-      }
-    }
-
-    return {
-      allowed: true,
-      remaining: maxRequests - 1,
-      reset: now + windowMs,
-      limit: maxRequests
-    };
-  }
-
-  // Check if limit exceeded
-  if (entry.count >= maxRequests) {
-    return {
-      allowed: false,
-      remaining: 0,
-      reset: entry.resetTime,
-      limit: maxRequests
-    };
-  }
-
-  // Increment counter
-  entry.count++;
-  return {
-    allowed: true,
-    remaining: maxRequests - entry.count,
-    reset: entry.resetTime,
-    limit: maxRequests
-  };
-}
-
 
 // Helper function to convert object to XML
 function objectToXml(obj: any, rootName: string = 'root'): string {
@@ -182,13 +92,14 @@ function errorResponse(format: string, status: number, error: string, headers: R
  * @param entity - What the id names: error messages ("Campaign not found") and
  *   the XML root (campaign_data) and filename (campaign_{id}.xml) follow it
  * @param load - Builds the response body from the lower-cased id, which cache
- *   keys and tags use; null means there is nothing to show (404)
+ *   keys and tags use; null means there is nothing to show (404). It calls
+ *   cacheTag with each cache tag whose bust must drop the CDN copy at once
  */
 export async function publicDataResponse(
   request: Request,
   rawId: string,
   entity: 'Campaign' | 'Gang' | 'Fighter',
-  load: (id: string) => Promise<object | null>
+  load: (id: string, cacheTag: (tag: string) => void) => Promise<object | null>
 ): Promise<NextResponse> {
   // API routes skip the proxy's UUID lower-casing, and stored ids are lower case
   const id = rawId.toLowerCase();
@@ -199,42 +110,28 @@ export async function publicDataResponse(
   const format = new URL(request.url).searchParams.get('format') || 'json';
 
   try {
-    // Extract client IP from Vercel headers
-    const clientIP = getClientIP(request);
-
-    // Apply rate limiting (10 requests per minute per IP)
-    const rateLimitResult = checkDataRateLimit(clientIP);
-
-    if (!rateLimitResult.allowed) {
-      const resetSeconds = Math.ceil((rateLimitResult.reset - Date.now()) / 1000);
-      const errorMessage = `Rate limit exceeded. Maximum ${rateLimitResult.limit} requests per minute per IP. Retry in ${resetSeconds} seconds.`;
-
-      return errorResponse(format, 429, errorMessage, {
-        'X-RateLimit-Limit': String(rateLimitResult.limit),
-        'X-RateLimit-Remaining': '0',
-        'X-RateLimit-Reset': String(Math.ceil(rateLimitResult.reset / 1000)),
-        'Retry-After': String(resetSeconds),
-        ...corsHeaders
-      });
-    }
-
-    // Prepare rate limit headers for successful responses
-    const headers = {
-      'X-RateLimit-Limit': String(rateLimitResult.limit),
-      'X-RateLimit-Remaining': String(rateLimitResult.remaining),
-      'X-RateLimit-Reset': String(Math.ceil(rateLimitResult.reset / 1000)),
-      ...corsHeaders
-    };
-
     // SECURITY NOTE: These endpoints are intentionally public - any campaign ID can be
     // viewed, and any gang or fighter ID unless the gang is hidden
-    // Rate limiting (10 req/min per IP) provides abuse protection
+
+    const cacheTags: string[] = [];
 
     // Postgres rejects a malformed UUID, so answer it before any database read
-    const data = isUuid(id) ? await load(id) : null;
+    const data = isUuid(id) ? await load(id, tag => cacheTags.push(tag)) : null;
 
+    // Without a CDN cache header Vercel caches nothing, so errors are never cached
     if (!data) {
-      return errorResponse(format, 404, `${entity} not found`, headers);
+      return errorResponse(format, 404, `${entity} not found`, corsHeaders);
+    }
+
+    // Vercel's CDN serves the response for up to a minute (the documented
+    // freshness), and revalidateTag of a listed tag drops it at once. Only
+    // Vercel reads these headers; Cloudflare passes /api through uncached.
+    const headers: Record<string, string> = {
+      ...corsHeaders,
+      'Vercel-CDN-Cache-Control': 'public, max-age=60'
+    };
+    if (cacheTags.length > 0) {
+      headers['Vercel-Cache-Tag'] = cacheTags.join(',');
     }
 
     // Return based on requested format

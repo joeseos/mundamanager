@@ -320,7 +320,10 @@ Gang Sympathisers`}</code></pre>
                   <strong className="text-foreground">Fair use:</strong> Avoid excessive requests. If you&apos;re polling for updates, consider reasonable intervals (e.g., once every 15 minutes) rather than continuous requests.
                 </li>
                 <li className="text-muted-foreground">
-                  <strong className="text-foreground">Rate limit:</strong> Each IP address can make 10 requests per minute, shared across the campaign, gang and fighter endpoints. Every <code>IMPORTXML</code> formula counts as a request.
+                  <strong className="text-foreground">Freshness:</strong> Responses are cached for up to 60 seconds, so requesting the same URL more often than once a minute returns the same data.
+                </li>
+                <li className="text-muted-foreground">
+                  <strong className="text-foreground">Rate limit:</strong> An IP address that makes more than 40 requests in 10 seconds gets <code>429 Too Many Requests</code> for 10 seconds. Every <code>IMPORTXML</code> formula counts as a request.
                 </li>
                 <li className="text-muted-foreground">
                   <strong className="text-foreground">Caching:</strong> Cache responses locally when possible to reduce load on our servers and improve your application&apos;s performance.
