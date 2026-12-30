@@ -105,6 +105,7 @@ export interface RichTextEditorProps {
   storageBasePath?: string; // Folder owning this editor's images, e.g. 'user-guide/n23'
   filePrefix?: string; // Final file name prefix for promoted uploads; defaults to 'pack'
   maxImages?: number | null; // Max hosted images; null = unlimited; defaults to 5
+  uploadMaxSize?: { width: number; height: number }; // Uploads are scaled down to fit; defaults to 900×900
   enableImages?: boolean; // When false, hide all image upload/hotlink UI
   enableMentions?: boolean; // When true, typing @ suggests users to mention
   enablePolls?: boolean; // When true, the toolbar can add one forum poll
@@ -141,6 +142,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
     storageBasePath,
     filePrefix,
     maxImages,
+    uploadMaxSize,
     enableImages,
     enableMentions = false,
     enablePolls = false,
@@ -203,6 +205,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
     filePrefix,
     content,
     maxImages,
+    uploadMaxSize,
     onImageInserted: handleImageInserted,
     onCloseImageInput: handleCloseImageInput,
   });

@@ -20,6 +20,8 @@ interface AdminUserGuidesModalProps {
 type GuideContent = Record<EditionSlug, string>;
 
 const EMPTY_GUIDES: GuideContent = { [EDITION_N23]: '', [EDITION_N26]: '' };
+// Screenshots of tall modals must stay sharp; 2000×6000 stays under iOS Safari's canvas pixel limit.
+const GUIDE_UPLOAD_MAX_SIZE = { width: 2000, height: 6000 };
 
 function isGuideEditionSlug(value: string | null | undefined): value is EditionSlug {
   return value === EDITION_N23 || value === EDITION_N26;
@@ -186,6 +188,7 @@ export function AdminUserGuidesModal({ onClose }: AdminUserGuidesModalProps) {
               storageBasePath={`user-guide/${activeSlug}`}
               filePrefix="guide"
               maxImages={null}
+              uploadMaxSize={GUIDE_UPLOAD_MAX_SIZE}
               stickyWithinScrollContainer
             />
           </div>
