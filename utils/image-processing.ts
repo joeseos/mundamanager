@@ -20,6 +20,50 @@ export const createImage = (url: string): Promise<HTMLImageElement> =>
     image.src = url;
   });
 
+type WebpEncoder = {
+  encode: (data: Uint8ClampedArray, width: number, height: number, options: object) => Uint8Array<ArrayBuffer> | null;
+};
+let webpEncoder: Promise<{ encoder: WebpEncoder; defaultOptions: object }> | null = null;
+
+// jSquash's encoder glue is loaded as a plain asset: bundling it breaks, because
+// the Safari 15 browserslist target rewrites its default parameter into a
+// duplicate `Module` declaration.
+const loadWebpEncoder = () => {
+  webpEncoder ??= (async () => {
+    const glueUrl = new URL('@jsquash/webp/codec/enc/webp_enc.js', import.meta.url).href;
+    const wasmUrl = new URL('@jsquash/webp/codec/enc/webp_enc.wasm', import.meta.url).href;
+    const [{ default: createEncoder }, { defaultOptions }] = await Promise.all([
+      import(/* webpackIgnore: true */ glueUrl),
+      import('@jsquash/webp/meta'),
+    ]);
+    const encoder: WebpEncoder = await createEncoder({ noInitialRun: true, locateFile: () => wasmUrl });
+    return { encoder, defaultOptions };
+  })().catch((error) => {
+    webpEncoder = null; // let the next upload retry a failed download
+    throw error;
+  });
+  return webpEncoder;
+};
+
+/**
+ * Encodes a canvas as WebP. Safari can't encode WebP from a canvas and silently
+ * returns PNG, so that case is encoded with a WebAssembly encoder that is only
+ * downloaded when needed.
+ */
+const canvasToWebp = async (canvas: HTMLCanvasElement, quality: number): Promise<Blob> => {
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
+  if (!blob) throw new Error('Failed to create blob');
+  if (blob.type === 'image/webp') return blob;
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('No 2d context');
+  const { width, height, data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const { encoder, defaultOptions } = await loadWebpEncoder();
+  const webp = encoder.encode(data, width, height, { ...defaultOptions, quality: Math.round(quality * 100) });
+  if (!webp) throw new Error('Failed to encode WebP');
+  return new Blob([webp], { type: 'image/webp' });
+};
+
 /**
  * Resizes an image to specified width and height WebP blob (maintains aspect ratio, fits within dimensions)
  */
@@ -63,19 +107,7 @@ export const getResizedImg = async (
   ctx.drawImage(image, offsetX, offsetY, drawWidth, drawHeight);
 
   // Convert to WebP format with quality settings
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => {
-        if (blob) {
-          resolve(blob);
-        } else {
-          reject(new Error('Failed to create blob'));
-        }
-      },
-      'image/webp',
-      0.85 // 85% quality
-    );
-  });
+  return canvasToWebp(canvas, 0.85);
 };
 
 /**
@@ -110,19 +142,7 @@ export const getResizedImgMax = async (
 
   ctx.drawImage(image, 0, 0, width, height);
 
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => {
-        if (blob) {
-          resolve(blob);
-        } else {
-          reject(new Error('Failed to create blob'));
-        }
-      },
-      'image/webp',
-      0.8 // 80% quality
-    );
-  });
+  return canvasToWebp(canvas, 0.8);
 };
 
 /**
@@ -153,19 +173,7 @@ export const getCroppedImg = async (
   ctx.drawImage(image, x, y, cropWidth, cropHeight, 0, 0, width, height);
 
   // Convert to WebP format with quality settings
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => {
-        if (blob) {
-          resolve(blob);
-        } else {
-          reject(new Error('Failed to create blob'));
-        }
-      },
-      'image/webp',
-      0.85 // 85% quality
-    );
-  });
+  return canvasToWebp(canvas, 0.85);
 };
 
 /**
@@ -198,16 +206,7 @@ export const compressImage = async (
     ctx.clearRect(0, 0, width, height);
     ctx.drawImage(image, 0, 0, width, height);
 
-    const compressedBlob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (blob) => {
-          if (blob) resolve(blob);
-          else reject(new Error('Failed to create compressed blob'));
-        },
-        'image/webp',
-        quality
-      );
-    });
+    const compressedBlob = await canvasToWebp(canvas, quality);
 
     if (compressedBlob.size <= targetSizeBytes) {
       return compressedBlob;
@@ -218,16 +217,7 @@ export const compressImage = async (
   ctx.clearRect(0, 0, width, height);
   ctx.drawImage(image, 0, 0, width, height);
 
-  return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => {
-        if (blob) resolve(blob);
-        else reject(new Error('Failed to create final compressed blob'));
-      },
-      'image/webp',
-      0.1
-    );
-  });
+  return canvasToWebp(canvas, 0.1);
 };
 
 /**
