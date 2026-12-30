@@ -386,22 +386,20 @@ export default function FighterActionModal({
               </ul>
             </div>
           )}
-          {statusMarkers.length > 0 && (
-            <div className="space-y-2 border-t pt-3 text-left">
-              <h4 className="text-sm font-medium text-neutral-500">Status</h4>
-              <div className="flex flex-wrap gap-2">
-                {statusMarkers.map((condition) => (
-                  <MarkerToggleButton
-                    key={condition.key}
-                    condition={condition}
-                    editionSlug={editionSlug}
-                    isActive={draftConditions.some((c) => c.key === condition.key)}
-                    onToggle={() => toggleCondition(condition)}
-                  />
-                ))}
-              </div>
+          <div className="space-y-2 border-t pt-3 text-left">
+            <h4 className="text-sm font-medium text-neutral-500">Status</h4>
+            <div className="flex flex-wrap gap-2">
+              {statusMarkers.map((condition) => (
+                <MarkerToggleButton
+                  key={condition.key}
+                  condition={condition}
+                  editionSlug={editionSlug}
+                  isActive={draftConditions.some((c) => c.key === condition.key)}
+                  onToggle={() => toggleCondition(condition)}
+                />
+              ))}
             </div>
-          )}
+          </div>
           <div className="space-y-2 border-t pt-3 text-left">
             <h4 className="text-sm font-medium text-neutral-500">
               {useCompositeMarkers
