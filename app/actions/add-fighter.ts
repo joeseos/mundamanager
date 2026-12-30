@@ -250,9 +250,11 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
       if (grants.selection_type !== 'fixed' && !picks?.length) continue;
       grantOptionsByEquipmentId.set(item.id, chosenGrantOptions(grants, picks));
     }
-    const grantsCost = Array.from(grantOptionsByEquipmentId.values())
-      .flat()
-      .reduce((sum, opt) => sum + opt.additional_cost, 0);
+    // Each copy of an item brings its own grant, e.g. two Outrider Quads two weapons
+    const copiesById = new Map<string, number>();
+    for (const id of plannedIds) copiesById.set(id, (copiesById.get(id) ?? 0) + 1);
+    const grantsCost = Array.from(grantOptionsByEquipmentId).reduce((sum, [equipmentId, options]) =>
+      sum + (copiesById.get(equipmentId) ?? 0) * options.reduce((optSum, opt) => optSum + opt.additional_cost, 0), 0);
 
     // Calculate costs
     const baseCost = (isCustomFighter ? null : gangCost?.adjusted_cost) ?? typeRow.cost ?? 0;
@@ -465,10 +467,10 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
       }
     }
 
-    // Equipment grants resolved above, linked to the first inserted row of their source
-    for (const [equipmentId, options] of Array.from(grantOptionsByEquipmentId)) {
-      const source = insertedEquipment.find(item => item.equipment_id === equipmentId);
-      if (!source) continue;
+    // Equipment grants resolved above, once for each inserted row of their source
+    for (const source of insertedEquipment) {
+      const options = source.equipment_id ? grantOptionsByEquipmentId.get(source.equipment_id) : undefined;
+      if (!options) continue;
       await insertGrantedEquipment(supabase, options, {
         granted_by_equipment_id: source.id,
         fighter_id: fighterId,
