@@ -15,6 +15,8 @@ export interface DraftUpload {
   blob: Blob;
 }
 
+const DEFAULT_UPLOAD_MAX_SIZE = { width: 900, height: 900 };
+
 export interface UseRichTextImagesOptions {
   /** Campaign Pack shorthand: uploads go to users-images/campaigns/{id}/pack. */
   campaignId?: string;
@@ -32,6 +34,8 @@ export interface UseRichTextImagesOptions {
   content?: string; // Current HTML content to count images from
   /** Max hosted images per document. `null` means unlimited. Defaults to 5. */
   maxImages?: number | null;
+  /** Uploads are scaled down to fit this box, in px. Defaults to 900×900. */
+  uploadMaxSize?: { width: number; height: number };
   onImageInserted?: (url: string) => void;
   onCloseImageInput?: () => void;
 }
@@ -71,6 +75,7 @@ export function useRichTextImages({
   filePrefix = 'pack',
   content = '',
   maxImages = 5,
+  uploadMaxSize = DEFAULT_UPLOAD_MAX_SIZE,
   onImageInserted,
   onCloseImageInput,
 }: UseRichTextImagesOptions): UseRichTextImagesReturn {
@@ -181,8 +186,8 @@ export function useRichTextImages({
         try {
           const dataUrl = reader.result as string;
 
-          // Resize image so that neither dimension exceeds 900px, preserving aspect ratio
-          const resizedBlob = await getResizedImgMax(dataUrl, 900, 900);
+          // Scale down to fit uploadMaxSize, preserving aspect ratio
+          const resizedBlob = await getResizedImgMax(dataUrl, uploadMaxSize.width, uploadMaxSize.height);
 
           // Upload to Supabase Storage
           if (!draftBasePath) {
@@ -234,7 +239,7 @@ export function useRichTextImages({
       setIsUploadingImage(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
-  }, [uploadsEnabled, draftBasePath, bucket, maxImages, uploadedImageCount, onImageInserted, onCloseImageInput]);
+  }, [uploadsEnabled, draftBasePath, bucket, maxImages, uploadMaxSize, uploadedImageCount, onImageInserted, onCloseImageInput]);
 
   const removeHostedImage = useCallback(async (src: string, removeImageFromEditor: () => void) => {
     const storagePath = getStoragePathFromUrl(src);
