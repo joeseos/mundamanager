@@ -194,7 +194,7 @@ export function getBaseCost(type: Pick<FighterTypeOption, 'total_cost' | 'delega
 
 /** Default equipment that comes with a choice of items, e.g. an Outrider Quad and its weapon. */
 export function choiceGrantDefaults(type?: FighterTypeOption): DefaultEquipment[] {
-  // One pick per equipment id, as the server grants it once per equipment id
+  // One pick per equipment id; the server gives every copy of the item that pick
   return (type?.default_equipment ?? []).filter((item, index, all) =>
     all.findIndex(other => other.id === item.id) === index &&
     item.grants_equipment?.selection_type === 'single_select' &&
@@ -214,8 +214,9 @@ export function defaultGrantPicks(type?: FighterTypeOption): Record<string, stri
 
 /** Additional cost of the picked options */
 export function grantPicksCost(type: FighterTypeOption | undefined, picks: Record<string, string[]>): number {
+  const defaults = type?.default_equipment ?? [];
   return choiceGrantDefaults(type).reduce((sum, item) =>
-    sum + item.grants_equipment!.options
+    sum + defaults.filter(other => other.id === item.id).length * item.grants_equipment!.options
       .filter(opt => picks[item.id]?.includes(opt.equipment_id))
       .reduce((optSum, opt) => optSum + opt.additional_cost, 0),
   0);
