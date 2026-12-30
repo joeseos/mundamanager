@@ -24,22 +24,29 @@ type WebpEncoder = {
   encode: (data: Uint8ClampedArray, width: number, height: number, options: object) => Uint8Array<ArrayBuffer> | null;
 };
 let webpEncoder: Promise<{ encoder: WebpEncoder; defaultOptions: object }> | null = null;
+// Browsers cache a failed module import per URL, so a retry needs a new URL.
+let webpEncoderFailures = 0;
+// Set after the first canvas encode; Safari can't encode WebP natively.
+let canvasEncodesWebp: boolean | undefined;
 
 // jSquash's encoder glue is loaded as a plain asset: bundling it breaks, because
 // the Safari 15 browserslist target rewrites its default parameter into a
 // duplicate `Module` declaration.
 const loadWebpEncoder = () => {
   webpEncoder ??= (async () => {
-    const glueUrl = new URL('@jsquash/webp/codec/enc/webp_enc.js', import.meta.url).href;
+    const glueUrl = new URL('@jsquash/webp/codec/enc/webp_enc.js', import.meta.url);
+    if (webpEncoderFailures) glueUrl.searchParams.set('retry', String(webpEncoderFailures));
     const wasmUrl = new URL('@jsquash/webp/codec/enc/webp_enc.wasm', import.meta.url).href;
     const [{ default: createEncoder }, { defaultOptions }] = await Promise.all([
-      import(/* webpackIgnore: true */ glueUrl),
+      import(/* webpackIgnore: true */ glueUrl.href),
       import('@jsquash/webp/meta'),
     ]);
     const encoder: WebpEncoder = await createEncoder({ noInitialRun: true, locateFile: () => wasmUrl });
     return { encoder, defaultOptions };
   })().catch((error) => {
-    webpEncoder = null; // let the next upload retry a failed download
+    // Let the next upload retry a failed download
+    webpEncoder = null;
+    webpEncoderFailures++;
     throw error;
   });
   return webpEncoder;
@@ -51,9 +58,12 @@ const loadWebpEncoder = () => {
  * downloaded when needed.
  */
 const canvasToWebp = async (canvas: HTMLCanvasElement, quality: number): Promise<Blob> => {
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
-  if (!blob) throw new Error('Failed to create blob');
-  if (blob.type === 'image/webp') return blob;
+  if (canvasEncodesWebp !== false) {
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
+    if (!blob) throw new Error('Failed to create blob');
+    canvasEncodesWebp = blob.type === 'image/webp';
+    if (canvasEncodesWebp) return blob;
+  }
 
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('No 2d context');
@@ -185,8 +195,8 @@ export const compressImage = async (
   width: number = 200,
   height: number = 200
 ): Promise<Blob> => {
-  // If blob is already under target size, return it
-  if (blob.size <= targetSizeBytes) {
+  // A WebP already under the target size can be used as it is
+  if (blob.type === 'image/webp' && blob.size <= targetSizeBytes) {
     return blob;
   }
 
@@ -199,25 +209,18 @@ export const compressImage = async (
   canvas.width = width;
   canvas.height = height;
 
-  // Try different quality levels
-  const qualities = [0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1];
-
-  for (const quality of qualities) {
-    ctx.clearRect(0, 0, width, height);
-    ctx.drawImage(image, 0, 0, width, height);
-
-    const compressedBlob = await canvasToWebp(canvas, quality);
-
-    if (compressedBlob.size <= targetSizeBytes) {
-      return compressedBlob;
-    }
-  }
-
-  // If still too large, return the smallest one
-  ctx.clearRect(0, 0, width, height);
   ctx.drawImage(image, 0, 0, width, height);
 
-  return canvasToWebp(canvas, 0.1);
+  // Try lower quality levels until it fits; if none does, the last (smallest) is used
+  const qualities = [0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1];
+  let compressedBlob: Blob | undefined;
+
+  for (const quality of qualities) {
+    compressedBlob = await canvasToWebp(canvas, quality);
+    if (compressedBlob.size <= targetSizeBytes) break;
+  }
+
+  return compressedBlob!;
 };
 
 /**
