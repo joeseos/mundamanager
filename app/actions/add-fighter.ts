@@ -241,20 +241,28 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
 
     // Equipment grants, e.g. the weapon an Outrider Quad comes with. Resolved before the
     // costs, because the additional cost of a chosen option is paid with the fighter.
-    const grantOptionsByEquipmentId = new Map<string, EquipmentGrantOption[]>();
+    const grantsByEquipmentId = new Map<string, { options: EquipmentGrantOption[]; fixed: boolean }>();
     for (const item of catalog) {
       const grants = item.grants_equipment as EquipmentGrants | null;
       if (!grants?.options?.length) continue;
       const picks = params.selected_grant_equipment_ids?.[item.id];
+      const fixed = grants.selection_type === 'fixed';
       // A choice grant nobody chose from grants nothing
-      if (grants.selection_type !== 'fixed' && !picks?.length) continue;
-      grantOptionsByEquipmentId.set(item.id, chosenGrantOptions(grants, picks));
+      if (!fixed && !picks?.length) continue;
+      grantsByEquipmentId.set(item.id, { options: chosenGrantOptions(grants, picks), fixed });
     }
-    // Each copy of an item brings its own grant, e.g. two Outrider Quads two weapons
-    const copiesById = new Map<string, number>();
-    for (const id of plannedIds) copiesById.set(id, (copiesById.get(id) ?? 0) + 1);
-    const grantsCost = Array.from(grantOptionsByEquipmentId).reduce((sum, [equipmentId, options]) =>
-      sum + (copiesById.get(equipmentId) ?? 0) * options.reduce((optSum, opt) => optSum + opt.additional_cost, 0), 0);
+    // Each copy of an item gets its own grant, e.g. two Outrider Quads two weapons. A choice
+    // is picked, and priced by the modal, for each copy among the type's defaults; a fixed
+    // grant has no pick and comes with every copy.
+    const typeDefaultRowIds = new Set(rowIdByDefaultId.values());
+    const grantFor = (equipmentId: string | null, rowId?: string) => {
+      const grant = equipmentId ? grantsByEquipmentId.get(equipmentId) : undefined;
+      return grant && (grant.fixed || (rowId !== undefined && typeDefaultRowIds.has(rowId))) ? grant.options : [];
+    };
+    const grantsCost = [
+      ...plannedEquipment,
+      ...defaultSkills.flatMap(skill => fixedGrantIds(skill.grants_equipment).map(equipment_id => ({ equipment_id, id: undefined }))),
+    ].reduce((sum, row) => sum + grantFor(row.equipment_id, row.id).reduce((optSum, opt) => optSum + opt.additional_cost, 0), 0);
 
     // Calculate costs
     const baseCost = (isCustomFighter ? null : gangCost?.adjusted_cost) ?? typeRow.cost ?? 0;
@@ -467,10 +475,10 @@ export async function addFighterToGang(params: AddFighterParams): Promise<AddFig
       }
     }
 
-    // Equipment grants resolved above, once for each inserted row of their source
+    // Equipment grants resolved above, for each inserted row that gets one
     for (const source of insertedEquipment) {
-      const options = source.equipment_id ? grantOptionsByEquipmentId.get(source.equipment_id) : undefined;
-      if (!options) continue;
+      const options = grantFor(source.equipment_id, source.id);
+      if (options.length === 0) continue;
       await insertGrantedEquipment(supabase, options, {
         granted_by_equipment_id: source.id,
         fighter_id: fighterId,
