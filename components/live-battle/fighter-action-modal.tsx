@@ -386,7 +386,7 @@ export default function FighterActionModal({
               </ul>
             </div>
           )}
-          {useCompositeMarkers && statusMarkers.length > 0 && (
+          {statusMarkers.length > 0 && (
             <div className="space-y-2 border-t pt-3 text-left">
               <h4 className="text-sm font-medium text-neutral-500">Status</h4>
               <div className="flex flex-wrap gap-2">
