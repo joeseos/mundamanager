@@ -1483,7 +1483,8 @@ export function CustomiseFighters({ className, initialFighters, customEquipment,
                   value=""
                   onChange={(e) => {
                     const value = e.target.value;
-                    if (value && !selectedEquipment.includes(value)) {
+                    // Several copies allowed, e.g. two Fighting Knives
+                    if (value) {
                       setSelectedEquipment([...selectedEquipment, value]);
                     }
                     e.target.value = "";
@@ -1493,7 +1494,7 @@ export function CustomiseFighters({ className, initialFighters, customEquipment,
                 >
                   <option value="">Select equipment to add</option>
                   {equipment
-                    .filter(eq => eq.equipment_category === selectedEquipmentCategory && !selectedEquipment.includes(eq.id))
+                    .filter(eq => eq.equipment_category === selectedEquipmentCategory)
                     .map((eq) => (
                       <option key={eq.id} value={eq.id}>
                         {eq.equipment_name}
