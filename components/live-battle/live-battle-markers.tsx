@@ -45,7 +45,6 @@ import {
   hasJammedCondition,
   hasN26CompositeBattleMarkers,
   hasRadPoisonedCondition,
-  hasSeriouslyInjuredCondition,
   hasSuppressedCondition,
   hasTerrifyingCondition,
 } from '@/types/edition';
@@ -195,8 +194,9 @@ export const LIVE_BATTLE_MARKERS = [
     section: 'status',
     kind: 'boolean',
     colorClass: 'text-red-700',
+    icon: <GiBrokenBone />,
     n26: { shape: BsTriangle, symbol: GiBrokenBone },
-    isAvailable: hasSeriouslyInjuredCondition,
+    isAvailable: () => true,
   },
   {
     key: 'wounds',
@@ -369,7 +369,7 @@ void _assertN26Wounds;
 void _assertN26Conditions;
 
 const N23_SECTION_ORDER = {
-  status: [] as const,
+  status: ['seriously_injured'],
   wounds: ['flesh_wound', 'wounds'],
 } as const;
 

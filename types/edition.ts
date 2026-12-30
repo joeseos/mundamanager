@@ -236,8 +236,6 @@ const EDITION_CAPABILITIES = {
   n26CompositeBattleMarkers:{ n23: false, n26: true  },
   /** Fighters can be suppressed — an N26 status token in a live battle. */
   suppressedCondition:      { n23: false, n26: true  },
-  /** Fighters can be seriously injured — an N26 status token in a live battle. */
-  seriouslyInjuredCondition:{ n23: false, n26: true  },
   /** Fighters can be injured or damaged — an N26 condition token in a live battle. */
   injuredCondition:         { n23: false, n26: true  },
   /** Fighters can be rad-poisoned — an N26 condition token in a live battle. */
@@ -443,9 +441,6 @@ export const hasN26CompositeBattleMarkers = (editionSlug?: string | null): boole
 
 export const hasSuppressedCondition = (editionSlug?: string | null): boolean =>
   can('suppressedCondition', editionSlug);
-
-export const hasSeriouslyInjuredCondition = (editionSlug?: string | null): boolean =>
-  can('seriouslyInjuredCondition', editionSlug);
 
 export const hasInjuredCondition = (editionSlug?: string | null): boolean =>
   can('injuredCondition', editionSlug);
