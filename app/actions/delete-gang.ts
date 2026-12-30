@@ -1,6 +1,6 @@
 'use server';
 
-import { invalidateCampaignGang, invalidateUser, invalidatePermission, invalidateGangCount } from '@/utils/cache-tags';
+import { invalidateCampaignGang, invalidateGang, invalidateUser, invalidatePermission, invalidateGangCount } from '@/utils/cache-tags';
 import { createClient } from '@/utils/supabase/server';
 import { getAuthenticatedUser } from '@/utils/auth';
 import { gangImageFolders, removeStorageFolders } from '@/utils/storage-cleanup';
@@ -54,6 +54,9 @@ export async function deleteGang(gangId: string) {
 
     await removeStorageFolders(gangImageFolders(gangId));
 
+    // The gang's own caches never expire, so the public data API would keep
+    // serving the deleted gang
+    invalidateGang(gangId);
     invalidateUser(gang.user_id);
     invalidatePermission(gang.user_id, gangId);
 

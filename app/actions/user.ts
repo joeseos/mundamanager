@@ -238,6 +238,9 @@ export const deleteAccountAction = async (formData: FormData) => {
       `avatars/${user.id}/`,
     ]);
 
+    // The user's own gangs: their caches never expire, so the public data API
+    // would keep serving them
+    gangs.forEach((gang) => invalidateGang(gang.id));
     invalidateUser(user.id);
     invalidateUserPermissions(user.id);
     friends.forEach((friend) => invalidateUser(friend.id));
