@@ -274,20 +274,20 @@ export function CustomiseEquipment({ className, initialEquipment = [], readOnly 
       key: 'equipment_name',
       label: 'Name',
       align: 'left',
-      width: '45%'
+      width: '35%'
     },
     {
       key: 'equipment_category',
       label: 'Category',
       align: 'left',
-      width: '20%',
+      width: '18%',
       cellClassName: 'text-sm text-muted-foreground'
     },
     {
       key: 'equipment_type',
       label: 'Type',
       align: 'left',
-      width: '10%',
+      width: '15%',
       cellClassName: 'text-sm text-muted-foreground',
       render: (value) => value ? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase() : '-'
     },
@@ -296,14 +296,14 @@ export function CustomiseEquipment({ className, initialEquipment = [], readOnly 
       key: showTradePoints ? 'trade_points' : 'availability',
       label: showTradePoints ? 'TP' : 'AL',
       align: 'right',
-      width: '10%',
+      width: '7%',
       cellClassName: 'text-sm text-muted-foreground'
     },
     {
       key: 'cost',
       label: 'Cost',
       align: 'right',
-      width: '10%',
+      width: '8%',
       cellClassName: 'text-sm text-muted-foreground',
       render: (value) => value ? String(value) : '-'
     },
@@ -311,7 +311,7 @@ export function CustomiseEquipment({ className, initialEquipment = [], readOnly 
       key: 'description',
       label: 'Desc.',
       align: 'left',
-      width: '5%',
+      width: '6%',
       render: (_value, item: CustomEquipment) =>
         item.description?.trim() ? (
           <span
@@ -687,7 +687,7 @@ export function CustomiseEquipment({ className, initialEquipment = [], readOnly 
   return (
     <div className={className}>
       <List<CustomEquipment>
-        actionsClassName="min-w-18"
+        actionsClassName="w-[11%]"
         title="Equipment"
         items={equipment}
         columns={columns}

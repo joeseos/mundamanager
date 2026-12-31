@@ -261,20 +261,20 @@ export function CustomiseSkills({ className, initialSkills = [], readOnly = fals
       key: 'skill_name',
       label: 'Name',
       align: 'left',
-      width: '65%',
+      width: '35%',
     },
     {
       key: 'skill_type_name',
       label: 'Skill Set',
       align: 'left',
-      width: '30%',
+      width: '48%',
       cellClassName: 'text-sm text-muted-foreground',
     },
     {
       key: 'description',
       label: 'Desc.',
       align: 'left',
-      width: '5%',
+      width: '6%',
       render: (_value, item: CustomSkill) =>
         item.description?.trim() ? (
           <span
@@ -525,7 +525,7 @@ export function CustomiseSkills({ className, initialSkills = [], readOnly = fals
   return (
     <div className={className}>
       <List<CustomSkill>
-        actionsClassName="min-w-18"
+        actionsClassName="w-[11%]"
         title="Skills & Skill Sets"
         items={skills}
         columns={columns}

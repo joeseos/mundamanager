@@ -539,13 +539,13 @@ export function CustomiseTradingPosts({
       key: 'custom_trading_post_name',
       label: 'Name',
       align: 'left',
-      width: '95%',
+      width: '83%',
     },
     {
       key: 'description',
       label: 'Desc.',
       align: 'left',
-      width: '5%',
+      width: '6%',
       render: (_value, item: CustomTradingPost) =>
         item.description?.trim() ? (
           <span
@@ -634,7 +634,7 @@ export function CustomiseTradingPosts({
     <TradingPostEditionContext.Provider value={editionSlug}>
     <div className={className}>
       <List
-        actionsClassName="min-w-18"
+        actionsClassName="w-[11%]"
         title="Trading Posts"
         items={tradingPosts}
         columns={columns}

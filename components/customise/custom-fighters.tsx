@@ -508,13 +508,13 @@ export function CustomiseFighters({ className, initialFighters, customEquipment,
       key: 'fighter_type',
       label: 'Name',
       align: 'left',
-      width: '40%'
+      width: '35%'
     },
     {
       key: 'fighter_subtypes',
       label: 'Subtypes',
       align: 'left',
-      width: '20%',
+      width: '18%',
       cellClassName: 'text-sm text-muted-foreground',
       // String(array) joins with "," and no space. Match the view modal.
       render: (value: string[] | null | undefined) =>
@@ -524,20 +524,20 @@ export function CustomiseFighters({ className, initialFighters, customEquipment,
       key: 'gang_type',
       label: 'Gang Type',
       align: 'left',
-      width: '20%',
+      width: '15%',
       cellClassName: 'text-sm text-muted-foreground'
     },
     {
       key: '',
       label: '',
       align: 'right',
-      width: '5%',
+      width: '7%',
     },
     {
       key: 'cost',
       label: 'Cost',
       align: 'right',
-      width: '10%',
+      width: '8%',
       cellClassName: 'text-sm text-muted-foreground',
       render: (value) => value ? `${value}` : '-',
     },
@@ -545,7 +545,7 @@ export function CustomiseFighters({ className, initialFighters, customEquipment,
       key: 'description',
       label: 'Desc.',
       align: 'left',
-      width: '5%',
+      width: '6%',
       render: (_value, item: CustomFighterType) =>
         item.description?.trim() ? (
           <span
@@ -1562,7 +1562,7 @@ export function CustomiseFighters({ className, initialFighters, customEquipment,
   return (
     <div className={className}>
       <List
-        actionsClassName="min-w-18"
+        actionsClassName="w-[11%]"
         title="Fighters"
         items={fighters}
         columns={columns}
