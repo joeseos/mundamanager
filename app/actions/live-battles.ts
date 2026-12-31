@@ -7,12 +7,14 @@ import { createClient, createServiceRoleClient } from '@/utils/supabase/server';
 import { getAuthenticatedUser } from '@/utils/auth';
 
 import { after } from 'next/server';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { getAppDb, withUserWrite } from '@/utils/db/client';
 import { editions, liveBattleFighters, liveBattleParticipants, liveBattles } from '@/utils/db/schema';
 import { updateGang } from '@/app/actions/update-gang';
+import { getGangFightersList } from '@/app/lib/shared/gang-data';
 import {
   applyConditionsUpdate,
+  crewRating,
   hasDualActivation,
   newLiveBattleRecord,
   normalizeLiveBattleRecord,
@@ -20,6 +22,8 @@ import {
   type LiveBattleCondition,
   type LiveBattleInjuryRecord,
   type LiveBattleRecord,
+  type LiveBattleStatus,
+  type StartingRating,
 } from '@/types/live-battle';
 import { LIVE_BATTLE_SCENARIO_PARTS_SELECT } from '@/app/lib/live-battles/get-live-battle-data';
 import { checkCampaignArbitrator } from '@/utils/user-permissions';
@@ -182,7 +186,6 @@ export async function createLiveBattle(params: {
           .select(`
             id,
             user_id,
-            rating,
             ${GANG_EDITION_SELECT}
           `)
           .in('id', params.gang_ids)
@@ -278,7 +281,6 @@ export async function createLiveBattle(params: {
           role: challengeRoles.get(g.id) ?? 'none',
           side_job_id: sideJob?.side_job_id ?? null,
           side_job_name: sideJob?.side_job_name ?? null,
-          gang_rating_snapshot: g.rating ?? 0,
         };
       });
 
@@ -660,59 +662,65 @@ export async function toggleParticipantReady(
   participantId: string
 ): Promise<{ success: boolean; battleStarted?: boolean; error?: string }> {
   try {
-    const supabase = await createClient();
-    const user = await getAuthenticatedUser(supabase);
+    const user = await getAuthenticatedUser(await createClient());
 
     const auth = await verifyLiveBattleParticipant(liveBattleId, user.id, participantId);
     if (!auth.authorized) return { success: false, error: auth.error };
 
-    const { data: liveBattle } = await supabase
-      .from('live_battles')
-      .select('status')
-      .eq('id', liveBattleId)
-      .single();
-    if (!liveBattle || (liveBattle.status !== 'pre_battle' && liveBattle.status !== 'post_battle'))
-      return { success: false, error: 'Can only toggle ready during pre-battle or post-battle' };
+    const outcome = await withUserWrite(user.id, async (tx) => {
+      // Locked so that two players readying at once run one after the other,
+      // and the second one sees the first one's Ready and starts the battle.
+      const [liveBattle] = await tx
+        .select({ status: liveBattles.status })
+        .from(liveBattles)
+        .where(eq(liveBattles.id, liveBattleId))
+        .for('update');
+      if (!liveBattle || (liveBattle.status !== 'pre_battle' && liveBattle.status !== 'post_battle'))
+        return { error: 'Can only toggle ready during pre-battle or post-battle' };
 
-    const { data: myParticipant } = await supabase
-      .from('live_battle_participants')
-      .select('id, ready')
-      .eq('id', participantId)
-      .eq('live_battle_id', liveBattleId)
-      .single();
-    if (!myParticipant) return { success: false, error: 'Participant not found' };
+      const [participant] = await tx
+        .update(liveBattleParticipants)
+        .set({ ready: sql`not coalesce(${liveBattleParticipants.ready}, false)` })
+        .where(and(eq(liveBattleParticipants.id, participantId), eq(liveBattleParticipants.live_battle_id, liveBattleId)))
+        .returning({ ready: liveBattleParticipants.ready });
+      if (!participant) return { error: 'Participant not found' };
+      if (!participant.ready || liveBattle.status !== 'pre_battle') return { battleStarted: false };
 
-    const newReady = !myParticipant.ready;
-    await supabase
-      .from('live_battle_participants')
-      .update({ ready: newReady })
-      .eq('id', myParticipant.id);
+      const participants = await tx.query.liveBattleParticipants.findMany({
+        columns: { id: true, gang_id: true, ready: true },
+        where: eq(liveBattleParticipants.live_battle_id, liveBattleId),
+        with: {
+          gang: { columns: { rating: true } },
+          fighters: {
+            columns: { fighter_id: true, loadout_id: true },
+            with: { fighter: { columns: { credits: true } } },
+          },
+        },
+      });
+      if (participants.length < 2 || !participants.every((p) => p.ready)) return { battleStarted: false };
 
-    let battleStarted = false;
-    if (newReady && liveBattle.status === 'pre_battle') {
-      const { data: allParticipants } = await supabase
-        .from('live_battle_participants')
-        .select('ready')
-        .eq('live_battle_id', liveBattleId);
-
-      const allReady =
-        allParticipants &&
-        allParticipants.length >= 2 &&
-        allParticipants.every((p) => p.ready);
-
-      if (allReady) {
-        const { data: started } = await supabase
-          .from('live_battles')
-          .update({ status: 'active', updated_at: new Date().toISOString() })
-          .eq('id', liveBattleId)
-          .eq('status', 'pre_battle')
-          .select('id');
-        battleStarted = (started?.length ?? 0) > 0;
-      }
-    }
+      // Every gang's ratings are frozen as the battle starts, so reinforcements
+      // and purchases during it don't change them. They go on the live battle row
+      // because a player may not update the other gangs' participant rows.
+      const gangFighterLists = await Promise.all(
+        participants.map((p) => getGangFightersList(p.gang_id, { expandLoadoutsForPrint: true }))
+      );
+      const startingRatings: Record<string, StartingRating> = Object.fromEntries(
+        participants.map((p, i) => [
+          p.id,
+          { crew_rating: crewRating(p.fighters, gangFighterLists[i]), gang_rating: p.gang?.rating ?? 0 },
+        ])
+      );
+      await tx
+        .update(liveBattles)
+        .set({ status: 'active', starting_ratings: startingRatings, updated_at: new Date().toISOString() })
+        .where(eq(liveBattles.id, liveBattleId));
+      return { battleStarted: true };
+    });
+    if ('error' in outcome) return { success: false, error: outcome.error };
 
     invalidateLiveBattle(liveBattleId);
-    return { success: true, battleStarted };
+    return { success: true, battleStarted: outcome.battleStarted };
   } catch (err) {
     console.error('Error toggling ready:', err);
     return { success: false, error: 'Failed to toggle ready' };
@@ -724,39 +732,42 @@ export async function changeLiveBattlePhase(
   direction: 'forward' | 'back'
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const supabase = await createClient();
-    const user = await getAuthenticatedUser(supabase);
+    const user = await getAuthenticatedUser(await createClient());
 
     const auth = await verifyLiveBattleManager(liveBattleId, user.id);
     if (!auth.authorized) return { success: false, error: auth.error };
 
-    const { data: liveBattle } = await supabase
-      .from('live_battles')
-      .select('status')
-      .eq('id', liveBattleId)
-      .single();
-
-    if (!liveBattle) return { success: false, error: 'Live battle not found' };
-
-    const transitions: Record<string, Record<string, string>> = {
+    const transitions: Record<string, Record<string, LiveBattleStatus>> = {
       forward: { active: 'post_battle' },
       back: { active: 'pre_battle', post_battle: 'active' },
     };
-    const targetStatus = transitions[direction]?.[liveBattle.status];
-    if (!targetStatus)
-      return { success: false, error: 'Invalid phase transition' };
 
-    const { error } = await supabase
-      .from('live_battles')
-      .update({ status: targetStatus, updated_at: new Date().toISOString() })
-      .eq('id', liveBattleId);
+    const outcome = await withUserWrite(user.id, async (tx) => {
+      const [liveBattle] = await tx
+        .select({ status: liveBattles.status })
+        .from(liveBattles)
+        .where(eq(liveBattles.id, liveBattleId));
+      if (!liveBattle) return { error: 'Live battle not found' };
 
-    if (error) return { success: false, error: error.message };
+      const targetStatus = transitions[direction]?.[liveBattle.status];
+      if (!targetStatus) return { error: 'Invalid phase transition' };
 
-    await supabase
-      .from('live_battle_participants')
-      .update({ ready: false })
-      .eq('live_battle_id', liveBattleId);
+      await tx
+        .update(liveBattles)
+        .set({
+          status: targetStatus,
+          // Crews can change again in pre-battle, so the ratings are frozen anew at the next start.
+          ...(targetStatus === 'pre_battle' && { starting_ratings: null }),
+          updated_at: new Date().toISOString(),
+        })
+        .where(eq(liveBattles.id, liveBattleId));
+      await tx
+        .update(liveBattleParticipants)
+        .set({ ready: false })
+        .where(eq(liveBattleParticipants.live_battle_id, liveBattleId));
+      return {};
+    });
+    if ('error' in outcome) return { success: false, error: outcome.error };
 
     invalidateLiveBattle(liveBattleId);
     return { success: true };
@@ -832,13 +843,6 @@ export async function addParticipant(params: {
         return { success: false, error: 'Gang is not in this campaign' };
     }
 
-    // Snapshot gang rating
-    const { data: gangData } = await supabase
-      .from('gangs')
-      .select('rating')
-      .eq('id', params.gang_id)
-      .single();
-
     const { error } = await supabase
       .from('live_battle_participants')
       .insert({
@@ -846,7 +850,6 @@ export async function addParticipant(params: {
         user_id: params.user_id,
         gang_id: params.gang_id,
         role: params.role || 'none',
-        gang_rating_snapshot: gangData?.rating ?? 0,
       });
 
     if (error) {

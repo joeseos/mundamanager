@@ -40,7 +40,7 @@ import FighterRow from '@/components/live-battle/fighter-row';
 import FighterCardOverlay from '@/components/live-battle/fighter-card-overlay';
 import { findGangFighter } from '@/components/live-battle/find-gang-fighter';
 import BattleParticipationModal from '@/components/live-battle/battle-participation-modal';
-import { applyConditionsUpdate, hasDualActivation, newLiveBattleRecord, type LiveBattleFull, type LiveBattleParticipant, type LiveBattleFighter, type LiveBattleCondition, type LiveBattleInjuryRecord } from '@/types/live-battle';
+import { applyConditionsUpdate, hasDualActivation, liveBattleRating, newLiveBattleRecord, type LiveBattleFull, type LiveBattleParticipant, type LiveBattleFighter, type LiveBattleCondition, type LiveBattleInjuryRecord } from '@/types/live-battle';
 import { beastSubtypeName, hasCrewRating, hasScenarioTables, hasTradePoints } from '@/types/edition';
 import type { ScenarioTableWithEntries } from '@/types/campaign';
 import { SideJobPicker } from '@/components/side-job-picker';
@@ -84,6 +84,8 @@ interface ParticipantCardProps {
   onSaved?: () => void;
   /** The scenario tables of the live battle's edition, for an N26 gang's Side Job. */
   scenarioTables?: ScenarioTableWithEntries[];
+  /** Extra Gang Tactics this gang takes as the underdog. */
+  underdogTactics?: number;
 }
 
 export default function ParticipantCard({
@@ -98,6 +100,7 @@ export default function ParticipantCard({
   positioning,
   onSaved,
   scenarioTables = [],
+  underdogTactics = 0,
 }: ParticipantCardProps) {
   const [creditsDelta, setCreditsDelta] = useState('');
   const [repDelta, setRepDelta] = useState('');
@@ -266,12 +269,7 @@ export default function ParticipantCard({
   }, [localFighters, positioning]);
 
   const { totalInjuries, totalGlitches } = splitInjuryCounts(localFighters, gangFightersList);
-  const crewRating = localFighters.reduce((sum, f) => {
-    const match = gangFighters.find(
-      (gf) => gf.id === f.fighter_id && gf.loadout_id === (f.loadout_id ?? undefined)
-    ) ?? gangFighters.find((gf) => gf.id === f.fighter_id);
-    return sum + (match?.credits ?? f.fighter?.credits ?? 0);
-  }, 0);
+  const rating = liveBattleRating(liveBattle, { ...participant, fighters: localFighters }, gangFightersList);
 
   const removeMutation = useMutation({
     mutationFn: () => removeParticipant(liveBattle.id, participant.id),
@@ -531,7 +529,7 @@ export default function ParticipantCard({
       <div className="py-2">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2">
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="font-semibold">
                 {participant.gang?.name || 'Unknown Gang'}
               </span>
@@ -551,6 +549,11 @@ export default function ParticipantCard({
                     : 'bg-neutral-100 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400'
                 }`}>
                   {localReady ? 'Ready' : 'Not Ready'}
+                </span>
+              )}
+              {underdogTactics > 0 && (
+                <span className="rounded-full px-2 py-0.5 text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200">
+                  Underdog: +{underdogTactics} Gang {underdogTactics === 1 ? 'Tactic' : 'Tactics'}
                 </span>
               )}
             </div>
@@ -574,9 +577,7 @@ export default function ParticipantCard({
                 )}
               </span>
               <span>
-                {hasCrewRating(liveBattle.edition_slug)
-                  ? `Crew Rating: ${crewRating}`
-                  : `Gang Rating: ${participant.gang?.rating ?? 0}`}
+                {hasCrewRating(liveBattle.edition_slug) ? 'Crew Rating' : 'Gang Rating'}: {rating}
               </span>
               {(() => {
                 // Beasts and Support fighters don't count toward Crew Size.

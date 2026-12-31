@@ -15,7 +15,7 @@ import {
   varchar,
 } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
-import type { LiveBattleParticipant, LiveBattleStatus, LiveBattleRecord } from '@/types/live-battle';
+import type { LiveBattleParticipant, LiveBattleStatus, LiveBattleRecord, StartingRating } from '@/types/live-battle';
 import type { BattleParticipant, BattleStatus, ScenarioTableType } from '@/types/campaign';
 import type { CampaignTradeItemKind, CampaignTradeStatus } from '@/types/campaign-trade';
 import type { TriumphMeasurement } from '@/utils/campaigns/triumph-measurements';
@@ -1076,6 +1076,7 @@ export const liveBattles = pgTable('live_battles', {
   crew_selection_name: text('crew_selection_name'),
   deployment_name: text('deployment_name'),
   objective_name: text('objective_name'),
+  starting_ratings: json('starting_ratings').$type<Record<string, StartingRating>>(),
 });
 
 export const liveBattleParticipants = pgTable('live_battle_participants', {
@@ -1084,7 +1085,6 @@ export const liveBattleParticipants = pgTable('live_battle_participants', {
   user_id: uuid('user_id').notNull(),
   gang_id: uuid('gang_id').notNull(),
   role: text('role').$type<LiveBattleParticipant['role']>().default(sql`'none'::text`).notNull(),
-  gang_rating_snapshot: integer('gang_rating_snapshot'),
   credits_earned: integer('credits_earned').default(0).notNull(),
   reputation_change: integer('reputation_change').default(0).notNull(),
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),

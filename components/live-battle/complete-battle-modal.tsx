@@ -14,8 +14,7 @@ import {
   setLiveBattleWinners,
   completeLiveBattle,
 } from '@/app/actions/live-battles';
-import { liveBattleScenarioLabel, type LiveBattleFull } from '@/types/live-battle';
-import { hasCrewRating } from '@/types/edition';
+import { liveBattleRating, liveBattleScenarioLabel, type LiveBattleFull } from '@/types/live-battle';
 import { splitInjuryCounts } from '@/components/live-battle/participant-card';
 import type { GangFighter } from '@/types/gang';
 import {
@@ -64,7 +63,6 @@ export default function CompleteBattleModal({
   const [cycle, setCycle] = useState(liveBattle.linked_battle?.cycle?.toString() ?? '');
   const [notes, setNotes] = useState(liveBattle.linked_battle?.note ?? '');
   const isReportOverLimit = notes.length > reportCharLimit;
-  const crewRated = hasCrewRating(liveBattle.edition_slug);
   const [submitting, setSubmitting] = useState(false);
 
   const gangNameMap = useMemo(
@@ -198,15 +196,7 @@ export default function CompleteBattleModal({
           <div className="space-y-3">
             {liveBattle.participants.map((p) => {
               const gfList = gangFightersMap[p.gang_id] || [];
-              const rating = !crewRated ? (p.gang?.rating ?? 0) : (p.fighters ?? []).reduce((sum, f) => {
-                const match =
-                  gfList.find(
-                    (gf) =>
-                      gf.id === f.fighter_id &&
-                      gf.active_loadout_id === (f.loadout_id ?? undefined)
-                  ) ?? gfList.find((gf) => gf.id === f.fighter_id);
-                return sum + (match ? (match.loadout_cost ?? match.credits) : (f.fighter?.credits ?? 0));
-              }, 0);
+              const rating = liveBattleRating(liveBattle, p, gfList);
 
               const fighters = p.fighters ?? [];
               // Only confirmed participation XP is added at completion.

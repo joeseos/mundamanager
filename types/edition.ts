@@ -222,6 +222,11 @@ const EDITION_CAPABILITIES = {
   scenarioTables: { n23: false, n26: true },
   /** A battle crew is rated by its selected fighters' value; when false, by the gang's rating. */
   crewRating:               { n23: true,  n26: false },
+  /**
+   * The underdog takes one more Gang Tactic per this many credits of rating
+   * below its opponent. N23 sets this per scenario, so it has none here yet.
+   */
+  underdogGangTacticsStep:  { n23: null,  n26: 200   },
   /** Fighters can catch fire — the Blaze condition token in a live battle. */
   blazeCondition:           { n23: true,  n26: false },
   /** Fighters can be intoxicated — the Intoxicated condition token in a live battle. */
@@ -420,6 +425,9 @@ export const hasScenarioTables = (editionSlug?: string | null): boolean =>
 
 export const hasCrewRating = (editionSlug?: string | null): boolean =>
   can('crewRating', editionSlug);
+
+export const underdogGangTacticsStep = (editionSlug?: string | null): number | null =>
+  answerFor('underdogGangTacticsStep', editionSlug) ?? null;
 
 export const hasBlazeCondition = (editionSlug?: string | null): boolean =>
   can('blazeCondition', editionSlug);

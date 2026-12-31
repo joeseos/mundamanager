@@ -19,10 +19,10 @@ import CompletedLiveBattle from './completed-live-battle';
 import Modal from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
-import { liveBattleScenarioLabel, type LiveBattleFull } from '@/types/live-battle';
+import { liveBattleRating, liveBattleScenarioLabel, type LiveBattleFull } from '@/types/live-battle';
 import type { Scenario, ScenarioTableWithEntries } from '@/types/campaign';
 import type { ScenarioPartEdit } from '@/utils/scenario-parts';
-import { sameEditionForDisplay, hasCrewRating, hasScenarioTables } from '@/types/edition';
+import { sameEditionForDisplay, hasCrewRating, hasScenarioTables, underdogGangTacticsStep } from '@/types/edition';
 import { ScenarioPartsPicker } from '@/components/scenario-parts-picker';
 import type { GangFighter } from '@/types/gang';
 
@@ -167,19 +167,14 @@ export default function ActiveLiveBattle({
   const battleActive = liveBattle.status === 'active';
 
   const crewRated = hasCrewRating(liveBattle.edition_slug);
-  const ratings = liveBattle.participants.map((p) => {
-    if (!crewRated) return p.gang?.rating ?? 0;
-    const gfList = gangFightersMap[p.gang_id] || [];
-    return (p.fighters ?? []).reduce((sum, f) => {
-      const match = gfList.find(
-        (gf) => gf.id === f.fighter_id && gf.active_loadout_id === (f.loadout_id ?? undefined)
-      ) ?? gfList.find((gf) => gf.id === f.fighter_id);
-      return sum + (match ? (match.loadout_cost ?? match.credits) : (f.fighter?.credits ?? 0));
-    }, 0);
-  });
+  const ratings = liveBattle.participants.map((p) => liveBattleRating(liveBattle, p, gangFightersMap[p.gang_id] || []));
   const maxRating = ratings.length > 0 ? Math.max(...ratings) : 0;
   const minRating = ratings.length > 0 ? Math.min(...ratings) : 0;
   const ratingDiff = ratings.length >= 2 ? maxRating - minRating : 0;
+  const tacticsStep = underdogGangTacticsStep(liveBattle.edition_slug);
+  // One more Gang Tactic per full step below the highest-rated gang.
+  const underdogTactics = (rating: number) =>
+    tacticsStep && ratings.length >= 2 ? Math.floor((maxRating - rating) / tacticsStep) : 0;
 
   const userGangInLiveBattle = liveBattle.participants.find((p) => p.user_id === userId);
 
@@ -378,10 +373,11 @@ export default function ActiveLiveBattle({
               </span>
             )}
           </h2>
-          {liveBattle.participants.map((participant) => (
+          {liveBattle.participants.map((participant, i) => (
             <ParticipantCard
               key={participant.id}
               participant={participant}
+              underdogTactics={underdogTactics(ratings[i])}
               liveBattle={liveBattle}
               userId={userId}
               canManage={canManage}
