@@ -253,13 +253,13 @@ export function CustomiseGangTypes({
       key: 'gang_type',
       label: 'Name',
       align: 'left',
-      width: showAlignment ? '60%' : '95%',
+      width: showAlignment ? '35%' : '83%',
     },
     ...(showAlignment ? [{
       key: 'alignment',
       label: 'Alignment',
       align: 'left' as const,
-      width: '35%',
+      width: '48%',
       cellClassName: 'text-sm text-muted-foreground',
       render: (value: any) => value || '-',
     }] : []),
@@ -267,7 +267,7 @@ export function CustomiseGangTypes({
       key: 'description',
       label: 'Desc.',
       align: 'left',
-      width: '5%',
+      width: '6%',
       render: (_value, item: CustomGangType) =>
         item.description?.trim() ? (
           <span
@@ -387,7 +387,7 @@ export function CustomiseGangTypes({
   return (
     <div className={className}>
       <List
-        actionsClassName="min-w-18"
+        actionsClassName="w-[11%]"
         title="Gang Types"
         items={gangTypes}
         columns={columns}
