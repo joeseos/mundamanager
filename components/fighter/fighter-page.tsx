@@ -142,6 +142,7 @@ const transformFighterData = (fighterData: FighterPageData['fighterData'], gangF
       fighter_skill_id: item.fighter_skill_id ?? null,
       granted_by_equipment_id: item.granted_by_equipment_id ?? null,
       granted_by_skill_name: item.granted_by_skill_name,
+      sort_order: item.sort_order,
       beast_cost_breakdown: isBeastEquipment ? {
         base: item.purchase_cost,
         advancements: advancementsBeastCost,
@@ -167,7 +168,8 @@ const transformFighterData = (fighterData: FighterPageData['fighterData'], gangF
     weapon_profiles: item.weapon_profiles,
     is_consumable: item.is_consumable,
     cost_resource_name: item.cost_resource?.name ?? null,
-    cost_resource_amount: item.cost_resource?.amount ?? null
+    cost_resource_amount: item.cost_resource?.amount ?? null,
+    sort_order: item.sort_order
   }));
 
   // Preserve all effects from server, with defaults for required categories
@@ -267,6 +269,15 @@ const transformFighterData = (fighterData: FighterPageData['fighterData'], gangF
   };
 };
 
+// The lists send back a copy taken before their save, so an order dragged meanwhile is kept
+const keepShownOrder = <T extends Equipment>(updated: T[], shown: T[]): T[] => {
+  const shownById = new Map(shown.map(item => [item.fighter_equipment_id, item]));
+  return updated.map(item => {
+    const shownItem = shownById.get(item.fighter_equipment_id);
+    return shownItem ? { ...item, sort_order: shownItem.sort_order } : item;
+  });
+};
+
 export default function FighterPage({
   initialFighterData,
   initialGangFighters,
@@ -329,7 +340,7 @@ export default function FighterPage({
       const costsNothing = cardCostsNothing(prev.fighter);
       return {
         ...prev,
-        equipment: updatedEquipment,
+        equipment: keepShownOrder(updatedEquipment, prev.equipment),
         fighter: prev.fighter ? {
           ...prev.fighter,
           credits: costsNothing ? prev.fighter.credits : newFighterCredits,
@@ -593,7 +604,7 @@ export default function FighterPage({
 
                   return {
                     ...prev,
-                    vehicleEquipment: updatedEquipment,
+                    vehicleEquipment: keepShownOrder(updatedEquipment, prev.vehicleEquipment),
                     fighter: {
                       ...prev.fighter,
                       credits: newFighterCredits,
@@ -603,6 +614,7 @@ export default function FighterPage({
                   };
                 });
               }}
+              onEquipmentReorder={(reorder) => setFighterData(prev => ({ ...prev, vehicleEquipment: reorder(prev.vehicleEquipment) }))}
               equipment={fighterData.vehicleEquipment}
               onAddEquipment={() => handleModalToggle('addVehicleEquipment', true)}
               userPermissions={userPermissions}
@@ -620,6 +632,7 @@ export default function FighterPage({
               gangCredits={fighterData.gang?.credits || 0}
               fighterCredits={fighterData.fighter?.credits || 0}
               onEquipmentUpdate={handleEquipmentUpdate}
+              onEquipmentReorder={(reorder) => setFighterData(prev => ({ ...prev, equipment: reorder(prev.equipment) }))}
               equipment={fighterData.equipment}
               onAddEquipment={() => handleModalToggle('addWeapon', true)}
               userPermissions={userPermissions}

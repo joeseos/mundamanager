@@ -211,6 +211,7 @@ export async function moveEquipmentFromStash(params: MoveFromStashParams): Promi
           fighter_id: params.fighter_id || null,
           vehicle_id: params.vehicle_id || null,
           gang_stash: false,
+          sort_order: null,
           ...(unlinkIds.length > 0 && {
             granted_by_equipment_id: sql`case when ${inArray(fighterEquipment.id, unlinkIds)} then null else ${fighterEquipment.granted_by_equipment_id} end`,
           }),

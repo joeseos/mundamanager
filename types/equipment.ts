@@ -102,6 +102,7 @@ export interface Weapon {
   hardpoint_location?: string;
   hardpoint_arcs?: string[];
   hardpoint_operated_by?: 'crew' | 'passenger';
+  sort_order?: number | null;
 }
 
 export interface Equipment {
@@ -118,6 +119,7 @@ export interface Equipment {
   availability?: string | null;
   equipment_category?: string;
   created_at?: string;
+  sort_order?: number | null; // The player's own order (fighter_equipment.sort_order)
   weapon_profiles?: WeaponProfile[] | null;
   base_weapon_profiles?: WeaponProfile[] | null; // Original profiles before effects applied (for optimistic updates)
   core_equipment?: boolean;

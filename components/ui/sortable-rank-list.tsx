@@ -86,7 +86,7 @@ function SortableRankRow({
 }
 
 // Rows only move up and down, and never leave the list.
-const rankListModifiers = [
+export const rankListModifiers = [
   RestrictToVerticalAxis,
   RestrictToElement.configure({
     element: (operation) => operation.source?.element?.parentElement ?? null,
