@@ -167,14 +167,16 @@ export default function ActiveLiveBattle({
   const battleActive = liveBattle.status === 'active';
 
   const crewRated = hasCrewRating(liveBattle.edition_slug);
-  const ratings = liveBattle.participants.map((p) => liveBattleRating(liveBattle, p, gangFightersMap[p.gang_id] || []));
+  const ratings = liveBattle.participants.map((p) =>
+    liveBattleRating(liveBattle.edition_slug, p, gangFightersMap[p.gang_id] || [])
+  );
   const maxRating = ratings.length > 0 ? Math.max(...ratings) : 0;
   const minRating = ratings.length > 0 ? Math.min(...ratings) : 0;
   const ratingDiff = ratings.length >= 2 ? maxRating - minRating : 0;
   const tacticsStep = underdogGangTacticsStep(liveBattle.edition_slug);
-  // One more Gang Tactic per full step below the highest-rated gang.
+  // Gang Tactics are picked in pre-battle: one more per full step below the highest-rated gang.
   const underdogTactics = (rating: number) =>
-    tacticsStep && ratings.length >= 2 ? Math.floor((maxRating - rating) / tacticsStep) : 0;
+    isPreBattle && tacticsStep && ratings.length >= 2 ? Math.floor((maxRating - rating) / tacticsStep) : 0;
 
   const userGangInLiveBattle = liveBattle.participants.find((p) => p.user_id === userId);
 

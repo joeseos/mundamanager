@@ -53,19 +53,11 @@ export interface LiveBattle {
   round: number;
   campaign_battle_id: string | null;
   claimed_territory: string | null;
-  /** Each participant's ratings when the battle went Active, by participant id. Null before then. */
-  starting_ratings?: Record<string, StartingRating> | null;
   /**
    * Ruleset the live battle is played under, flattened from live_battles.edition_id
    * by the loader. Null means no edition-specific behaviour applies.
    */
   edition_slug?: string | null;
-}
-
-/** A gang's ratings when its live battle started; reinforcements and later purchases don't change them. */
-export interface StartingRating {
-  crew_rating: number;
-  gang_rating: number;
 }
 
 type CrewRow = { fighter_id: string; loadout_id?: string | null; fighter?: { credits?: number | null } | null };
@@ -82,25 +74,22 @@ export function findGangFighter<T extends Pick<GangFighter, 'id' | 'active_loado
 }
 
 /** What a crew costs: each fighter at the cost of the loadout it fights with. */
-export function crewRating(crew: CrewRow[], gangFighters: RatedGangFighter[]): number {
+function crewRating(crew: CrewRow[], gangFighters: RatedGangFighter[]): number {
   return crew.reduce((sum, f) => {
     const match = findGangFighter(gangFighters, f.fighter_id, f.loadout_id);
     return sum + (match ? (match.loadout_cost ?? match.credits) : (f.fighter?.credits ?? 0));
   }, 0);
 }
 
-/**
- * A gang's rating in its live battle (crew value or gang rating, by edition):
- * frozen when the battle started, live while the crews are still being chosen.
- */
+/** A gang's rating in its live battle: its crew's value, or on editions without crew rating its gang rating. */
 export function liveBattleRating(
-  liveBattle: Pick<LiveBattle, 'edition_slug' | 'starting_ratings'>,
-  participant: { id: string; gang?: { rating?: number | null }; fighters?: CrewRow[] },
+  editionSlug: string | null | undefined,
+  participant: { gang?: { rating?: number | null }; fighters?: CrewRow[] },
   gangFighters: RatedGangFighter[]
 ): number {
-  const starting = liveBattle.starting_ratings?.[participant.id];
-  if (!hasCrewRating(liveBattle.edition_slug)) return starting?.gang_rating ?? participant.gang?.rating ?? 0;
-  return starting?.crew_rating ?? crewRating(participant.fighters ?? [], gangFighters);
+  return hasCrewRating(editionSlug)
+    ? crewRating(participant.fighters ?? [], gangFighters)
+    : participant.gang?.rating ?? 0;
 }
 
 /** What a live battle is called: its scenario name, or else its Deployment and Objective on N26, picked or custom. */

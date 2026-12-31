@@ -268,7 +268,7 @@ export default function ParticipantCard({
   }, [localFighters, positioning]);
 
   const { totalInjuries, totalGlitches } = splitInjuryCounts(localFighters, gangFightersList);
-  const rating = liveBattleRating(liveBattle, { ...participant, fighters: localFighters }, gangFightersList);
+  const rating = liveBattleRating(liveBattle.edition_slug, { fighters: localFighters, gang: participant.gang }, gangFightersList);
 
   const removeMutation = useMutation({
     mutationFn: () => removeParticipant(liveBattle.id, participant.id),

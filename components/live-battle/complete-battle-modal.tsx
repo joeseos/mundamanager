@@ -196,7 +196,7 @@ export default function CompleteBattleModal({
           <div className="space-y-3">
             {liveBattle.participants.map((p) => {
               const gfList = gangFightersMap[p.gang_id] || [];
-              const rating = liveBattleRating(liveBattle, p, gfList);
+              const rating = liveBattleRating(liveBattle.edition_slug, p, gfList);
 
               const fighters = p.fighters ?? [];
               // Only confirmed participation XP is added at completion.
