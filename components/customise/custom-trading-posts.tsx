@@ -539,7 +539,7 @@ export function CustomiseTradingPosts({
       key: 'custom_trading_post_name',
       label: 'Name',
       align: 'left',
-      width: '85%',
+      width: '95%',
     },
     {
       key: 'description',
@@ -634,6 +634,7 @@ export function CustomiseTradingPosts({
     <TradingPostEditionContext.Provider value={editionSlug}>
     <div className={className}>
       <List
+        actionsClassName="min-w-18"
         title="Trading Posts"
         items={tradingPosts}
         columns={columns}

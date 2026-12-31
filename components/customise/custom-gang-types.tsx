@@ -253,7 +253,7 @@ export function CustomiseGangTypes({
       key: 'gang_type',
       label: 'Name',
       align: 'left',
-      width: showAlignment ? '50%' : '85%',
+      width: showAlignment ? '60%' : '95%',
     },
     ...(showAlignment ? [{
       key: 'alignment',
@@ -387,6 +387,7 @@ export function CustomiseGangTypes({
   return (
     <div className={className}>
       <List
+        actionsClassName="min-w-18"
         title="Gang Types"
         items={gangTypes}
         columns={columns}

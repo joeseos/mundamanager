@@ -1562,6 +1562,7 @@ export function CustomiseFighters({ className, initialFighters, customEquipment,
   return (
     <div className={className}>
       <List
+        actionsClassName="min-w-18"
         title="Fighters"
         items={fighters}
         columns={columns}

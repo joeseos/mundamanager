@@ -311,7 +311,7 @@ export function CustomiseCollections({
       key: 'resolvedItems',
       label: 'Items',
       align: 'left',
-      width: '55%',
+      width: '60%',
       cellClassName: 'text-sm text-muted-foreground',
       render: (value) => {
         const count = (value as ResolvedCollectionItem[]).length;
@@ -381,6 +381,7 @@ export function CustomiseCollections({
   return (
     <div className={className}>
       <List<CustomCollectionWithItems>
+        actionsClassName="min-w-18"
         title="Asset Collections"
         items={collections}
         columns={columns}
