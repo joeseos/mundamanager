@@ -71,12 +71,20 @@ export interface StartingRating {
 type CrewRow = { fighter_id: string; loadout_id?: string | null; fighter?: { credits?: number | null } | null };
 type RatedGangFighter = Pick<GangFighter, 'id' | 'active_loadout_id' | 'loadout_cost' | 'credits'>;
 
+/** Match a roster entry by fighter id and loadout, falling back to the first row for that fighter. */
+export function findGangFighter<T extends Pick<GangFighter, 'id' | 'active_loadout_id'>>(
+  list: T[],
+  fighterId: string,
+  loadoutId?: string | null
+): T | undefined {
+  return list.find((gf) => gf.id === fighterId && gf.active_loadout_id === (loadoutId ?? undefined))
+    ?? list.find((gf) => gf.id === fighterId);
+}
+
 /** What a crew costs: each fighter at the cost of the loadout it fights with. */
 export function crewRating(crew: CrewRow[], gangFighters: RatedGangFighter[]): number {
   return crew.reduce((sum, f) => {
-    const match =
-      gangFighters.find((gf) => gf.id === f.fighter_id && gf.active_loadout_id === (f.loadout_id ?? undefined)) ??
-      gangFighters.find((gf) => gf.id === f.fighter_id);
+    const match = findGangFighter(gangFighters, f.fighter_id, f.loadout_id);
     return sum + (match ? (match.loadout_cost ?? match.credits) : (f.fighter?.credits ?? 0));
   }, 0);
 }

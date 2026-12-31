@@ -12,6 +12,7 @@ import { getAppDb, withUserWrite } from '@/utils/db/client';
 import { editions, liveBattleFighters, liveBattleParticipants, liveBattles } from '@/utils/db/schema';
 import { updateGang } from '@/app/actions/update-gang';
 import { getGangFightersList } from '@/app/lib/shared/gang-data';
+import type { GangFighter } from '@/types/gang';
 import {
   applyConditionsUpdate,
   crewRating,
@@ -667,6 +668,24 @@ export async function toggleParticipantReady(
     const auth = await verifyLiveBattleParticipant(liveBattleId, user.id, participantId);
     if (!auth.authorized) return { success: false, error: auth.error };
 
+    // A Ready in pre-battle may start the battle, which needs every gang's roster
+    // for its crew value. Loaded before the transaction: a roster read takes a
+    // pooled connection of its own, which must not wait while the row lock is held.
+    const rosters = new Map<string, GangFighter[]>();
+    const beforeToggle = await getAppDb().query.liveBattles.findFirst({
+      columns: { status: true },
+      where: eq(liveBattles.id, liveBattleId),
+      with: { participants: { columns: { id: true, gang_id: true, ready: true } } },
+    });
+    const readying = !beforeToggle?.participants.find((p) => p.id === participantId)?.ready;
+    if (beforeToggle?.status === 'pre_battle' && readying) {
+      await Promise.all(
+        beforeToggle.participants.map(async (p) =>
+          rosters.set(p.gang_id, await getGangFightersList(p.gang_id, { expandLoadoutsForPrint: true }))
+        )
+      );
+    }
+
     const outcome = await withUserWrite(user.id, async (tx) => {
       // Locked so that two players readying at once run one after the other,
       // and the second one sees the first one's Ready and starts the battle.
@@ -702,15 +721,13 @@ export async function toggleParticipantReady(
       // Every gang's ratings are frozen as the battle starts, so reinforcements
       // and purchases during it don't change them. They go on the live battle row
       // because a player may not update the other gangs' participant rows.
-      const gangFighterLists = await Promise.all(
-        participants.map((p) => getGangFightersList(p.gang_id, { expandLoadoutsForPrint: true }))
-      );
-      const startingRatings: Record<string, StartingRating> = Object.fromEntries(
-        participants.map((p, i) => [
-          p.id,
-          { crew_rating: crewRating(p.fighters, gangFighterLists[i]), gang_rating: p.gang?.rating ?? 0 },
-        ])
-      );
+      const startingRatings: Record<string, StartingRating> = {};
+      for (const p of participants) {
+        const roster = rosters.get(p.gang_id);
+        // Throwing rolls the Ready back, so the player can simply press it again.
+        if (!roster) throw new Error(`No roster loaded for gang ${p.gang_id}`);
+        startingRatings[p.id] = { crew_rating: crewRating(p.fighters, roster), gang_rating: p.gang?.rating ?? 0 };
+      }
       await tx
         .update(liveBattles)
         .set({ status: 'active', starting_ratings: startingRatings, updated_at: new Date().toISOString() })
@@ -743,10 +760,12 @@ export async function changeLiveBattlePhase(
     };
 
     const outcome = await withUserWrite(user.id, async (tx) => {
+      // Locked so that two phase changes at once can't both decide from the same status.
       const [liveBattle] = await tx
         .select({ status: liveBattles.status })
         .from(liveBattles)
-        .where(eq(liveBattles.id, liveBattleId));
+        .where(eq(liveBattles.id, liveBattleId))
+        .for('update');
       if (!liveBattle) return { error: 'Live battle not found' };
 
       const targetStatus = transitions[direction]?.[liveBattle.status];
