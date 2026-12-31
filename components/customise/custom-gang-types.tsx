@@ -253,7 +253,7 @@ export function CustomiseGangTypes({
       key: 'gang_type',
       label: 'Name',
       align: 'left',
-      width: '50%',
+      width: showAlignment ? '50%' : '85%',
     },
     ...(showAlignment ? [{
       key: 'alignment',
