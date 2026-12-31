@@ -274,7 +274,7 @@ export function CustomiseEquipment({ className, initialEquipment = [], readOnly 
       key: 'equipment_name',
       label: 'Name',
       align: 'left',
-      width: '35%'
+      width: '45%'
     },
     {
       key: 'equipment_category',
@@ -687,6 +687,7 @@ export function CustomiseEquipment({ className, initialEquipment = [], readOnly 
   return (
     <div className={className}>
       <List<CustomEquipment>
+        actionsClassName="min-w-18"
         title="Equipment"
         items={equipment}
         columns={columns}

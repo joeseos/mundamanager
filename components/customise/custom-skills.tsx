@@ -261,7 +261,7 @@ export function CustomiseSkills({ className, initialSkills = [], readOnly = fals
       key: 'skill_name',
       label: 'Name',
       align: 'left',
-      width: '55%',
+      width: '65%',
     },
     {
       key: 'skill_type_name',
@@ -525,6 +525,7 @@ export function CustomiseSkills({ className, initialSkills = [], readOnly = fals
   return (
     <div className={className}>
       <List<CustomSkill>
+        actionsClassName="min-w-18"
         title="Skills & Skill Sets"
         items={skills}
         columns={columns}

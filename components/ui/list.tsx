@@ -46,6 +46,8 @@ export interface ListProps<T = any> {
   sortBy?: (a: T, b: T) => number;
   headerActions?: React.ReactNode;
   rowClassName?: (item: T) => string;
+  /** Extra classes on the Action header, e.g. a min width so lists stacked on one page line up. */
+  actionsClassName?: string;
 }
 
 export function List<T = any>({
@@ -65,7 +67,8 @@ export function List<T = any>({
   isLoading = false,
   sortBy,
   headerActions,
-  rowClassName
+  rowClassName,
+  actionsClassName
 }: ListProps<T>) {
   // Sort items if sortBy function is provided
   const sortedItems = sortBy ? [...items].sort(sortBy) : items;
@@ -134,7 +137,7 @@ export function List<T = any>({
                     </th>
                   ))}
                   {actions.length > 0 && (
-                    <th className="px-1 py-1 text-right">Action</th>
+                    <th className={cn("px-1 py-1 text-right", actionsClassName)}>Action</th>
                   )}
                 </tr>
               </thead>
