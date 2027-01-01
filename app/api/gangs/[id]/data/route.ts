@@ -7,6 +7,7 @@ import {
 } from "@/app/lib/shared/gang-data";
 import type { GangFighter } from "@/types/gang";
 import { sortFightersByPositioning } from "@/utils/fighter-positioning";
+import { TAGS } from "@/utils/cache-tags";
 import { publicDataOptions, publicDataResponse, transformFighterSummaryForData } from "@/utils/public-data-response";
 
 export const OPTIONS = publicDataOptions;
@@ -18,7 +19,10 @@ export const OPTIONS = publicDataOptions;
 export async function GET(request: Request, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
 
-  return publicDataResponse(request, params.id, 'Gang', async (gangId) => {
+  return publicDataResponse(request, params.id, 'Gang', async (gangId, cacheTag) => {
+    // Hiding the gang busts this tag, so the cached copy turns into a 404 at once
+    cacheTag(TAGS.gang(gangId));
+
     const gang = await getGangCore(gangId);
     if (!gang || gang.hidden) return null;
 

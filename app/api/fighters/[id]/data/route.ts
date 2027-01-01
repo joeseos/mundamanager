@@ -2,6 +2,7 @@ import { getFighterBasic } from "@/app/lib/shared/fighter-data";
 import { getGangCore, getGangFightersList } from "@/app/lib/shared/gang-data";
 import type { GangFighter } from "@/types/gang";
 import { applySpecialRulesModifiers, calculateAdjustedStats, calculateVehicleStats } from "@/utils/effect-modifiers";
+import { TAGS } from "@/utils/cache-tags";
 import { publicDataOptions, publicDataResponse, transformFighterSummaryForData } from "@/utils/public-data-response";
 
 export const OPTIONS = publicDataOptions;
@@ -124,9 +125,12 @@ function transformFighterForData(fighter: GangFighter, gang: { id: string; name:
 export async function GET(request: Request, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
 
-  return publicDataResponse(request, params.id, 'Fighter', async (fighterId) => {
+  return publicDataResponse(request, params.id, 'Fighter', async (fighterId, cacheTag) => {
     const fighterBasic = await getFighterBasic(fighterId);
     if (!fighterBasic?.gang_id) return null;
+
+    // Hiding the gang busts this tag, so the cached copy turns into a 404 at once
+    cacheTag(TAGS.gang(fighterBasic.gang_id));
 
     // The same cache entries the fighter and gang pages read
     const gang = await getGangCore(fighterBasic.gang_id);
