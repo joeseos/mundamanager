@@ -2,7 +2,7 @@ import { createClient } from '@/utils/supabase/server';
 import { redirect, notFound } from 'next/navigation';
 import { getAuthenticatedUser, signInPath } from '@/utils/auth';
 import { getLiveBattleCached } from '@/app/lib/live-battles/get-live-battle-data';
-import { getGangFightersList, getGangPositioning } from '@/app/lib/shared/gang-data';
+import { getGangCore, getGangFightersList, getGangPositioning } from '@/app/lib/shared/gang-data';
 import type { GangFighter } from '@/types/gang';
 import { getCampaignTerritories } from '@/app/lib/campaigns/[id]/get-campaign-data';
 import { getScenariosCached, getScenarioTablesCached } from '@/app/lib/reference-data';
@@ -46,9 +46,10 @@ export async function renderLiveBattlePage(liveBattleId: string, currentPath: st
     new Set(liveBattle.participants.map((p) => p.gang_id))
   );
 
-  const [gangFighterLists, gangPositioningList, scenarios, scenarioTables, campaignTerritories] = await Promise.all([
+  const [gangFighterLists, gangPositioningList, gangCores, scenarios, scenarioTables, campaignTerritories] = await Promise.all([
     Promise.all(uniqueGangIds.map((gId) => getGangFightersList(gId, { expandLoadoutsForPrint: true }))),
     Promise.all(uniqueGangIds.map((gId) => getGangPositioning(gId))),
+    Promise.all(uniqueGangIds.map((gId) => getGangCore(gId))),
     getScenariosCached(),
     getScenarioTablesCached(),
     liveBattle.campaign_id ? getCampaignTerritories(liveBattle.campaign_id) : Promise.resolve([]),
@@ -63,10 +64,17 @@ export async function renderLiveBattlePage(liveBattleId: string, currentPath: st
     gangPositioningMap[gId] = positioning;
   });
 
+  // Gang edits don't clear the live battle cache but do clear getGangCore's, so the
+  // Gang Rating (and the underdog badge built on it) follows the gang page.
+  const ratingByGang = new Map(uniqueGangIds.map((gId, i) => [gId, gangCores[i]?.rating]));
+  const participants = liveBattle.participants.map((p) =>
+    p.gang ? { ...p, gang: { ...p.gang, rating: ratingByGang.get(p.gang_id) ?? p.gang.rating } } : p
+  );
+
   return (
     <div className="space-y-4">
       <ActiveLiveBattle
-        liveBattle={liveBattle}
+        liveBattle={{ ...liveBattle, participants }}
         userId={user.id}
         isArbitrator={isArb}
         scenarios={scenarios || []}
