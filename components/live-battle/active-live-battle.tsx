@@ -22,7 +22,7 @@ import { Combobox } from '@/components/ui/combobox';
 import { liveBattleRating, liveBattleScenarioLabel, type LiveBattleFull } from '@/types/live-battle';
 import type { Scenario, ScenarioTableWithEntries } from '@/types/campaign';
 import type { ScenarioPartEdit } from '@/utils/scenario-parts';
-import { sameEditionForDisplay, hasCrewRating, hasScenarioTables, underdogGangTacticsStep } from '@/types/edition';
+import { sameEditionForDisplay, hasCrewRating, hasScenarioTables } from '@/types/edition';
 import { ScenarioPartsPicker } from '@/components/scenario-parts-picker';
 import type { GangFighter } from '@/types/gang';
 
@@ -173,10 +173,6 @@ export default function ActiveLiveBattle({
   const maxRating = ratings.length > 0 ? Math.max(...ratings) : 0;
   const minRating = ratings.length > 0 ? Math.min(...ratings) : 0;
   const ratingDiff = ratings.length >= 2 ? maxRating - minRating : 0;
-  const tacticsStep = underdogGangTacticsStep(liveBattle.edition_slug);
-  // Gang Tactics are picked in pre-battle: one more per full step below the highest-rated gang.
-  const underdogTactics = (rating: number) =>
-    isPreBattle && tacticsStep && ratings.length >= 2 ? Math.floor((maxRating - rating) / tacticsStep) : 0;
 
   const userGangInLiveBattle = liveBattle.participants.find((p) => p.user_id === userId);
 
@@ -375,11 +371,10 @@ export default function ActiveLiveBattle({
               </span>
             )}
           </h2>
-          {liveBattle.participants.map((participant, i) => (
+          {liveBattle.participants.map((participant) => (
             <ParticipantCard
               key={participant.id}
               participant={participant}
-              underdogTactics={underdogTactics(ratings[i])}
               liveBattle={liveBattle}
               userId={userId}
               canManage={canManage}

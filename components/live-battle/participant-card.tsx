@@ -83,8 +83,6 @@ interface ParticipantCardProps {
   onSaved?: () => void;
   /** The scenario tables of the live battle's edition, for an N26 gang's Side Job. */
   scenarioTables?: ScenarioTableWithEntries[];
-  /** Extra Gang Tactics this gang takes as the underdog. */
-  underdogTactics?: number;
 }
 
 export default function ParticipantCard({
@@ -99,7 +97,6 @@ export default function ParticipantCard({
   positioning,
   onSaved,
   scenarioTables = [],
-  underdogTactics = 0,
 }: ParticipantCardProps) {
   const [creditsDelta, setCreditsDelta] = useState('');
   const [repDelta, setRepDelta] = useState('');
@@ -528,7 +525,7 @@ export default function ParticipantCard({
       <div className="py-2">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <div className="flex items-center gap-2">
               <span className="font-semibold">
                 {participant.gang?.name || 'Unknown Gang'}
               </span>
@@ -550,13 +547,8 @@ export default function ParticipantCard({
                   {localReady ? 'Ready' : 'Not Ready'}
                 </span>
               )}
-              {underdogTactics > 0 && (
-                <span className="rounded-full px-2 py-0.5 text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200">
-                  Underdog: +{underdogTactics} Gang {underdogTactics === 1 ? 'Tactic' : 'Tactics'}
-                </span>
-              )}
             </div>
-            <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-sm text-neutral-500">
+            <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-sm text-neutral-500">
               <span className="flex items-center gap-1">
                 Player:
                 {participant.profile?.username ? (
