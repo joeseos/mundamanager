@@ -62,6 +62,8 @@ export default function ActiveLiveBattle({
     },
     initialData: initialLiveBattle,
     staleTime: Infinity,
+    // Drop the entry on unmount, so coming back uses the page's fresh data (e.g. a gang's new rating).
+    gcTime: 0,
     refetchOnWindowFocus: false,
   });
   const { refresh, suppressRefetch } = useLiveBattleRealtime(liveBattle.id);

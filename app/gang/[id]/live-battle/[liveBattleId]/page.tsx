@@ -64,8 +64,7 @@ export async function renderLiveBattlePage(liveBattleId: string, currentPath: st
     gangPositioningMap[gId] = positioning;
   });
 
-  // Gang edits don't clear the live battle cache but do clear getGangCore's, so the
-  // Gang Rating (and the underdog badge built on it) follows the gang page.
+  // Gang edits don't clear the live battle cache but do clear getGangCore's, so take the Gang Rating from there.
   const ratingByGang = new Map(uniqueGangIds.map((gId, i) => [gId, gangCores[i]?.rating]));
   const participants = liveBattle.participants.map((p) =>
     p.gang ? { ...p, gang: { ...p.gang, rating: ratingByGang.get(p.gang_id) ?? p.gang.rating } } : p

@@ -852,16 +852,13 @@ export default function ParticipantCard({
                   </tr>
                 ) : (
                   sortedLocalFighters.map((f) => {
-                    const match = gangFighters.find(
-                      (gf) => gf.id === f.fighter_id && gf.loadout_id === (f.loadout_id ?? undefined)
-                    ) ?? gangFighters.find((gf) => gf.id === f.fighter_id);
                     const fullMatch = findGangFighter(displayGangFightersList, f.fighter_id, f.loadout_id);
-                    const rawName = match?.fighter_name ?? f.fighter?.fighter_name ?? 'Unknown Fighter';
+                    const rawName = fullMatch?.fighter_name ?? f.fighter?.fighter_name ?? 'Unknown Fighter';
                     const isAssociatedExoticBeast =
                       fullMatch?.fighter_subtypes?.some(c => c.toLowerCase() === 'exotic beast' || c.toLowerCase() === 'exotic beast specialist' || c.toLowerCase() === 'pet') &&
                       Boolean(fullMatch?.owner_id);
                     const name = isAssociatedExoticBeast ? `— ${rawName}` : rawName;
-                    const cost = match?.credits ?? f.fighter?.credits ?? undefined;
+                    const cost = fullMatch ? (fullMatch.loadout_cost ?? fullMatch.credits) : (f.fighter?.credits ?? undefined);
                     const xp = f.live_battle_record?.xp_earned ?? 0;
                     const injuryCount = f.live_battle_record?.injuries?.length ?? 0;
                     return (
@@ -869,7 +866,7 @@ export default function ParticipantCard({
                         key={f.id}
                         fighter={f}
                         name={name}
-                        loadoutName={match?.loadout_name}
+                        loadoutName={fullMatch?.active_loadout_name}
                         cost={cost}
                         xp={xp}
                         // null until confirmed: the stored default doesn't count yet.
