@@ -18,6 +18,7 @@ import {
   type PortraitFormState,
 } from '@/components/admin/admin-portrait-form';
 import { NameListInput } from '@/components/admin/name-list-input';
+import { isDiceAmount } from '@/utils/dice';
 
 enum OperationType {
   POST = 'POST',
@@ -167,6 +168,7 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
   const [relatedTradingPostIds, setRelatedTradingPostIds] = useState<string[]>([]);
   const [campaignTypeResources, setCampaignTypeResources] = useState<string[]>([]);
   const [campaignTypePhases, setCampaignTypePhases] = useState<string[]>([]);
+  const [campaignTypeSideJobRewards, setCampaignTypeSideJobRewards] = useState<NonNullable<CampaignType['side_job_rewards']>>([]);
   const [showAddTerritoryModal, setShowAddTerritoryModal] = useState(false);
   const [showAddTriumphModal, setShowAddTriumphModal] = useState(false);
   const [showAddTradingPostModal, setShowAddTradingPostModal] = useState(false);
@@ -201,6 +203,7 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
     setRelatedTradingPostIds([]);
     setCampaignTypeResources([]);
     setCampaignTypePhases([]);
+    setCampaignTypeSideJobRewards([]);
 
     setSelectedTerritoryId('');
     setTerritoryName('');
@@ -270,6 +273,7 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
       setRelatedTradingPostIds(selected.trading_posts || []);
       setCampaignTypeResources(selected.campaign_type_resources?.map(r => r.resource_name) ?? []);
       setCampaignTypePhases(selected.phases ?? []);
+      setCampaignTypeSideJobRewards(selected.side_job_rewards ?? []);
     }
   };
 
@@ -283,11 +287,23 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
     setRelatedTradingPostIds([]);
     setCampaignTypeResources([]);
     setCampaignTypePhases([]);
+    setCampaignTypeSideJobRewards([]);
   };
 
   const handleSubmitCampaignType = async (operation: OperationType) => {
     if ((operation === OperationType.POST || operation === OperationType.UPDATE) && !campaignTypeName.trim()) {
       toast.error("Campaign type name is required");
+      return;
+    }
+
+    // Only the phases and resources the type still has, and the fields filled in.
+    const sideJobRewards = campaignTypeSideJobRewards.filter((reward) =>
+      reward.amount.trim() &&
+      campaignTypePhases.includes(reward.phase) &&
+      (reward.resource_name === null || campaignTypeResources.includes(reward.resource_name))
+    );
+    if (sideJobRewards.some((reward) => !isDiceAmount(reward.amount.trim().toUpperCase().replace(/X/g, 'x')))) {
+      toast.error("Side Job rewards must be a number or dice, such as 20, D3 or D3x10");
       return;
     }
 
@@ -306,7 +322,8 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
             trading_posts: relatedTradingPostIds.length > 0 ? relatedTradingPostIds : null,
             edition_id: editionId || null,
             resources: campaignTypeResources,
-            phases: campaignTypePhases
+            phases: campaignTypePhases,
+            side_job_rewards: sideJobRewards
           });
           break;
         case OperationType.UPDATE:
@@ -318,7 +335,8 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
             trading_posts: relatedTradingPostIds.length > 0 ? relatedTradingPostIds : null,
             edition_id: editionId || null,
             resources: campaignTypeResources,
-            phases: campaignTypePhases
+            phases: campaignTypePhases,
+            side_job_rewards: sideJobRewards
           });
           break;
         default:
@@ -950,6 +968,51 @@ export function AdminCampaignManagementModal({ onClose }: AdminCampaignManagemen
                       names={campaignTypePhases}
                       onChange={setCampaignTypePhases}
                     />
+                    {campaignTypePhases.length > 0 && (
+                      <div>
+                        <label className="block text-sm font-medium text-muted-foreground mb-1">
+                          Side Job Rewards
+                        </label>
+                        <p className="text-xs text-muted-foreground mb-2">
+                          What a completed Side Job pays in each phase, such as D3x10. Leave blank for none.
+                        </p>
+                        <div className="overflow-x-auto">
+                          <table className="text-sm">
+                            <thead>
+                              <tr>
+                                <th className="pr-2 pb-1 text-left font-medium">Phase</th>
+                                {[null, ...campaignTypeResources].map((resourceName) => (
+                                  <th key={resourceName ?? ''} className="px-1 pb-1 text-left font-medium">
+                                    {resourceName ?? 'Credits'}
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {campaignTypePhases.map((phase) => (
+                                <tr key={phase}>
+                                  <td className="pr-2 py-1 whitespace-nowrap">{phase}</td>
+                                  {[null, ...campaignTypeResources].map((resourceName) => (
+                                    <td key={resourceName ?? ''} className="px-1 py-1">
+                                      <Input
+                                        type="text"
+                                        value={campaignTypeSideJobRewards.find((reward) => reward.phase === phase && reward.resource_name === resourceName)?.amount ?? ''}
+                                        onChange={(e) => setCampaignTypeSideJobRewards((cur) => [
+                                          ...cur.filter((reward) => !(reward.phase === phase && reward.resource_name === resourceName)),
+                                          { phase, resource_name: resourceName, amount: e.target.value },
+                                        ])}
+                                        placeholder="-"
+                                        className="w-24"
+                                      />
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
                   </>
                 )}
 

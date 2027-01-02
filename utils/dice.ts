@@ -71,6 +71,21 @@ export function rollNd6Outcome(count: number): RollOutcome {
   return { total, dice };
 }
 
+/** An amount in dice notation: '10', 'D3', '2D6', 'D3+1', 'D3x10' (D3 times 10). The database checks the same pattern. */
+const DICE_AMOUNT = /^(?:([0-9]+)|([0-9]*)D([0-9]+)(?:\+([0-9]+))?)(?:x([0-9]+))?$/;
+
+export const isDiceAmount = (amount: string): boolean => DICE_AMOUNT.test(amount);
+
+/** Roll an amount in dice notation; `dice` is empty for a fixed amount. Null when it is not dice notation. */
+export function rollDiceAmount(amount: string): RollOutcome | null {
+  const match = DICE_AMOUNT.exec(amount);
+  if (!match) return null;
+  const [, fixed, count, sides, plus, times] = match;
+  const dice = fixed ? [] : Array.from({ length: Number(count || 1) }, () => roll(Number(sides)));
+  const base = fixed ? Number(fixed) : dice.reduce((sum, d) => sum + d, Number(plus ?? 0));
+  return { total: base * Number(times ?? 1), dice };
+}
+
 /** D66: `total` is tens×10+ones; `dice` is [tens, ones], e.g. 52 → [5, 2]. */
 export function rollD66Outcome(): RollOutcome {
   const tens = rollD6();

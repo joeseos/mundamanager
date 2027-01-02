@@ -20,7 +20,7 @@ import Modal from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { liveBattleScenarioLabel, type LiveBattleFull } from '@/types/live-battle';
-import type { Scenario, ScenarioTableWithEntries } from '@/types/campaign';
+import type { Scenario, ScenarioTableWithEntries, SideJobReward } from '@/types/campaign';
 import type { ScenarioPartEdit } from '@/utils/scenario-parts';
 import { sameEditionForDisplay, hasCrewRating, hasScenarioTables } from '@/types/edition';
 import { ScenarioPartsPicker } from '@/components/scenario-parts-picker';
@@ -39,6 +39,8 @@ interface ActiveLiveBattleProps {
   territories?: { id: string; name: string; controlled_by?: string; default_gang_territory?: boolean }[];
   /** The scenario tables of the live battle's edition: an N26 battle is made from them. */
   scenarioTables?: ScenarioTableWithEntries[];
+  /** N26: what a completed Side Job pays in the campaign's current phase. */
+  sideJobRewards?: SideJobReward[];
 }
 
 export default function ActiveLiveBattle({
@@ -50,6 +52,7 @@ export default function ActiveLiveBattle({
   gangPositioningMap,
   territories = [],
   scenarioTables = [],
+  sideJobRewards = [],
 }: ActiveLiveBattleProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -391,6 +394,7 @@ export default function ActiveLiveBattle({
               gangFightersList={gangFightersMap[participant.gang_id] || []}
               positioning={gangPositioningMap[participant.gang_id]}
               scenarioTables={scenarioTables}
+              sideJobRewards={sideJobRewards}
               onSaved={refresh}
             />
           ))}

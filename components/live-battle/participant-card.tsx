@@ -14,7 +14,7 @@ import Link from 'next/link';
 import { PatreonSupporterIcon } from '@/components/ui/patreon-supporter-icon';
 import { LuTrash2 } from 'react-icons/lu';
 import Modal from '@/components/ui/modal';
-import { rollNd6Outcome } from '@/utils/dice';
+import { formatRollOutcomeLine, rollDiceAmount, rollNd6Outcome } from '@/utils/dice';
 import type { CampaignGangWithFighters } from '@/types/fighter-ooa-record';
 import {
   removeParticipant,
@@ -42,7 +42,7 @@ import { findGangFighter } from '@/components/live-battle/find-gang-fighter';
 import BattleParticipationModal from '@/components/live-battle/battle-participation-modal';
 import { applyConditionsUpdate, hasDualActivation, newLiveBattleRecord, type LiveBattleFull, type LiveBattleParticipant, type LiveBattleFighter, type LiveBattleCondition, type LiveBattleInjuryRecord } from '@/types/live-battle';
 import { beastSubtypeName, hasCrewRating, hasScenarioTables, hasTradePoints } from '@/types/edition';
-import type { ScenarioTableWithEntries } from '@/types/campaign';
+import type { ScenarioTableWithEntries, SideJobReward } from '@/types/campaign';
 import { SideJobPicker } from '@/components/side-job-picker';
 
 const CrewSelectionModal = dynamic(() => import('@/components/live-battle/crew-selection-modal'), { ssr: false });
@@ -84,6 +84,8 @@ interface ParticipantCardProps {
   onSaved?: () => void;
   /** The scenario tables of the live battle's edition, for an N26 gang's Side Job. */
   scenarioTables?: ScenarioTableWithEntries[];
+  /** N26: what a completed Side Job pays in the campaign's current phase. */
+  sideJobRewards?: SideJobReward[];
 }
 
 export default function ParticipantCard({
@@ -98,6 +100,7 @@ export default function ParticipantCard({
   positioning,
   onSaved,
   scenarioTables = [],
+  sideJobRewards = [],
 }: ParticipantCardProps) {
   const [creditsDelta, setCreditsDelta] = useState('');
   const [repDelta, setRepDelta] = useState('');
@@ -126,6 +129,7 @@ export default function ParticipantCard({
   const [showRemoveModal, setShowRemoveModal] = useState(false);
   const [tradingPostRoll, setTradingPostRoll] = useState<{ dice: number[]; total: number; modifier: number; grandTotal: number } | null>(null);
   const [tradingPostModifier, setTradingPostModifier] = useState('');
+  const [sideJobRewardRoll, setSideJobRewardRoll] = useState<string | null>(null);
   const [localRole, setLocalRole] = useState<'attacker' | 'defender' | 'none'>(participant.role);
   const savedSideJob = {
     id: participant.side_job_id ?? '',
@@ -332,6 +336,29 @@ export default function ParticipantCard({
   });
 
   const campaignGangId = liveBattle.campaign_gang_ids?.[participant.gang_id];
+
+  // A resource reward is paid through the resource's own field, so only one this gang has.
+  const payableSideJobRewards = sideJobRewards.filter((reward) =>
+    !reward.campaign_type_resource_id ||
+    (!!campaignGangId && !!liveBattle.campaign_resources?.some((res) => !res.is_custom && res.id === reward.campaign_type_resource_id))
+  );
+
+  // Fills the credits and resource fields with the rolled reward, for the player to save.
+  const rollSideJobReward = () => {
+    const lines = payableSideJobRewards.map((reward) => {
+      const result = rollDiceAmount(reward.amount);
+      if (!result) return `${reward.amount} ${reward.resource_name ?? 'credits'}`;
+      const value = String(result.total);
+      if (reward.campaign_type_resource_id) {
+        setResourceDeltas((cur) => ({ ...cur, [reward.campaign_type_resource_id!]: value }));
+      } else {
+        setCreditsDelta(value);
+      }
+      const label = `${result.total} ${reward.resource_name ?? 'credits'}`;
+      return result.dice.length > 0 ? formatRollOutcomeLine(result.dice.reduce((sum, d) => sum + d, 0), result.dice, label) : label;
+    });
+    setSideJobRewardRoll(lines.join(', '));
+  };
 
   const resourceOutcomeMutation = useMutation({
     mutationFn: (params: { resource_id: string; resource_name: string; is_custom: boolean; deltaStr: string }) => {
@@ -1010,6 +1037,19 @@ export default function ParticipantCard({
                       className="w-20 rounded-sm border border-neutral-300 px-2 py-2 text-base md:text-sm dark:border-neutral-600 dark:bg-neutral-800 shrink-0"
                     />
                   </div>
+                </div>
+              )}
+              {localSideJob.completed && payableSideJobRewards.length > 0 && (
+                <div className="col-span-full">
+                  <div className="flex items-baseline gap-2 mb-1 flex-wrap">
+                    <span className="text-sm text-neutral-500">Side Job Reward</span>
+                    <span className="text-xs text-muted-foreground">
+                      {sideJobRewardRoll ?? payableSideJobRewards.map((reward) => `${reward.amount} ${reward.resource_name ?? 'credits'}`).join(', ')}
+                    </span>
+                  </div>
+                  <Button size="sm" onClick={rollSideJobReward}>
+                    Roll
+                  </Button>
                 </div>
               )}
               <div>

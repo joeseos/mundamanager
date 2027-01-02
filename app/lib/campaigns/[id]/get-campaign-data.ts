@@ -1,10 +1,10 @@
 import { TAGS } from '@/utils/cache-tags';
 import { unstable_cache } from 'next/cache';
 import { cache } from 'react';
-import { and, count, eq, isNotNull } from 'drizzle-orm';
+import { and, count, eq, isNotNull, sql } from 'drizzle-orm';
 
 import { getAppDb } from '@/utils/db/client';
-import { campaignTerritories } from '@/utils/db/schema';
+import { campaigns, campaignTerritories, campaignTypeResources, campaignTypeSideJobRewards } from '@/utils/db/schema';
 import type { CampaignAllegiance } from '@/utils/campaigns/allegiances';
 import { getWinnerIds, getClaimerGangId, parseParticipants } from '@/utils/battle-winners';
 import type { CampaignResource } from '@/utils/campaigns/resources';
@@ -16,7 +16,7 @@ import { groupBy } from '@/utils/gang-assembly';
 import { joinedParentGangTypeName } from '@/utils/gang-type-label';
 import { isUuid } from '@/utils/uuid';
 import { campaignPortraitPublicUrl } from '@/utils/campaign-image';
-import { isPlayedBattle, scenarioLabel, type Battle, type BattleParticipant, type CampaignMapBundle, type CampaignRole, type Member, type Territory } from '@/types/campaign';
+import { isPlayedBattle, scenarioLabel, type Battle, type SideJobReward, type BattleParticipant, type CampaignMapBundle, type CampaignRole, type Member, type Territory } from '@/types/campaign';
 import type { CampaignTrade, CampaignTradeItem, CampaignTradeItemKind, CampaignTradeStatus } from '@/types/campaign-trade';
 import { getUserGangs, type Gang } from '@/app/lib/get-user-gangs';
 import { sameEditionForDisplay } from '@/types/edition';
@@ -753,6 +753,37 @@ export async function getCampaignResources(campaignId: string) {
     [`campaign-resources-v2-${campaignId}`],
     {
       tags: [TAGS.campaignResources(campaignId)],
+      revalidate: false
+    }
+  )();
+}
+
+/**
+ * N26: what a completed Side Job pays in this campaign's current phase, as its
+ * campaign type sets it. Empty when the campaign has no phase set or the phase
+ * pays nothing. The phase is free text, so it is matched without case.
+ */
+export async function getCampaignSideJobRewards(campaignId: string): Promise<SideJobReward[]> {
+  return unstable_cache(
+    () =>
+      getAppDb()
+        .select({
+          campaign_type_resource_id: campaignTypeSideJobRewards.campaign_type_resource_id,
+          resource_name: campaignTypeResources.resource_name,
+          amount: campaignTypeSideJobRewards.amount,
+        })
+        .from(campaignTypeSideJobRewards)
+        .innerJoin(campaigns, and(
+          eq(campaigns.campaign_type_id, campaignTypeSideJobRewards.campaign_type_id),
+          eq(sql`lower(${campaigns.current_phase})`, sql`lower(${campaignTypeSideJobRewards.phase})`)
+        ))
+        .leftJoin(campaignTypeResources, eq(campaignTypeResources.id, campaignTypeSideJobRewards.campaign_type_resource_id))
+        .where(eq(campaigns.id, campaignId))
+        .orderBy(sql`${campaignTypeResources.resource_name} NULLS FIRST`),
+    [`campaign-side-job-rewards-${campaignId}`],
+    {
+      // The phase is campaign core data; the rewards are set in the campaign type admin.
+      tags: [TAGS.campaignCore(campaignId), TAGS.campaignTypes()],
       revalidate: false
     }
   )();

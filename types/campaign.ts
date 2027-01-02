@@ -467,6 +467,15 @@ export interface CampaignTypeResource {
 
 export const CAMPAIGN_PHASE_MAX_LENGTH = 50;
 
+/** N26: one thing a completed Side Job pays in a campaign phase. */
+export interface SideJobReward {
+  /** Null pays credits. */
+  campaign_type_resource_id: string | null;
+  resource_name: string | null;
+  /** Dice notation, such as 'D3x10'. */
+  amount: string;
+}
+
 export interface CampaignType {
   id: string;
   campaign_type_name: string | null;
@@ -478,4 +487,6 @@ export interface CampaignType {
   edition_id?: string | null;
   edition_slug?: string | null;
   campaign_type_resources?: CampaignTypeResource[];
+  /** Admin editor only: the resource by name, null for credits. */
+  side_job_rewards?: { phase: string; resource_name: string | null; amount: string }[];
 }

@@ -4,10 +4,11 @@ import { getAuthenticatedUser, signInPath } from '@/utils/auth';
 import { getLiveBattleCached } from '@/app/lib/live-battles/get-live-battle-data';
 import { getGangFightersList, getGangPositioning } from '@/app/lib/shared/gang-data';
 import type { GangFighter } from '@/types/gang';
-import { getCampaignTerritories } from '@/app/lib/campaigns/[id]/get-campaign-data';
+import { getCampaignSideJobRewards, getCampaignTerritories } from '@/app/lib/campaigns/[id]/get-campaign-data';
 import { getScenariosCached, getScenarioTablesCached } from '@/app/lib/reference-data';
 import { checkCampaignArbitrator } from '@/utils/user-permissions';
 import { sortFightersByPositioning } from '@/utils/fighter-positioning';
+import { hasScenarioTables } from '@/types/edition';
 import ActiveLiveBattle from '@/components/live-battle/active-live-battle';
 import CompletedLiveBattle from '@/components/live-battle/completed-live-battle';
 
@@ -46,12 +47,13 @@ export async function renderLiveBattlePage(liveBattleId: string, currentPath: st
     new Set(liveBattle.participants.map((p) => p.gang_id))
   );
 
-  const [gangFighterLists, gangPositioningList, scenarios, scenarioTables, campaignTerritories] = await Promise.all([
+  const [gangFighterLists, gangPositioningList, scenarios, scenarioTables, campaignTerritories, sideJobRewards] = await Promise.all([
     Promise.all(uniqueGangIds.map((gId) => getGangFightersList(gId, { expandLoadoutsForPrint: true }))),
     Promise.all(uniqueGangIds.map((gId) => getGangPositioning(gId))),
     getScenariosCached(),
     getScenarioTablesCached(),
     liveBattle.campaign_id ? getCampaignTerritories(liveBattle.campaign_id) : Promise.resolve([]),
+    liveBattle.campaign_id && hasScenarioTables(liveBattle.edition_slug) ? getCampaignSideJobRewards(liveBattle.campaign_id) : Promise.resolve([]),
   ]);
 
   const gangFightersMap: Record<string, GangFighter[]> = {};
@@ -71,6 +73,7 @@ export async function renderLiveBattlePage(liveBattleId: string, currentPath: st
         isArbitrator={isArb}
         scenarios={scenarios || []}
         scenarioTables={scenarioTables.filter((table) => table.edition_slug === liveBattle.edition_slug)}
+        sideJobRewards={sideJobRewards}
         gangFightersMap={gangFightersMap}
         gangPositioningMap={gangPositioningMap}
         territories={(campaignTerritories || []).map((t: any) => ({

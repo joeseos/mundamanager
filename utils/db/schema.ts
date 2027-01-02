@@ -935,6 +935,16 @@ export const campaignTypeResources = pgTable('campaign_type_resources', {
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
 });
 
+export const campaignTypeSideJobRewards = pgTable('campaign_type_side_job_rewards', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
+  campaign_type_id: uuid('campaign_type_id').notNull(),
+  phase: text('phase').notNull(),
+  campaign_type_resource_id: uuid('campaign_type_resource_id'),
+  amount: text('amount').notNull(),
+});
+
 export const campaignResources = pgTable('campaign_resources', {
   id: uuid('id').defaultRandom().primaryKey(),
   campaign_id: uuid('campaign_id').notNull(),
@@ -1465,6 +1475,7 @@ export const campaignsRelations = relations(campaigns, ({ one, many }) => ({
 export const campaignTypesRelations = relations(campaignTypes, ({ one, many }) => ({
   campaign_type_resources: many(campaignTypeResources),
   campaign_type_allegiances: many(campaignTypeAllegiances),
+  side_job_rewards: many(campaignTypeSideJobRewards),
   editions: one(editions, {
     fields: [campaignTypes.edition_id],
     references: [editions.id],
@@ -1497,6 +1508,17 @@ export const campaignTypeResourcesRelations = relations(campaignTypeResources, (
   campaign_type: one(campaignTypes, {
     fields: [campaignTypeResources.campaign_type_id],
     references: [campaignTypes.id],
+  }),
+}));
+
+export const campaignTypeSideJobRewardsRelations = relations(campaignTypeSideJobRewards, ({ one }) => ({
+  campaign_type: one(campaignTypes, {
+    fields: [campaignTypeSideJobRewards.campaign_type_id],
+    references: [campaignTypes.id],
+  }),
+  resource: one(campaignTypeResources, {
+    fields: [campaignTypeSideJobRewards.campaign_type_resource_id],
+    references: [campaignTypeResources.id],
   }),
 }));
 
