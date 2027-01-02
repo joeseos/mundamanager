@@ -38,9 +38,8 @@ import { createGangLog } from '@/app/actions/logs/gang-logs';
 import { editFighterStatus } from '@/app/actions/edit-fighter';
 import FighterRow from '@/components/live-battle/fighter-row';
 import FighterCardOverlay from '@/components/live-battle/fighter-card-overlay';
-import { findGangFighter } from '@/components/live-battle/find-gang-fighter';
 import BattleParticipationModal from '@/components/live-battle/battle-participation-modal';
-import { applyConditionsUpdate, hasDualActivation, newLiveBattleRecord, type LiveBattleFull, type LiveBattleParticipant, type LiveBattleFighter, type LiveBattleCondition, type LiveBattleInjuryRecord } from '@/types/live-battle';
+import { applyConditionsUpdate, findGangFighter, hasDualActivation, liveBattleRating, newLiveBattleRecord, type LiveBattleFull, type LiveBattleParticipant, type LiveBattleFighter, type LiveBattleCondition, type LiveBattleInjuryRecord } from '@/types/live-battle';
 import { beastSubtypeName, hasCrewRating, hasScenarioTables, hasTradePoints } from '@/types/edition';
 import type { ScenarioTableWithEntries } from '@/types/campaign';
 import { SideJobPicker } from '@/components/side-job-picker';
@@ -266,12 +265,7 @@ export default function ParticipantCard({
   }, [localFighters, positioning]);
 
   const { totalInjuries, totalGlitches } = splitInjuryCounts(localFighters, gangFightersList);
-  const crewRating = localFighters.reduce((sum, f) => {
-    const match = gangFighters.find(
-      (gf) => gf.id === f.fighter_id && gf.loadout_id === (f.loadout_id ?? undefined)
-    ) ?? gangFighters.find((gf) => gf.id === f.fighter_id);
-    return sum + (match?.credits ?? f.fighter?.credits ?? 0);
-  }, 0);
+  const rating = liveBattleRating(liveBattle.edition_slug, { fighters: localFighters, gang: participant.gang }, gangFightersList);
 
   const removeMutation = useMutation({
     mutationFn: () => removeParticipant(liveBattle.id, participant.id),
@@ -574,9 +568,7 @@ export default function ParticipantCard({
                 )}
               </span>
               <span>
-                {hasCrewRating(liveBattle.edition_slug)
-                  ? `Crew Rating: ${crewRating}`
-                  : `Gang Rating: ${participant.gang?.rating ?? 0}`}
+                {hasCrewRating(liveBattle.edition_slug) ? 'Crew Rating' : 'Gang Rating'}: {rating}
               </span>
               {(() => {
                 // Beasts and Support fighters don't count toward Crew Size.
@@ -860,16 +852,13 @@ export default function ParticipantCard({
                   </tr>
                 ) : (
                   sortedLocalFighters.map((f) => {
-                    const match = gangFighters.find(
-                      (gf) => gf.id === f.fighter_id && gf.loadout_id === (f.loadout_id ?? undefined)
-                    ) ?? gangFighters.find((gf) => gf.id === f.fighter_id);
                     const fullMatch = findGangFighter(displayGangFightersList, f.fighter_id, f.loadout_id);
-                    const rawName = match?.fighter_name ?? f.fighter?.fighter_name ?? 'Unknown Fighter';
+                    const rawName = fullMatch?.fighter_name ?? f.fighter?.fighter_name ?? 'Unknown Fighter';
                     const isAssociatedExoticBeast =
                       fullMatch?.fighter_subtypes?.some(c => c.toLowerCase() === 'exotic beast' || c.toLowerCase() === 'exotic beast specialist' || c.toLowerCase() === 'pet') &&
                       Boolean(fullMatch?.owner_id);
                     const name = isAssociatedExoticBeast ? `— ${rawName}` : rawName;
-                    const cost = match?.credits ?? f.fighter?.credits ?? undefined;
+                    const cost = fullMatch ? (fullMatch.loadout_cost ?? fullMatch.credits) : (f.fighter?.credits ?? undefined);
                     const xp = f.live_battle_record?.xp_earned ?? 0;
                     const injuryCount = f.live_battle_record?.injuries?.length ?? 0;
                     return (
@@ -877,7 +866,7 @@ export default function ParticipantCard({
                         key={f.id}
                         fighter={f}
                         name={name}
-                        loadoutName={match?.loadout_name}
+                        loadoutName={fullMatch?.active_loadout_name}
                         cost={cost}
                         xp={xp}
                         // null until confirmed: the stored default doesn't count yet.

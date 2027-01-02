@@ -1084,7 +1084,6 @@ export const liveBattleParticipants = pgTable('live_battle_participants', {
   user_id: uuid('user_id').notNull(),
   gang_id: uuid('gang_id').notNull(),
   role: text('role').$type<LiveBattleParticipant['role']>().default(sql`'none'::text`).notNull(),
-  gang_rating_snapshot: integer('gang_rating_snapshot'),
   credits_earned: integer('credits_earned').default(0).notNull(),
   reputation_change: integer('reputation_change').default(0).notNull(),
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),

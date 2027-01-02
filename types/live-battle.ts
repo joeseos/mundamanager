@@ -1,5 +1,7 @@
 import type { CampaignResource } from '@/utils/campaigns/resources';
 import { scenarioLabel } from '@/types/campaign';
+import type { GangFighter } from '@/types/gang';
+import { hasCrewRating } from '@/types/edition';
 
 export type LiveBattleStatus = 'pre_battle' | 'active' | 'post_battle' | 'completed';
 
@@ -58,6 +60,38 @@ export interface LiveBattle {
   edition_slug?: string | null;
 }
 
+type CrewRow = { fighter_id: string; loadout_id?: string | null; fighter?: { credits?: number | null } | null };
+type RatedGangFighter = Pick<GangFighter, 'id' | 'active_loadout_id' | 'loadout_cost' | 'credits'>;
+
+/** Match a roster entry by fighter id and loadout, falling back to the first row for that fighter. */
+export function findGangFighter<T extends Pick<GangFighter, 'id' | 'active_loadout_id'>>(
+  list: T[],
+  fighterId: string,
+  loadoutId?: string | null
+): T | undefined {
+  return list.find((gf) => gf.id === fighterId && gf.active_loadout_id === (loadoutId ?? undefined))
+    ?? list.find((gf) => gf.id === fighterId);
+}
+
+/** What a crew costs: each fighter at the cost of the loadout it fights with. */
+function crewRating(crew: CrewRow[], gangFighters: RatedGangFighter[]): number {
+  return crew.reduce((sum, f) => {
+    const match = findGangFighter(gangFighters, f.fighter_id, f.loadout_id);
+    return sum + (match ? (match.loadout_cost ?? match.credits) : (f.fighter?.credits ?? 0));
+  }, 0);
+}
+
+/** A gang's rating in its live battle: its crew's value, or on editions without crew rating its gang rating. */
+export function liveBattleRating(
+  editionSlug: string | null | undefined,
+  participant: { gang?: { rating?: number | null }; fighters?: CrewRow[] },
+  gangFighters: RatedGangFighter[]
+): number {
+  return hasCrewRating(editionSlug)
+    ? crewRating(participant.fighters ?? [], gangFighters)
+    : participant.gang?.rating ?? 0;
+}
+
 /** What a live battle is called: its scenario name, or else its Deployment and Objective on N26, picked or custom. */
 export function liveBattleScenarioLabel(
   liveBattle: Pick<LiveBattle, 'scenario' | 'deployment' | 'objective' | 'deployment_name' | 'objective_name'>
@@ -79,7 +113,6 @@ export interface LiveBattleParticipant {
   side_job_id?: string | null;
   side_job_name?: string | null;
   side_job_completed?: boolean;
-  gang_rating_snapshot: number | null;
   credits_earned: number;
   reputation_change: number;
   ready: boolean | null;

@@ -182,7 +182,6 @@ export async function createLiveBattle(params: {
           .select(`
             id,
             user_id,
-            rating,
             ${GANG_EDITION_SELECT}
           `)
           .in('id', params.gang_ids)
@@ -278,7 +277,6 @@ export async function createLiveBattle(params: {
           role: challengeRoles.get(g.id) ?? 'none',
           side_job_id: sideJob?.side_job_id ?? null,
           side_job_name: sideJob?.side_job_name ?? null,
-          gang_rating_snapshot: g.rating ?? 0,
         };
       });
 
@@ -832,13 +830,6 @@ export async function addParticipant(params: {
         return { success: false, error: 'Gang is not in this campaign' };
     }
 
-    // Snapshot gang rating
-    const { data: gangData } = await supabase
-      .from('gangs')
-      .select('rating')
-      .eq('id', params.gang_id)
-      .single();
-
     const { error } = await supabase
       .from('live_battle_participants')
       .insert({
@@ -846,7 +837,6 @@ export async function addParticipant(params: {
         user_id: params.user_id,
         gang_id: params.gang_id,
         role: params.role || 'none',
-        gang_rating_snapshot: gangData?.rating ?? 0,
       });
 
     if (error) {

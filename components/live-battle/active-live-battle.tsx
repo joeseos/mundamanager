@@ -19,7 +19,7 @@ import CompletedLiveBattle from './completed-live-battle';
 import Modal from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
-import { liveBattleScenarioLabel, type LiveBattleFull } from '@/types/live-battle';
+import { liveBattleRating, liveBattleScenarioLabel, type LiveBattleFull } from '@/types/live-battle';
 import type { Scenario, ScenarioTableWithEntries } from '@/types/campaign';
 import type { ScenarioPartEdit } from '@/utils/scenario-parts';
 import { sameEditionForDisplay, hasCrewRating, hasScenarioTables } from '@/types/edition';
@@ -62,6 +62,8 @@ export default function ActiveLiveBattle({
     },
     initialData: initialLiveBattle,
     staleTime: Infinity,
+    // Drop the entry on unmount, so coming back uses the page's fresh data (e.g. a gang's new rating).
+    gcTime: 0,
     refetchOnWindowFocus: false,
   });
   const { refresh, suppressRefetch } = useLiveBattleRealtime(liveBattle.id);
@@ -167,16 +169,9 @@ export default function ActiveLiveBattle({
   const battleActive = liveBattle.status === 'active';
 
   const crewRated = hasCrewRating(liveBattle.edition_slug);
-  const ratings = liveBattle.participants.map((p) => {
-    if (!crewRated) return p.gang?.rating ?? 0;
-    const gfList = gangFightersMap[p.gang_id] || [];
-    return (p.fighters ?? []).reduce((sum, f) => {
-      const match = gfList.find(
-        (gf) => gf.id === f.fighter_id && gf.active_loadout_id === (f.loadout_id ?? undefined)
-      ) ?? gfList.find((gf) => gf.id === f.fighter_id);
-      return sum + (match ? (match.loadout_cost ?? match.credits) : (f.fighter?.credits ?? 0));
-    }, 0);
-  });
+  const ratings = liveBattle.participants.map((p) =>
+    liveBattleRating(liveBattle.edition_slug, p, gangFightersMap[p.gang_id] || [])
+  );
   const maxRating = ratings.length > 0 ? Math.max(...ratings) : 0;
   const minRating = ratings.length > 0 ? Math.min(...ratings) : 0;
   const ratingDiff = ratings.length >= 2 ? maxRating - minRating : 0;
